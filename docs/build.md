@@ -46,3 +46,19 @@ it first:
   editors), `native/` (xlsx sidecar, clipboard helper), `ocr/`, `wasm/`, `cli/`.
 - No `gsk/` (the upstream hosted-AI client is not shipped) and no
   `app-update.yml` unless `EASYOFFICE_UPDATE_URL` is set (see docs/updates.md).
+## End-to-end tests
+
+The Playwright suite launches the built shell with the dev Electron binary, so
+build first:
+
+    npm run build:all
+    npm run fixtures                              # docs fixtures
+    npm run fixtures -w @easyoffice/sheets        # sheets fixtures
+    npx playwright test e2e/docs-clean-open-stays-clean.spec.ts --config e2e/playwright.config.ts
+
+Video recording is off by default: Playwright's Electron screencast wedges the
+launch on Linux, on macOS since 1.62, and on Windows hosts too (launch never
+resolves). Set `EASYOFFICE_E2E_VIDEO=1` only where it is known to work.
+
+Symptom of a missing fixture: `ENOENT ... apps/sheets/fixtures/generated/*.xlsx`
+— run the sheets fixtures command above.

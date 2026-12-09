@@ -85,11 +85,14 @@ export async function launchShell(options: LaunchOptions): Promise<LaunchedApp> 
       ...(process.platform === 'linux' ? { ELECTRON_DISABLE_SANDBOX: '1' } : {}),
     },
     // Playwright's Electron screencast wedges the page CDP session on Linux,
-    // and since Playwright 1.62 on macOS too (page.url() stays empty, no
-    // lifecycle events, evaluate hangs, so every spec times out at launch) —
-    // record only where it works
+    // on macOS since Playwright 1.62, and on Windows hosts here as well (the
+    // launch never resolves, so every spec times out at start). Recording is
+    // opt-in everywhere now: EASYOFFICE_E2E_VIDEO=1 turns it back on where it
+    // is known to work.
     recordVideo:
-      process.platform === 'linux' || process.platform === 'darwin'
+      process.platform === 'linux' ||
+      process.platform === 'darwin' ||
+      process.env.EASYOFFICE_E2E_VIDEO !== '1'
         ? undefined
         : {
             dir: join(ARTIFACTS_DIR, options.videoDir),
