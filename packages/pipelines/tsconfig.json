@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "paths": {
+      "@easyoffice/pptx-engine": ["../pptx-engine/src/index.ts"],
+      "@easyoffice/pptx-engine/table-grid": ["../pptx-engine/src/table-grid.ts"],
+      "@easyoffice/pptx-engine/identity": ["../pptx-engine/src/identity.ts"],
+      "@easyoffice/pptx-engine/background-promote": ["../pptx-engine/src/background-promote.ts"],
+      "@easyoffice/pptx-engine/chart-subkind": ["../pptx-engine/src/chart-subkind.ts"],
+      "@easyoffice/pptx-render": ["../pptx-render/src/index.ts"]
+    }
+  },
+  "include": ["src", "tests", "vitest.config.ts", "../pptx-render/src/bidi-js.d.ts"]
+}

@@ -1,0 +1,72 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { app } from 'electron'
+import { installCliLink } from '@easyoffice/cli/install'
+import { writeAppSetting } from './app-settings'
+
+const SETTING_KEY = 'cliLink'
+
+interface CliLinkRecord {
+  version: string
+  status: string
+  location?: string
+}
+
+/**
+ * Every launch: record where the easyoffice launcher lives so agents can find it
+ * without a PATH (the `easyoffice` skill reads `~/.easyoffice/launcher`), then
+ * try to expose it on the PATH. The dmg has no installer step to do that, so
+ * macOS retries on each start until a writable directory turns up. Windows
+ * gets its PATH entry from the NSIS installer on every install and update, so
+ * nothing runs here: the PATH probe spawns PowerShell, and with Windows
+ * Terminal as the default console host a hidden child still flashes a window
+ * on the first launch of each version (easyoffice#2011). Silent and best effort.
+ */
+export function installCliLinkBestEffort(settingsPath: string): void {
+  if (!app.isPackaged) return
+  try {
+    if (isEphemeralInstall(process.resourcesPath, process.env)) {
+      // a DMG under /Volumes or an AppImage FUSE mount vanishes on exit; linking
+      // to it would leave a dead command, so wait for a real install
+      console.log('[easyoffice] cli link skipped: app runs from a temporary mount')
+      return
+    }
+    const dir = join(process.resourcesPath, 'cli')
+    writeLauncherFile(launcherFilePath(process.env), dir)
+    if (process.platform === 'win32') return
+    const version = app.getVersion()
+    const launcher = join(dir, 'easyoffice')
+    const outcome = installCliLink({ launcher })
+    console.log(
+      `[easyoffice] cli link: ${outcome.status}${outcome.location ? ` (${outcome.location})` : ''}` +
+        (outcome.pathHint ? `; not on PATH, add it with: ${outcome.pathHint}` : ''),
+    )
+    const record: CliLinkRecord = { version, status: outcome.status }
+    if (outcome.location) record.location = outcome.location
+    writeAppSetting(settingsPath, SETTING_KEY, record)
+  } catch (err) {
+    console.warn('[easyoffice] cli link failed:', err instanceof Error ? err.message : err)
+  }
+}
+
+export function isEphemeralInstall(resourcesPath: string, env: NodeJS.ProcessEnv): boolean {
+  if (env.APPIMAGE) return true
+  return /^\/Volumes\//.test(resourcesPath) || /\/\.mount_[^/]+\//.test(resourcesPath)
+}
+
+/** Same directory the easyoffice CLI uses for auth.json and its audit log. */
+export function launcherFilePath(env: NodeJS.ProcessEnv): string {
+  return join(env.EASYOFFICE_AUTH_DIR || join(homedir(), '.easyoffice'), 'launcher')
+}
+
+/** One line, the directory holding easyoffice / easyoffice.cmd; rewritten only when it changed. */
+export function writeLauncherFile(file: string, launcherDir: string): boolean {
+  const content = `${launcherDir}\n`
+  try {
+    if (readFileSync(file, 'utf-8') === content) return false
+  } catch {}
+  mkdirSync(join(file, '..'), { recursive: true })
+  writeFileSync(file, content, 'utf-8')
+  return true
+}

@@ -1,0 +1,94 @@
+name: Release (Windows)
+
+# Builds the unsigned Windows installer on every tag push, publishes it with
+# build provenance, and (once SignPath Foundation has approved the project)
+# submits it for signing. A plain build needs no secret: signing stays behind
+# the SIGNPATH_* repository variables being set, so a fork can build and
+# hand-verify artifacts before onboarding.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # attest-build-provenance
+  attestations: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate third-party notices
+        run: npm run notices
+
+      - name: Build every app and the CLI
+        run: npm run build:all
+
+      - name: Package the Windows installer (unsigned)
+        run: npm run dist:win -w @easyoffice/shell
+        env:
+          # An unset feed URL keeps electron-builder from baking app-update.yml,
+          # so the shipped build has auto-update disabled.
+          EASYOFFICE_UPDATE_URL: ''
+
+      - name: Record checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem apps/shell/release -Filter *.exe | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash, $_.Name
+          } | Set-Content apps/shell/release/SHA256SUMS.txt
+          Get-Content apps/shell/release/SHA256SUMS.txt
+
+      - name: Upload unsigned artifact
+        id: upload-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: easyoffice-windows-unsigned
+          path: |
+            apps/shell/release/*.exe
+            apps/shell/release/*.blockmap
+            apps/shell/release/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Prove the installer came from this commit
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: apps/shell/release/*.exe
+
+      # SignPath Foundation signs open-source releases on its own certificate;
+      # see docs/signing.md for the onboarding steps.
+      - name: Submit for SignPath signing
+        if: vars.SIGNPATH_PROJECT_SLUG != ''
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: windows-nsis
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
+      - name: Upload signed artifact
+        if: vars.SIGNPATH_PROJECT_SLUG != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: easyoffice-windows-signed
+          path: signed/*.exe

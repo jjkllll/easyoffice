@@ -1,0 +1,36 @@
+#!/bin/sh
+# easyoffice launcher. Inside a packaged EasyOffice it runs the bundled CLI on the
+# app's own Node runtime (ELECTRON_RUN_AS_NODE); in a dev checkout it falls
+# back to the system node and the local build output. Usually reached through
+# a symlink on the PATH, so the real location is resolved first.
+self="$0"
+while [ -L "$self" ]; do
+  target=$(readlink "$self")
+  case "$target" in
+    /*) self="$target" ;;
+    *) self="$(dirname "$self")/$target" ;;
+  esac
+done
+here=$(cd "$(dirname "$self")" && pwd)
+
+if [ -n "$EASYOFFICE_NODE" ]; then
+  exec "$EASYOFFICE_NODE" "$here/easyoffice.cjs" "$@"
+fi
+
+case "$here" in
+  */Contents/Resources/cli) app="$here/../../MacOS/EasyOffice" ;;
+  */resources/cli)
+    # Linux install, or the Windows install reached from Git Bash / MSYS
+    if [ -x "$here/../../EasyOffice.exe" ]; then app="$here/../../EasyOffice.exe"; else app="$here/../../easyoffice"; fi
+    ;;
+  *) app="" ;;
+esac
+
+if [ -n "$app" ] && [ -x "$app" ]; then
+  ELECTRON_RUN_AS_NODE=1 exec "$app" "$here/easyoffice.cjs" "$@"
+fi
+
+if [ -f "$here/easyoffice.cjs" ]; then
+  exec node "$here/easyoffice.cjs" "$@"
+fi
+exec node "$here/../dist/easyoffice.cjs" "$@"

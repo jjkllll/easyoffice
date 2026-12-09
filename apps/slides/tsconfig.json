@@ -1,0 +1,46 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    // Pin resolution to this repo's workspace sources (avoids stale types when node_modules links point elsewhere)
+    "baseUrl": ".",
+    "paths": {
+      "@easyoffice/pptx-engine": ["../../packages/pptx-engine/src/index.ts"],
+      "@easyoffice/pptx-engine/table-grid": ["../../packages/pptx-engine/src/table-grid.ts"],
+      "@easyoffice/pptx-engine/identity": ["../../packages/pptx-engine/src/identity.ts"],
+      "@easyoffice/pptx-engine/named-action": ["../../packages/pptx-engine/src/named-action.ts"],
+      "@easyoffice/pptx-engine/transition-kinds": [
+        "../../packages/pptx-engine/src/transition-kinds.ts"
+      ],
+      "@easyoffice/pptx-engine/background-promote": [
+        "../../packages/pptx-engine/src/background-promote.ts"
+      ],
+      "@easyoffice/pptx-engine/chart-subkind": ["../../packages/pptx-engine/src/chart-subkind.ts"],
+      "@easyoffice/pptx-ops": ["../../packages/pptx-ops/src/index.ts"],
+      "@easyoffice/pptx-ops/op-docs": ["../../packages/pptx-ops/src/op-docs.ts"],
+      "@easyoffice/pptx-ops/font-size": ["../../packages/pptx-ops/src/font-size.ts"],
+      "@easyoffice/pptx-render": ["../../packages/pptx-render/src/index.ts"],
+      "@easyoffice/pipelines/slides": ["../../packages/pipelines/src/slides/index.ts"],
+      "@easyoffice/pipelines/slides/layout-audit": [
+        "../../packages/pipelines/src/slides/layout-audit.ts"
+      ],
+      "@easyoffice/pipelines/slides/design-parts": [
+        "../../packages/pipelines/src/slides/design-parts.ts"
+      ],
+      "@easyoffice/pipelines/slides/prompts": ["../../packages/pipelines/src/slides/prompts.ts"],
+      "@easyoffice/pipelines/slides/page-patch": [
+        "../../packages/pipelines/src/slides/page-patch.ts"
+      ],
+      "@easyoffice/pipelines/slides/deck-style": [
+        "../../packages/pipelines/src/slides/deck-style.ts"
+      ],
+      "@easyoffice/pipelines/slides/outline": ["../../packages/pipelines/src/slides/outline.ts"],
+      "@easyoffice/docx-engine/metafile": ["../../packages/docx-engine/src/metafile.ts"],
+      "@easyoffice/docx-engine/math": ["../../packages/docx-engine/src/math.ts"],
+      "@easyoffice/electron-utils": ["../../packages/electron-utils/src/index.ts"]
+    }
+  },
+  "include": ["src", "tests", "electron.vite.config.ts", "vitest.config.ts"]
+}
