@@ -75,3 +75,12 @@ Known offline-dependent failure: `settings-media-search` expects the pane's
 "Test connection" to report "Enter an API key" within 15s. With the keyless
 Parallel default the pane first performs a real network probe, so on a host
 without outbound access every block stays at "Testing…" past that window.
+## Runnable copies
+
+- Installer: `apps/shell/release/EasyOffice Setup <version>.exe`
+- Portable tree: `apps/shell/portable/EasyOffice.exe` (electron-builder's
+  `win-unpacked`, moved out of `release/` because a running process can hold
+  `resources/app.asar` open — an "EBUSY ... app.asar" during packaging means the
+  old `release/win-unpacked` could not be replaced; the new tree is then moved
+  to `apps/shell/portable` instead. Close every EasyOffice/electron process
+  before repackaging to keep the default path).

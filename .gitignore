@@ -43,3 +43,6 @@ __pycache__/
 _scratch-*
 # Upstream reference checkout (read-only source of truth, not part of the fork)
 /reference/
+# Portable (win-unpacked) copy produced by packaging
+/apps/shell/portable/
+/apps/shell/release2/
