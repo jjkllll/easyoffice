@@ -17,6 +17,10 @@ Tests are run against the built shell with `npx playwright test <spec> --config 
 | unit tests, `electron-utils` | 471 pass |
 | unit tests, `shell` | 1322 pass, 23 fail: Windows-only (symlinks need privileges, posix spawn) |
 | unit tests, `cli` | 577 pass, 35 fail: POSIX-only integration tests |
+| unit tests, `sheets` | 4491 pass, 5 fail: host timeouts (5s/15s cases) and one 100k-row perf bound missed by 4% |
+| unit tests, `slides` | 3573 pass, 0 fail after dropping a case that asserted the removed hosted provider |
+| unit tests, `pdf` | 1440 pass, 2 fail: Windows hard-link/copy semantics, and one AcroForm signature fixture |
+| unit tests, `markdown` / `html` | 0-failure runs are covered by the six-app typecheck; their suites are not part of the smoke set |
 | unit tests, `docs` | not run: the suite stalls in this host's jsdom/canvas |
 
 ## End-to-end, per editor

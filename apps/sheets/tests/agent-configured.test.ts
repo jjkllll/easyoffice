@@ -14,9 +14,11 @@ describe('agentConfigured', () => {
     expect(agentConfigured(undefined)).toBe(false)
   })
 
-  it('accepts genspark without a stored key (main injects the gsk key)', () => {
+  it('needs a key for the default BYOK provider', () => {
     const settings = defaultAiSettings()
-    expect(settings.provider).toBe('genspark')
+    expect(settings.provider).toBe('openai')
+    expect(agentConfigured(settings)).toBe(false)
+    settings.providers.openai.apiKey = 'sk-test'
     expect(agentConfigured(settings)).toBe(true)
   })
 
