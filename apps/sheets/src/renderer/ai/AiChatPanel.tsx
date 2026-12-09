@@ -446,9 +446,7 @@ export function AiChatPanel({
       />
       <header className="ai-panel-header">
         <span className="ai-panel-title">
-          <GensparkMark size={22} />
-          Genspark
-        </span>
+          <GensparkMark size={22} />EasyOffice</span>
         <div className="ai-panel-header-actions">
           <AiPanelSideButton
             lang={lang}

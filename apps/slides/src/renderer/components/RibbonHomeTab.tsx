@@ -280,7 +280,7 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
   return (
     <>
       <Group
-        label="Genspark AI"
+        label="EasyOffice AI"
         groupId="ai"
         collapse={{
           collapsed: collapsedGroups.includes('ai'),
@@ -303,7 +303,7 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
           <span className="rb-big-icon">
             <GensparkMark size={26} />
           </span>
-          <span>Genspark AI</span>
+          <span>EasyOffice AI</span>
         </button>
         <button
           className="rb-big ai-entry"

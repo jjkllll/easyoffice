@@ -3640,7 +3640,7 @@ function Ribbon({
             <GensparkMark size={26} />
           </span>
           <span>
-            <strong>Genspark AI</strong>
+            <strong>EasyOffice AI</strong>
           </span>
         </button>
         <button
