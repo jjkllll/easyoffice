@@ -8185,6 +8185,18 @@ export default function App() {
           >
             <IconRedo />
           </button>
+          {/* Same slot as the other editors: right where their AutoSave toggle
+              ends. PDF has no AutoSave switch (it opts in after the first save),
+              so the print button simply follows the undo/redo cluster. */}
+          <button
+            className="qa-btn"
+            data-tip={`${t('print')} (${platformShortcuts('⌘P')})`}
+            aria-label={t('print')}
+            disabled={print.printing}
+            onClick={print.openPrintDlg}
+          >
+            <IconPrint />
+          </button>
           <span className="qa-sep" />
           {RIBBON_TABS.map(({ id, labelKey }) => (
             <button
