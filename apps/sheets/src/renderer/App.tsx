@@ -4907,6 +4907,7 @@ export function App({
       pivotContext,
       handlePageLayoutCommand: (rest) => handlePageLayoutCommandImpl(pageLayoutContext(), rest),
       handleExportPdf: () => handleExportPdfImpl(pageLayoutContext()),
+      handlePrint: () => void openPrintPreviewHost(pageLayoutContext()).then(setPrintHost),
     }
   }
 

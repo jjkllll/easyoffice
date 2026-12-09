@@ -2970,6 +2970,19 @@ function Ribbon({
             </button>
           </div>
         </RibbonGroup>
+        {/* Excel keeps Print on the File backstage; the shell has no backstage for
+            sheets, so the button lives at the end of Page Layout and Ctrl+P maps
+            to the same command. */}
+        <RibbonGroup label={t('appPrintCheck')}>
+          <button
+            className="large-button"
+            data-tip={t('appPrintCheck')}
+            onClick={() => onCommand('print')}
+          >
+            <span className="large-button-icon">🖨</span>
+            {t('appPrintCheck')}
+          </button>
+        </RibbonGroup>
       </div>
     )
   }

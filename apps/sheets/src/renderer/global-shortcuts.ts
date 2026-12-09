@@ -166,6 +166,7 @@ const BINDINGS: readonly Binding[] = [
   { code: 'PageUp', chord: { alt: true }, gate: 'grid', action: command('page-col:-1') },
   // Excel's Ctrl+Y: Redo when the redo stack has entries, repeat-last-action
   // otherwise (its F4 twin); Ctrl+Shift+Z stays a plain Redo alias.
+  { code: 'KeyP', chord: { mod: true }, gate: 'grid', action: command('print') },
   { code: 'KeyY', chord: { mod: true }, gate: 'sheet', action: command('redo-or-repeat') },
   { code: 'KeyZ', chord: { mod: true, shift: true }, gate: 'sheet', action: command('redo') },
   { code: 'Quote', chord: { mod: true }, gate: 'sheet', action: command('copy-above:formula') },

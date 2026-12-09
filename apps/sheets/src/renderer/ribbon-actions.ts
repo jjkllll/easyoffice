@@ -185,6 +185,8 @@ export interface RibbonCommandContext {
   pivotContext: () => PivotActionContext
   handlePageLayoutCommand: (rest: string) => void
   handleExportPdf: () => Promise<boolean>
+  /** open the print preview/count dialog for the active workbook */
+  handlePrint: () => void
 }
 
 /// Resolves interned style references and merges row/col/sheet styles —
@@ -1392,6 +1394,10 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
   }
   if (command.startsWith('page-layout:')) {
     ctx.handlePageLayoutCommand(command.slice('page-layout:'.length))
+    return
+  }
+  if (command === 'print') {
+    ctx.handlePrint()
     return
   }
   if (command === 'export-pdf') {
