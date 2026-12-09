@@ -83,6 +83,7 @@ import {
   IconTransition,
   IconPlayFromStart,
   IconPresenterView,
+  IconPrint,
   IconPrintLayout,
   IconNotesPage,
   IconReadMode,
@@ -2543,6 +2544,15 @@ export function Ribbon({
             onChange={(e) => onAutoSaveChange(e.target.checked)}
           />
         </label>
+        <button
+          className="qa-btn"
+          data-tip={`${t('ribbonFilePrint')} (Ctrl+P)`}
+          aria-label={t('ribbonFilePrint')}
+          disabled={!hasDoc}
+          onClick={() => onPrint()}
+        >
+          <IconPrint size={16} />
+        </button>
         <span className="qa-sep" aria-hidden="true" />
         <div className="ribbon-tab-scroller" ref={tabScrollRef}>
           {TABS.filter((tb) => tb !== 'file').map((tb) => (

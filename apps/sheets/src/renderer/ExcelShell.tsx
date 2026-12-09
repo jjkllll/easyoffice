@@ -24,6 +24,7 @@ import {
   BorderTopIcon,
   CaretIcon,
   GensparkMark,
+  PrintIcon,
   RIBBON_GLYPH_ICONS,
   RedoIcon,
   SaveAsIcon,
@@ -999,6 +1000,15 @@ export function ExcelShell({
               onChange={(e) => onAutoSaveChange(e.target.checked)}
             />
           </label>
+          <button
+            type="button"
+            className="qa-btn"
+            data-tip={`${t('appPrintCheck')} (Ctrl+P)`}
+            aria-label={t('appPrintCheck')}
+            onClick={() => onCommand('print')}
+          >
+            <PrintIcon />
+          </button>
           <span className="qa-sep" aria-hidden="true" />
           {visibleTabs.map((tab) => (
             <button

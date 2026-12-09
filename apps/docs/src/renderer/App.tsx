@@ -772,6 +772,7 @@ import {
   IconDraftView,
   IconOutlineView,
   IconStoryView,
+  IconPrint,
   IconPrintLayout,
   IconReadMode,
   IconRedo,
@@ -11799,11 +11800,20 @@ export function App() {
             onChange={(e) => setAutoSave(e.target.checked)}
           />
         </label>
+        <button
+          className="qa-btn"
+          data-tip={`${t('appPrintTitle')} (Ctrl+P)`}
+          aria-label={t('appPrintTitle')}
+          disabled={!hasDoc}
+          onClick={() => printDoc()}
+        >
+          <IconPrint size={16} />
+        </button>
         <span className="qa-sep" aria-hidden="true" />
       </>
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [hasDoc, hasUnsavedChanges, autoSave, editor, save, lang, histState],
+    [hasDoc, hasUnsavedChanges, autoSave, editor, save, lang, histState, printDoc],
   )
 
   // ---- Multiple Pages: the grid is a function of zoom × pane width ----

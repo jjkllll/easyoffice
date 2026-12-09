@@ -195,6 +195,16 @@ export function UndoIcon(): ReactElement {
   )
 }
 
+export function PrintIcon(): ReactElement {
+  return (
+    <Icon>
+      <path d="M6 9V3.5h12V9" />
+      <path d="M6 17.5H4.5A1.5 1.5 0 0 1 3 16v-5.5A1.5 1.5 0 0 1 4.5 9h15A1.5 1.5 0 0 1 21 10.5V16a1.5 1.5 0 0 1-1.5 1.5H18" />
+      <rect x="6" y="14" width="12" height="6.5" rx="1" />
+    </Icon>
+  )
+}
+
 export function RedoIcon(): ReactElement {
   return (
     <Icon>

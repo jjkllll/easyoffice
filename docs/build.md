@@ -78,9 +78,10 @@ without outbound access every block stays at "Testing…" past that window.
 ## Runnable copies
 
 - Installer: `apps/shell/release/EasyOffice Setup <version>.exe`
-- Portable tree: `apps/shell/portable/EasyOffice.exe` (electron-builder's
-  `win-unpacked`, moved out of `release/` because a running process can hold
-  `resources/app.asar` open — an "EBUSY ... app.asar" during packaging means the
-  old `release/win-unpacked` could not be replaced; the new tree is then moved
-  to `apps/shell/portable` instead. Close every EasyOffice/electron process
-  before repackaging to keep the default path).
+- Portable tree: `apps/shell/release/win-unpacked/EasyOffice.exe`
+
+If packaging fails with `EBUSY ... resources\app.asar`, another process (an
+earlier EasyOffice window, or the editor that spawned the build) still holds the
+previous tree. Close every EasyOffice/electron process and repackage; as a
+last resort build with `--config.directories.output=release2` and move that
+`win-unpacked` into place once the handle is gone.
