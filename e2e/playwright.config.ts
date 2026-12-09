@@ -1,4 +1,13 @@
 import { defineConfig } from '@playwright/test'
+import { join } from 'node:path'
+
+// Windows has no zip/unzip. The specs shell out to them with POSIX flags, so
+// put the in-repo shims first on PATH instead of teaching 27 call sites to
+// become async. The config is loaded from the repo root, so e2e/bin resolves
+// against the working directory. Other platforms keep the system tools.
+if (process.platform === 'win32') {
+  process.env.PATH = `${join(process.cwd(), 'e2e', 'bin')};${process.env.PATH ?? ''}`
+}
 
 /**
  * E2E config for the EasyOffice Electron shell.

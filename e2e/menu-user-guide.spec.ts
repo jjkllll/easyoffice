@@ -1,6 +1,6 @@
 import { test, expect, type ElectronApplication } from '@playwright/test'
 import { mkdtemp, readFile, writeFile, cp } from 'node:fs/promises'
-import { execFileSync } from 'node:child_process'
+import { zipDirToFile } from './zip-utils'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
@@ -39,7 +39,7 @@ test('the manual survives an editor switch that swaps the application menu', asy
   const slideXml = join(fixture, 'ppt/slides/slide1.xml')
   await writeFile(slideXml, (await readFile(slideXml, 'utf8')).replaceAll('Rubik', 'Arial'))
   const pptx = join(dir, 'deck.pptx')
-  execFileSync('zip', ['-X', '-q', '-r', pptx, '.'], { cwd: fixture })
+  await zipDirToFile(fixture, pptx)
 
   const launched = await launchShell({ onboardingSeen: true, videoDir: 'menu-user-guide' })
   const { page } = launched

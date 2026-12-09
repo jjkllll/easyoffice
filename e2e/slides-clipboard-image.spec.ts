@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
-import { execFileSync } from 'node:child_process'
+import { zipDirToFile } from './zip-utils'
 import { cp, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -17,7 +17,7 @@ test('Slides copy provides an OS image while internal paste stays editable and s
   const xmlPath = join(fixture, 'ppt/slides/slide1.xml')
   await writeFile(xmlPath, (await readFile(xmlPath, 'utf8')).replaceAll('Rubik', 'Arial'))
   const pptx = join(dir, 'selection.pptx')
-  execFileSync('zip', ['-X', '-q', '-r', pptx, '.'], { cwd: fixture })
+  await zipDirToFile(fixture, pptx)
   const require = createRequire(resolve('apps/slides/package.json'))
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
   const app = await electron.launch({

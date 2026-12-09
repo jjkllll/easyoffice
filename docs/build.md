@@ -61,4 +61,17 @@ launch on Linux, on macOS since 1.62, and on Windows hosts too (launch never
 resolves). Set `EASYOFFICE_E2E_VIDEO=1` only where it is known to work.
 
 Symptom of a missing fixture: `ENOENT ... apps/sheets/fixtures/generated/*.xlsx`
-— run the sheets fixtures command above.
+— run the sheets fixtures command above.## Cross-platform test plumbing
+
+Windows has no `zip`/`unzip`, and several specs used them. Two fixes:
+
+- `e2e/zip-utils.ts` — in-process JSZip helpers. Used where the spec called
+  `execFileSync('zip', ...)` (a `.cmd` shim cannot be spawned without a shell).
+- `e2e/bin/{zip,unzip}.cmd` + `zip-cli.mjs` — PATH shims for the specs that call
+  `execSync('unzip -p ...')`. `e2e/playwright.config.ts` prepends that folder on
+  win32, so no call site had to change.
+
+Known offline-dependent failure: `settings-media-search` expects the pane's
+"Test connection" to report "Enter an API key" within 15s. With the keyless
+Parallel default the pane first performs a real network probe, so on a host
+without outbound access every block stays at "Testing…" past that window.

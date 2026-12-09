@@ -1,5 +1,5 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
-import { execFileSync } from 'node:child_process'
+import { zipDirToFile } from './zip-utils'
 import { mkdtemp, readFile, writeFile, cp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -41,7 +41,7 @@ async function makeDeck(dir: string): Promise<string> {
   const slideXml = join(fixture, 'ppt/slides/slide1.xml')
   await writeFile(slideXml, (await readFile(slideXml, 'utf8')).replaceAll('Rubik', 'Arial'))
   const pptx = join(dir, 'deck.pptx')
-  execFileSync('zip', ['-X', '-q', '-r', pptx, '.'], { cwd: fixture })
+  await zipDirToFile(fixture, pptx)
   return pptx
 }
 

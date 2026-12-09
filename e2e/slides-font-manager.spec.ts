@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { execFileSync } from 'node:child_process'
+import { zipDirToFile } from './zip-utils'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -15,9 +15,7 @@ async function buildRubikFixture(): Promise<string> {
     await mkdtemp(join(tmpdir(), 'easyoffice-font-manager-')),
     'font-manager-rubik.pptx',
   )
-  execFileSync('zip', ['-X', '-q', '-r', out, '.'], {
-    cwd: resolve(__dirname, 'assets/font-manager-rubik'),
-  })
+  await zipDirToFile(resolve(__dirname, 'assets/font-manager-rubik'), out)
   return out
 }
 
