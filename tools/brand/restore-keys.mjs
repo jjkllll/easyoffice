@@ -13,13 +13,13 @@ for (const app of ['docs','sheets','slides','pdf','markdown','html','shell']) {
   walk(join(ROOT, 'apps', app, 'src', 'renderer', 'strings.ts'))
 }
 walk(join(ROOT, 'packages', 'i18n', 'src'))
-let files = 0, hits = 0
+let files = 0
 for (const f of targets) {
   let t; try { t = readFileSync(f, 'utf8') } catch { continue }
   // only identifiers: a brand word in prose is a standalone token, an identifier
   // glues it to letters on at least one side (CJK prose is not \w, so it is safe)
   const before = t
   t = t.replace(/([A-Za-z])EasyOffice/g, '$1Genspark').replace(/EasyOffice([A-Za-z])/g, 'Genspark$1')
-  if (t !== before) { writeFileSync(f, t, 'utf8'); files++; hits += 1 }
+  if (t !== before) { writeFileSync(f, t, 'utf8'); files++ }
 }
 console.log(JSON.stringify({ files }))

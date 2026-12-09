@@ -9,6 +9,8 @@ export default tseslint.config(
   {
     ignores: [
       '**/node_modules/**',
+      // upstream checkout kept beside the fork for reference; not our source
+      'reference/**',
       '**/dist/**',
       '**/out/**',
       '**/.build/**',
