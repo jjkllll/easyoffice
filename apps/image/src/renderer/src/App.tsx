@@ -9,6 +9,8 @@ import { ImagePanel } from './ImagePanel'
 import { exifRows, readExif, type ExifSummary } from './exif'
 import { BatchDialog } from './BatchDialog'
 import { ShortcutsDialog } from './ShortcutsDialog'
+import { SignatureDialog } from './SignatureDialog'
+import { placeSignature } from './signature'
 import { ImageAiPanel } from './AiPanel'
 import type { ImageSkillHost } from './ai-skill'
 import {
@@ -94,9 +96,9 @@ export function App(): React.JSX.Element {
   const preAdjustRef = useRef<AdjustParams | null>(null)
   const preFilterRef = useRef<{ preset: string; strength: number } | null>(null)
   const [zoom, setZoom] = useState(1)
-  const [dialog, setDialog] = useState<'export' | 'size' | 'crop' | 'batch' | 'shortcuts' | null>(
-    null,
-  )
+  const [dialog, setDialog] = useState<
+    'export' | 'size' | 'crop' | 'batch' | 'shortcuts' | 'signature' | null
+  >(null)
   /** the live slider values; merged into the render as one op */
   const [adjust, setAdjust] = useState<AdjustParams>({ ...NEUTRAL })
   /** which side-panel page is showing */
@@ -835,6 +837,7 @@ export function App(): React.JSX.Element {
     showImagePanel: () => setSideTab('image'),
     batch: () => setDialog('batch'),
     showShortcuts: () => setDialog('shortcuts'),
+    signature: () => setDialog('signature'),
     undoStroke,
     clearStrokes,
     hasStrokes: strokes.length > 0,
@@ -1168,6 +1171,26 @@ export function App(): React.JSX.Element {
       {dialog === 'batch' && <BatchDialog onClose={() => setDialog(null)} />}
 
       {dialog === 'shortcuts' && <ShortcutsDialog onClose={() => setDialog(null)} />}
+
+      {dialog === 'signature' && (
+        <SignatureDialog
+          onClose={() => setDialog(null)}
+          onInsert={(strokes, box) => {
+            // a signature is brush strokes: vector, undoable, re-placeable
+            const placed = placeSignature(
+              strokes,
+              box,
+              { x: docSize.width * 0.5, y: docSize.height * 0.82 },
+              docSize.width * 0.32,
+            )
+            if (placed.length === 0) return
+            commit(
+              { strokes: [...committedRef.current.strokes, ...placed] },
+              '添加签名',
+            )
+          }}
+        />
+      )}
 
       {dialog === 'export' && exportCanvas && (
         <ExportDialog

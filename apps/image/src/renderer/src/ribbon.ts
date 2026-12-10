@@ -56,6 +56,8 @@ export interface RibbonContext {
   batch: () => void
   /** open the keyboard cheatsheet */
   showShortcuts: () => void
+  /** open the signature pad */
+  signature: () => void
   undoStroke: () => void
   clearStrokes: () => void
   hasStrokes: boolean
@@ -127,6 +129,13 @@ export function ribbonGroups(tab: TabName, ctx: RibbonContext): RibbonGroup[] {
               run: () => ctx.showMark(),
               disabled: !ctx.hasImage,
               tip: '右侧面板选工具、颜色与粗细',
+            },
+            {
+              label: '签名…',
+              icon: 'brush',
+              run: ctx.signature,
+              disabled: !ctx.hasImage,
+              tip: '在白板上签名后放到图上',
             },
             { label: '撤销一笔', icon: 'undo', run: ctx.undoStroke, disabled: !ctx.hasStrokes },
             { label: '清除标记', icon: 'trash', run: ctx.clearStrokes, disabled: !ctx.hasStrokes },
