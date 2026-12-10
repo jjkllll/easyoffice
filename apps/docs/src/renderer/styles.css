@@ -8211,6 +8211,21 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
 
 .doc-img-float > .doc-img-wrap {
   translate: 0 var(--page-float-dy, 0px);
+  /* size to the picture, not to the room left beside its left offset: the wrap
+     is an absolutely positioned shrink-to-fit box, so an offset near the text
+     edge used to squeeze it (and the frame around the picture) */
+  width: max-content;
+}
+
+/* a wrapNone (front/behind) picture keeps the placed extent: its wrap is an
+   absolutely positioned shrink-to-fit box inside the anchor's column, so at a
+   large left offset the available width shrinks and .doc-protected-img's
+   100% cap squeezes the picture and its selection frame against the text
+   edge, where it can never pass. Word keeps the size and lets a floating
+   picture hang past the text area. */
+.doc-img-float > .doc-img-wrap,
+.doc-img-float > .doc-img-wrap > .doc-protected-img {
+  max-width: none;
 }
 
 /* overlay picture whose paragraph holds nothing else: the anchor line is the
@@ -8725,7 +8740,9 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   pointer-events: auto;
 }
 
-body.docs-run-pic-dragging .doc-run-pic-frame {
+/* header picture drags keep the old behaviour; the body's run-picture frame
+   follows the picture now (startRunPictureDrag re-places it on every move) */
+body.docs-run-pic-dragging .doc-run-pic-frame.hf-float-frame {
   display: none;
 }
 

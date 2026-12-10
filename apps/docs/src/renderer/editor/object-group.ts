@@ -446,7 +446,10 @@ function dragVisuals(view: EditorView, unit: ObjectUnit): HTMLElement[] {
     return img ? [img] : []
   }
   if (node.attrs.blockType === 'image') {
-    const img = dom.querySelector<HTMLElement>('.doc-img-crop, .doc-protected-img')
+    // the .doc-img-wrap owns the selection outline and the resize handles
+    // (a crop window is the same element with .doc-img-crop added): slide the
+    // frame with the picture or it lags behind until the drop re-renders
+    const img = dom.querySelector<HTMLElement>('.doc-img-wrap, .doc-protected-img')
     return img ? [img] : []
   }
   // a turned box sits inside the rotator that owns its slot

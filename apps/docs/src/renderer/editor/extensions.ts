@@ -7002,6 +7002,13 @@ export function runPictureAtEvent(
   return { img, pos }
 }
 
+/**
+ * Re-places a floating run picture's selection overlay (floatingRunPicturePlugin
+ * registers one per editor). A drag moves the picture with a CSS translate and
+ * dispatches nothing, so the fixed overlay has to be told to follow it.
+ */
+const runPictureFramePlacers = new WeakMap<EditorView, () => void>()
+
 function startRunPictureDrag(view: EditorView, event: MouseEvent): boolean {
   if (event.button !== 0 || !view.editable) return false
   const hit = runPictureAtEvent(view, event.target, event.clientX, event.clientY)
@@ -7036,6 +7043,8 @@ function startRunPictureDrag(view: EditorView, event: MouseEvent): boolean {
     dragging = true
     document.body.classList.add('docs-run-pic-dragging')
     img.style.transform = `translate(${dx}px, ${dy}px)${baseTransform ? ` ${baseTransform}` : ''}`
+    // the selection overlay is fixed over the window: keep it on the picture
+    runPictureFramePlacers.get(view)?.()
     follow?.move(dx, dy)
   }
   const onUp = (e: MouseEvent) => {
@@ -7148,6 +7157,9 @@ function floatingRunPicturePlugin(): Plugin {
       const schedule = () => {
         if (!raf) raf = requestAnimationFrame(place)
       }
+      // a drag translates the picture without a transaction: it asks for a
+      // re-place through this (onMove in startRunPictureDrag)
+      runPictureFramePlacers.set(view, schedule)
       function onHandleDown(event: MouseEvent) {
         if (event.button !== 0) return
         const handle = (event.target as HTMLElement).closest(
@@ -7175,6 +7187,7 @@ function floatingRunPicturePlugin(): Plugin {
           window.clearTimeout(settleTimer)
           window.removeEventListener('scroll', schedule, true)
           window.removeEventListener('resize', schedule)
+          runPictureFramePlacers.delete(view)
           frame?.remove()
         },
       }
@@ -8422,16 +8435,18 @@ function floatingObjectDragPlugin(): Plugin {
           }
           const startPxY = attrY != null ? Number(attrY) / EMU_PER_PX : 0
 
-          // Visual feedback: apply CSS translate during drag. Cropped pictures put
-          // rot/flip (and the front/behind offset) on the overflow-hidden crop
-          // wrapper — translate that, or the image slides inside the fixed window.
+          // Visual feedback: apply CSS translate during drag. Pictures translate
+          // their .doc-img-wrap: it owns the selection outline and the resize
+          // handles, so moving only the img left the frame behind until the drop
+          // re-rendered the picture. A crop wrap is that same box (it also owns
+          // rot/flip, so its content never slides inside the fixed window).
           // A turned textbox sits static inside the rotated .box-rotator that owns
           // the float slot: translate the rotator (same target as the rotate
           // plugin's turnEl), or the box slides along the rotated axes
           const visual = (
             isTextbox
               ? (wrapper.querySelector('.box-rotator') ?? wrapper.querySelector('.doc-textbox'))
-              : wrapper.querySelector('.doc-img-crop, .doc-protected-img')
+              : (wrapper.querySelector('.doc-img-crop') ?? wrapper.querySelector('.doc-img-wrap'))
           ) as HTMLElement | null
           // Images may already carry a rotation/flip transform: the drag translate
           // must compose with it (prepended = applied in screen space) and the
