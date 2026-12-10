@@ -389,3 +389,8 @@ EXIF 说明：导出走 canvas 重编码，所有元数据（含 GPS）自然不
 **EXIF**：自写约 200 行的 JPEG APP1 解析（不引入依赖）：相机、镜头、拍摄时间、快门、光圈、ISO、焦距、方向；信息页展示，PNG 等无 EXIF 的格式明确显示「仅 JPEG 携带 EXIF」。导出仍走 canvas 重编码，元数据不会外泄。
 
 验证：单测 **56 passed**（新增 7 贴纸 + 4 文字几何 + 4 EXIF，EXIF 用手工构造的真实字节流验证）；e2e **9 passed**（打开裁剪导出 / 调整 / 标记 / 图像 / 批量 / 撤销 / 快捷键 / 文字拖动 / 贴纸）。
+### 收尾验证（本轮）
+
+- 新增 `e2e/image-exif.spec.ts`：用一张**真实可解码的 JPEG**（由应用自己的 canvas 编码，再手工拼入 EXIF APP1）断言信息页显示 相机 / 拍摄时间 / 光圈 / ISO。第一次尝试用纯手工字节流，浏览器解不出来 —— 图片都打不开，自然也看不到信息页，这个坑已经踩过并修正。
+- **全仓 typecheck（29 个 workspace）通过**：跨包改动（packages/ui 新增导出与 ai-panel.css、electron-utils 的 RendererHost、shell 的标签与路由）没有破坏其它模块。
+- 图片模块 e2e 合计 **10 passed**，单测 **56 passed**。
