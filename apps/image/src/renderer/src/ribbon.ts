@@ -23,6 +23,7 @@ export type IconKey =
   | 'brush'
   | 'trash'
   | 'canvas'
+  | 'layers'
   | 'magic'
   | 'view'
   | 'ai'
@@ -50,6 +51,8 @@ export interface RibbonContext {
   showMark: () => void
   /** open the image page (canvas size, angle, cutout) */
   showImagePanel: () => void
+  /** open the batch dialog (no picture needs to be open) */
+  batch: () => void
   undoStroke: () => void
   clearStrokes: () => void
   hasStrokes: boolean
@@ -94,6 +97,7 @@ export function ribbonGroups(tab: TabName, ctx: RibbonContext): RibbonGroup[] {
     items: [
       { label: '打开…', icon: 'open', run: ctx.open, tip: 'Ctrl+O' },
       { label: '导出…', icon: 'saveDown', run: ctx.exportAs, disabled: !ctx.hasImage, tip: 'Ctrl+E' },
+      { label: '批量…', icon: 'layers', run: ctx.batch, tip: '多张一起压缩 / 转格式' },
     ],
   }
   const editGroup: RibbonGroup = {

@@ -6,6 +6,7 @@ import { FilterPanel } from './FilterPanel'
 import type { PixelImage } from './adjust'
 import { MarkPanel } from './MarkPanel'
 import { ImagePanel } from './ImagePanel'
+import { BatchDialog } from './BatchDialog'
 import { drawStroke, type MarkPoint, type MarkTool, type Stroke } from './mark'
 import { renderOps } from './render'
 import { ExportDialog, SizeDialog, type ExportChoice } from './dialogs'
@@ -41,7 +42,7 @@ export function App(): React.JSX.Element {
   const [ops, setOps] = useState<Op[]>([])
   const [redoStack, setRedoStack] = useState<Op[]>([])
   const [zoom, setZoom] = useState(1)
-  const [dialog, setDialog] = useState<'export' | 'size' | 'crop' | null>(null)
+  const [dialog, setDialog] = useState<'export' | 'size' | 'crop' | 'batch' | null>(null)
   /** the live slider values; merged into the render as one op */
   const [adjust, setAdjust] = useState<AdjustParams>({ ...NEUTRAL })
   /** which side-panel page is showing */
@@ -469,6 +470,7 @@ export function App(): React.JSX.Element {
     showFilters: () => setSideTab('filters'),
     showMark: () => setSideTab('mark'),
     showImagePanel: () => setSideTab('image'),
+    batch: () => setDialog('batch'),
     undoStroke,
     clearStrokes,
     hasStrokes: strokes.length > 0,
@@ -770,6 +772,8 @@ export function App(): React.JSX.Element {
           />
         </span>
       </div>
+
+      {dialog === 'batch' && <BatchDialog onClose={() => setDialog(null)} />}
 
       {dialog === 'export' && processed && (
         <ExportDialog

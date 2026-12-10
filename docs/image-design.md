@@ -331,3 +331,15 @@ npx playwright test image-adjust → 通过（滑杆改变画布像素、重置�
 验证：npm run test -w @easyoffice/image → **37 passed**（新增 5 个几何测试：画布替换尺寸、90°/180° 精确、10° 外接矩形有界、去背景与标记不改尺寸、历史标签）；npx playwright test e2e/image-ops.spec.ts → 通过（400×300 → 600×500、10° 旋转后两边都变大、去背景后透明像素增加且中心主体仍不透明、历史记录两条）。
 
 EXIF 说明：导出走 canvas 重编码，所有元数据（含 GPS）自然不会带入；信息页显示尺寸/体积/格式，不做 EXIF 解析（Chromium 无内建读取器，避免为此引入依赖）。
+### M5 批量（已落地）
+
+- 「开始」标签新增「批量…」：多选图片 → 选输出文件夹 → 统一格式 / 质量 / 长边 → 开始处理
+- 串行逐张处理（一张一张读、缩、编、写），对话框显示进度并可停止；已完成的保留
+- 输出命名沿用原文件名换扩展名；同名自动追加 -1、-2，**绝不覆盖原件或互相覆盖**
+- 原图不被修改：批量只写副本到目标文件夹
+
+实现中修掉的问题：**CSP 拦了 fetch(data: URL)** —— 渲染进程的 `connect-src` 继承 `default-src 'self'`，`fetch` 一个 data URL 直接被拒，导致每张都转换失败。改用 `atob` 自行解码为 Blob（不触网、不受 CSP 限制）。
+
+验证：`npx playwright test e2e/image-batch.spec.ts` → 通过（2 张 800×400 / 300×600 → 输出 tall.webp、wide.webp，长边 400，文件头为 RIFF/WEBP，**原图尺寸未变**）。
+
+完整回归：image 单测 **37 passed**；5 个 e2e（打开裁剪导出 / 调整 / 标记 / 图像 / 批量）**5 passed**。

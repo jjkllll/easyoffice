@@ -10,6 +10,13 @@ declare global {
         format: string
         name?: string
       }) => Promise<{ path: string; size: number } | null>
+      batchPick: () => Promise<string[]>
+      batchDir: () => Promise<string | null>
+      batchSave: (payload: {
+        dir: string
+        name: string
+        data: Uint8Array
+      }) => Promise<{ path: string; size: number } | null>
       print: () => Promise<boolean>
       pathForFile: (file: File) => string
       onOpenPath: (listener: (path: string) => void) => () => void

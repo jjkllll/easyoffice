@@ -21,6 +21,14 @@ contextBridge.exposeInMainWorld('imageApi', {
       format: payload.format,
       name: payload.name,
     }),
+  batchPick: (): Promise<string[]> => ipcRenderer.invoke('image:batch-pick'),
+  batchDir: (): Promise<string | null> => ipcRenderer.invoke('image:batch-dir'),
+  batchSave: (payload: {
+    dir: string
+    name: string
+    data: Uint8Array
+  }): Promise<{ path: string; size: number } | null> =>
+    ipcRenderer.invoke('image:batch-save', payload),
   print: (): Promise<boolean> => ipcRenderer.invoke('image:print'),
   /** a File dropped on the canvas -> its absolute path (sandboxed renderers get no .path) */
   pathForFile: (file: File): string => webUtils.getPathForFile(file),

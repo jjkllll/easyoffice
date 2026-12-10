@@ -101,6 +101,53 @@ function registerImageIpc(): void {
     return { path: target.filePath, size: bytes.length }
   })
 
+  /** Batch: pick many inputs, then a folder to write the converted copies into. */
+  ipcMain.handle('image:batch-pick', async (event) => {
+    const win = windowFor(event.sender)
+    const result = await dialog.showOpenDialog(win ?? undefined!, {
+      title: '选择要批量处理的图片',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: '图片', extensions: IMAGE_EXTENSIONS }],
+    })
+    if (result.canceled) return []
+    for (const path of result.filePaths) allowedByWc.set(event.sender.id, path)
+    return result.filePaths
+  })
+
+  ipcMain.handle('image:batch-dir', async (event) => {
+    const win = windowFor(event.sender)
+    const result = await dialog.showOpenDialog(win ?? undefined!, {
+      title: '选择输出文件夹',
+      properties: ['openDirectory', 'createDirectory'],
+    })
+    if (result.canceled || !result.filePaths[0]) return null
+    return result.filePaths[0]
+  })
+
+  /**
+   * Write one converted copy into the chosen folder. A name already taken gets
+   * "-1", "-2": batch output must never overwrite the originals or each other.
+   */
+  ipcMain.handle(
+    'image:batch-save',
+    async (_event, payload: unknown) => {
+      const request = (payload ?? {}) as { dir?: unknown; name?: unknown; data?: unknown }
+      const dir = typeof request.dir === 'string' ? request.dir : ''
+      const name = typeof request.name === 'string' ? request.name : ''
+      const bytes = extractBytes(request.data)
+      if (!dir || !name || !bytes) return null
+      const { existsSync } = await import('node:fs')
+      const { extname, join } = await import('node:path')
+      const stem = name.slice(0, name.length - extname(name).length)
+      const ext = extname(name)
+      let target = join(dir, name)
+      for (let n = 1; existsSync(target); n++) target = join(dir, `${stem}-${n}${ext}`)
+      const { writeFileSync } = await import('node:fs')
+      writeFileSync(target, bytes)
+      return { path: target, size: bytes.length }
+    },
+  )
+
   ipcMain.handle('image:print', async (event) => {
     const win = windowFor(event.sender)
     if (!win) return false
