@@ -25,6 +25,15 @@ interface Opened {
   size: number
 }
 
+/** One undoable state of the document (parameters only, never pixels). */
+export interface DocSnapshot {
+  ops: Op[]
+  adjust: AdjustParams
+  filterPreset: string
+  filterStrength: number
+  strokes: Stroke[]
+}
+
 /** What the timeline shows: the source first, then one row per applied op. */
 interface HistoryRow {
   id: number
@@ -42,7 +51,24 @@ export function App(): React.JSX.Element {
   const [source, setSource] = useState<HTMLCanvasElement | null>(null)
   const [sourceSize, setSourceSize] = useState<Size>({ width: 0, height: 0 })
   const [ops, setOps] = useState<Op[]>([])
-  const [redoStack, setRedoStack] = useState<Op[]>([])
+  /**
+   * Undo covers the whole document, not only the geometry ops: adjustments,
+   * filters and marks live in their own state, and a slider drag the user just
+   * made must come back like any other edit. A snapshot is small — ops are
+   * parameters and marks are point lists, never pixels.
+   */
+  const [undoStack, setUndoStack] = useState<DocSnapshot[]>([])
+  const [redoStack, setRedoStack] = useState<DocSnapshot[]>([])
+  /** the state as of the last commit, i.e. what a new edit should undo back to */
+  const committedRef = useRef<DocSnapshot>({ ops: [], adjust: { ...NEUTRAL }, filterPreset: 'original', filterStrength: 100, strokes: [] })
+  /**
+   * Sliders apply live, so by the time the drag ends the state already carries
+   * the new value. These hold the values from before the drag started, which is
+   * what the undo step has to restore (capturing "current - before commit"
+   * would record the new value as its own undo target on a second commit).
+   */
+  const preAdjustRef = useRef<AdjustParams | null>(null)
+  const preFilterRef = useRef<{ preset: string; strength: number } | null>(null)
   const [zoom, setZoom] = useState(1)
   const [dialog, setDialog] = useState<'export' | 'size' | 'crop' | 'batch' | null>(null)
   /** the live slider values; merged into the render as one op */
@@ -154,34 +180,78 @@ export function App(): React.JSX.Element {
     ctx.drawImage(processed, 0, 0)
   }, [processed])
 
-  const applyOp = useCallback(
-    (op: Op, label = describeOp(op)) => {
-      setOps((list) => [...list, op])
+  /** everything an undo must bring back */
+  const snapshot = useCallback(
+    (): DocSnapshot => ({ ops, adjust, filterPreset, filterStrength, strokes }),
+    [adjust, filterPreset, filterStrength, ops, strokes],
+  )
+
+  const restore = useCallback((state: DocSnapshot) => {
+    setOps(state.ops)
+    setAdjust(state.adjust)
+    setFilterPreset(state.filterPreset)
+    setFilterStrength(state.filterStrength)
+    setStrokes(state.strokes)
+  }, [])
+
+  /**
+   * Record one undo step: the state as of the last commit goes on the stack,
+   * then `next` becomes the document. Callers pass only what they change.
+   */
+  const pushUndo = useCallback((state: DocSnapshot) => {
+    // The state object is built *before* the functional update runs: reading
+    // committedRef inside the updater would see the value the commit is about to
+    // write, and undo would restore the edit it is supposed to take back.
+    setUndoStack((stack) => [...stack, state])
+  }, [])
+
+  const commit = useCallback(
+    (next: Partial<DocSnapshot>, label: string) => {
+      const before = committedRef.current
+      pushUndo(before)
       setRedoStack([])
+      committedRef.current = { ...before, ...next }
+      if (next.ops) setOps(next.ops)
+      if (next.adjust) setAdjust(next.adjust)
+      if (next.filterPreset !== undefined) setFilterPreset(next.filterPreset)
+      if (next.filterStrength !== undefined) setFilterStrength(next.filterStrength)
+      if (next.strokes) setStrokes(next.strokes)
       pushHistory(label)
     },
     [pushHistory],
   )
 
+  const applyOp = useCallback(
+    (op: Op, label = describeOp(op)) => {
+      commit({ ops: [...committedRef.current.ops, op] }, label)
+    },
+    [commit],
+  )
+
+  // The stacks are read from state and updated with plain values: calling
+  // setState from inside an updater is an error (React 19 crashes the renderer
+  // with "cannot update a component while rendering another").
   const undo = useCallback(() => {
-    setOps((list) => {
-      if (list.length === 0) return list
-      const last = list[list.length - 1] as Op
-      setRedoStack((redo) => [last, ...redo])
-      pushHistory(`撤销 ${describeOp(last)}`)
-      return list.slice(0, -1)
-    })
-  }, [pushHistory])
+    const previous = undoStack[undoStack.length - 1]
+    if (!previous) return
+    const current = committedRef.current
+    committedRef.current = previous
+    restore(previous)
+    setUndoStack(undoStack.slice(0, -1))
+    setRedoStack([...redoStack, current])
+    pushHistory('撤销')
+  }, [pushHistory, redoStack, restore, undoStack])
 
   const redo = useCallback(() => {
-    setRedoStack((redo) => {
-      const [first, ...rest] = redo
-      if (!first) return redo
-      setOps((list) => [...list, first])
-      pushHistory(`重做 ${describeOp(first)}`)
-      return rest
-    })
-  }, [pushHistory])
+    const next = redoStack[redoStack.length - 1]
+    if (!next) return
+    const current = committedRef.current
+    committedRef.current = next
+    restore(next)
+    setRedoStack(redoStack.slice(0, -1))
+    setUndoStack([...undoStack, current])
+    pushHistory('重做')
+  }, [pushHistory, redoStack, restore, undoStack])
 
   /** Decode the data URL into a canvas we can draw from for the whole session. */
   const load = useCallback(
@@ -202,7 +272,19 @@ export function App(): React.JSX.Element {
       setSource(canvas)
       setSourceSize({ width: canvas.width, height: canvas.height })
       setOps([])
+      setAdjust({ ...NEUTRAL })
+      setFilterPreset('original')
+      setFilterStrength(100)
+      setStrokes([])
+      setUndoStack([])
       setRedoStack([])
+      committedRef.current = {
+        ops: [],
+        adjust: { ...NEUTRAL },
+        filterPreset: 'original',
+        filterStrength: 100,
+        strokes: [],
+      }
       setHistory([{ id: historyId.current++, label: `打开 ${opened.name}`, at: new Date().toLocaleTimeString() }])
       setFile(opened)
       setStatus('')
@@ -247,21 +329,35 @@ export function App(): React.JSX.Element {
     const context = image.getContext('2d')
     if (!context) return
     const data = context.getImageData(0, 0, image.width, image.height)
-    setAdjust(autoEnhance({ data: data.data, width: image.width, height: image.height }))
+    const enhanced = autoEnhance({ data: data.data, width: image.width, height: image.height })
+    commit({ adjust: enhanced }, '自动增强')
     setSideTab('adjust')
-    pushHistory('自动增强')
   }, [displayScale, ops, pushHistory, source, sourceSize])
 
   const resetAdjust = useCallback(() => {
     if (isNeutral(adjust)) return
-    setAdjust({ ...NEUTRAL })
-    pushHistory('重置调整')
-  }, [adjust, pushHistory])
+    commit({ adjust: { ...NEUTRAL } }, '重置调整')
+  }, [adjust, commit])
+
+  /** one live slider step: remember where the drag started */
+  const changeAdjust = useCallback(
+    (next: AdjustParams) => {
+      if (!preAdjustRef.current) preAdjustRef.current = adjust
+      setAdjust(next)
+    },
+    [adjust],
+  )
 
   const commitAdjust = useCallback(() => {
-    if (isNeutral(adjust)) return
+    const preDrag = preAdjustRef.current
+    preAdjustRef.current = null
+    if (isNeutral(adjust) && (!preDrag || isNeutral(preDrag))) return
+    const before: DocSnapshot = { ...committedRef.current, adjust: preDrag ?? adjust }
+    pushUndo(before)
+    setRedoStack([])
+    committedRef.current = { ...committedRef.current, adjust }
     pushHistory('调整颜色')
-  }, [adjust, pushHistory])
+  }, [adjust, pushHistory, pushUndo])
 
   /** the current pen as a stroke starting at `point` */
   const newStroke = useCallback(
@@ -290,11 +386,13 @@ export function App(): React.JSX.Element {
 
   const commitStroke = useCallback(
     (stroke: Stroke) => {
-      setStrokes((list) => [...list, stroke])
+      commit(
+        { strokes: [...committedRef.current.strokes, stroke] },
+        stroke.tool === 'text' ? '添加文字' : '标记',
+      )
       setDraftStroke(null)
-      pushHistory(stroke.tool === 'text' ? '添加文字' : '标记')
     },
-    [pushHistory],
+    [commit],
   )
 
   const onMarkDown = useCallback(
@@ -348,36 +446,49 @@ export function App(): React.JSX.Element {
   }, [commitStroke])
 
   const undoStroke = useCallback(() => {
-    setStrokes((list) => (list.length === 0 ? list : list.slice(0, -1)))
-    pushHistory('撤销一笔')
-  }, [pushHistory])
+    if (strokes.length === 0) return
+    commit({ strokes: strokes.slice(0, -1) }, '撤销一笔')
+  }, [commit, strokes])
 
   const clearStrokes = useCallback(() => {
     if (strokes.length === 0) return
-    setStrokes([])
-    pushHistory('清除标记')
-  }, [pushHistory, strokes.length])
+    commit({ strokes: [] }, '清除标记')
+  }, [commit, strokes.length])
 
   const chooseFilter = useCallback(
     (id: string) => {
-      setFilterPreset(id)
-      setFilterStrength(100)
-      pushHistory(id === 'original' ? '取消滤镜' : '滤镜')
+      commit({ filterPreset: id, filterStrength: 100 }, id === 'original' ? '取消滤镜' : '滤镜')
     },
-    [pushHistory],
+    [commit],
   )
 
   const resetFilter = useCallback(() => {
     if (filterPreset === 'original') return
-    setFilterPreset('original')
-    setFilterStrength(100)
-    pushHistory('取消滤镜')
-  }, [filterPreset, pushHistory])
+    commit({ filterPreset: 'original', filterStrength: 100 }, '取消滤镜')
+  }, [commit, filterPreset])
+
+  const changeFilterStrength = useCallback(
+    (value: number) => {
+      if (!preFilterRef.current) {
+        preFilterRef.current = { preset: filterPreset, strength: filterStrength }
+      }
+      setFilterStrength(value)
+    },
+    [filterPreset, filterStrength],
+  )
 
   const commitFilter = useCallback(() => {
+    const preDrag = preFilterRef.current
+    preFilterRef.current = null
     if (filterPreset === 'original') return
+    const before: DocSnapshot = preDrag
+      ? { ...committedRef.current, filterPreset: preDrag.preset, filterStrength: preDrag.strength }
+      : committedRef.current
+    pushUndo(before)
+    setRedoStack([])
+    committedRef.current = { ...committedRef.current, filterPreset, filterStrength }
     pushHistory('滤镜强度')
-  }, [filterPreset, pushHistory])
+  }, [filterPreset, filterStrength, pushHistory, pushUndo])
 
   const rotate = useCallback(
     (turns: 1 | 2 | 3) => applyOp({ kind: 'rotate', turns }),
@@ -579,7 +690,7 @@ export function App(): React.JSX.Element {
     exportAs: () => void exportAs(),
     undo,
     redo,
-    canUndo: ops.length > 0,
+    canUndo: undoStack.length > 0,
     canRedo: redoStack.length > 0,
     crop: () => setDialog('crop'),
     rotate,
@@ -618,7 +729,7 @@ export function App(): React.JSX.Element {
             className="qa-btn"
             data-tip="撤销"
             aria-label="撤销"
-            disabled={ops.length === 0}
+            disabled={undoStack.length === 0}
             onClick={undo}
           >
             <Icon name="undo" size={16} />
@@ -768,7 +879,7 @@ export function App(): React.JSX.Element {
           {sideTab === 'adjust' && (
             <AdjustPanel
               params={adjust}
-              onChange={setAdjust}
+              onChange={changeAdjust}
               onCommit={commitAdjust}
               onReset={resetAdjust}
             />
@@ -810,7 +921,7 @@ export function App(): React.JSX.Element {
               preset={filterPreset}
               strength={filterStrength}
               onPreset={chooseFilter}
-              onStrength={setFilterStrength}
+              onStrength={changeFilterStrength}
               onCommit={commitFilter}
               onReset={resetFilter}
             />
