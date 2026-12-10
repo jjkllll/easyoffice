@@ -1031,3 +1031,6 @@ html.easyoffice-popover-open .ribbon-tabs {
   background: var(--accent-soft);
   color: var(--accent);
 }
+.image-status-proxy {
+  color: var(--text-tertiary);
+}

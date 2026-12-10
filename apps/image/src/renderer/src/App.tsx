@@ -59,8 +59,14 @@ interface HistoryRow {
   at: string
 }
 
-/** Largest side rendered at full detail; bigger images render downscaled. */
-const MAX_RENDER_SIDE = 8192
+/**
+ * The screen never paints more than this many pixels on a side; a 12 MP phone
+ * photo renders at 2400×1800 for display (0.4 s per slider step instead of 2.5 s
+ * per filter) and export renders the full document once, at full size.
+ */
+const PREVIEW_MAX_SIDE = 2400
+/** while a slider is moving the preview drops to this, so dragging stays fluid */
+const DRAG_MAX_SIDE = 1200
 
 export function App(): React.JSX.Element {
   const [tab, setTab] = useState<TabName>('开始')
@@ -152,12 +158,13 @@ export function App(): React.JSX.Element {
   const historyId = useRef(1)
 
   const docSize = useMemo(() => sizeAfter(sourceSize, ops), [sourceSize, ops])
-  const displayScale = useMemo(
-    () => (Math.max(docSize.width, docSize.height) > MAX_RENDER_SIDE
-      ? MAX_RENDER_SIDE / Math.max(docSize.width, docSize.height)
-      : 1),
-    [docSize],
-  )
+  /** a slider is being dragged right now (the preview is cheaper until it stops) */
+  const [interacting, setInteracting] = useState(false)
+  const displayScale = useMemo(() => {
+    const longest = Math.max(docSize.width, docSize.height)
+    const cap = interacting ? DRAG_MAX_SIDE : PREVIEW_MAX_SIDE
+    return longest > cap ? cap / longest : 1
+  }, [docSize, interacting])
   /** geometry ops plus the current adjustments, which are not separate history rows */
   const effectiveOps = useMemo<Op[]>(() => {
     const list = [...ops]
@@ -369,10 +376,19 @@ export function App(): React.JSX.Element {
     setZoom(fitScale(docSize, measureStage(), 48))
   }, [docSize, sourceSize])
 
+  /**
+   * Export renders the document once at full size: the screen canvas is capped
+   * for responsiveness, so encoding that would silently save a 2400 px copy of a
+   * 12 MP picture.
+   */
+  const [exportCanvas, setExportCanvas] = useState<HTMLCanvasElement | null>(null)
   const exportAs = useCallback(async () => {
-    if (!processed || !file) return
+    if (!source || !file) return
+    setExportCanvas(null)
     setDialog('export')
-  }, [processed, file])
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    setExportCanvas(renderOps(source, sourceSize, effectiveOps))
+  }, [effectiveOps, file, source, sourceSize])
 
   /** one-tap enhance, expressed as slider values so the user can keep tuning */
   const runAutoEnhance = useCallback(() => {
@@ -395,12 +411,14 @@ export function App(): React.JSX.Element {
   const changeAdjust = useCallback(
     (next: AdjustParams) => {
       if (!preAdjustRef.current) preAdjustRef.current = adjust
+      setInteracting(true)
       setAdjust(next)
     },
     [adjust],
   )
 
   const commitAdjust = useCallback(() => {
+    setInteracting(false)
     const preDrag = preAdjustRef.current
     preAdjustRef.current = null
     if (isNeutral(adjust) && (!preDrag || isNeutral(preDrag))) return
@@ -599,12 +617,14 @@ export function App(): React.JSX.Element {
       if (!preFilterRef.current) {
         preFilterRef.current = { preset: filterPreset, strength: filterStrength }
       }
+      setInteracting(true)
       setFilterStrength(value)
     },
     [filterPreset, filterStrength],
   )
 
   const commitFilter = useCallback(() => {
+    setInteracting(false)
     const preDrag = preFilterRef.current
     preFilterRef.current = null
     if (filterPreset === 'original') return
@@ -786,7 +806,7 @@ export function App(): React.JSX.Element {
     },
     exportImage: async (format, quality, maxSide) => {
       setExportChoice({ format, quality, maxSide, targetBytes: undefined, background: '#ffffff' })
-      setDialog('export')
+      await exportAs()
       return `导出对话框已打开（${format.toUpperCase()}，质量 ${Math.round(quality * 100)}）`
     },
     undo: async () => {
@@ -1124,6 +1144,7 @@ export function App(): React.JSX.Element {
             {docSize.width} × {docSize.height} · {file ? formatBytes(file.size) : ''}
           </span>
         )}
+        {displayScale < 1 && <span className="image-status-proxy">预览 {Math.round(displayScale * 100)}%</span>}
         <span className="image-status-right">
           <button type="button" className="image-zoom-btn" onClick={fit} disabled={!source}>
             适应窗口
@@ -1148,10 +1169,10 @@ export function App(): React.JSX.Element {
 
       {dialog === 'shortcuts' && <ShortcutsDialog onClose={() => setDialog(null)} />}
 
-      {dialog === 'export' && processed && (
+      {dialog === 'export' && exportCanvas && (
         <ExportDialog
-          canvas={processed}
-          size={{ width: processed.width, height: processed.height }}
+          canvas={exportCanvas}
+          size={{ width: exportCanvas.width, height: exportCanvas.height }}
           initial={exportChoice}
           onCancel={() => setDialog(null)}
           onExport={(choice, blob) => void saveExport(choice, blob)}
