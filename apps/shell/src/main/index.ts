@@ -4416,6 +4416,32 @@ function refreshTitleBarOverlay(): void {
   shellWindow.setTitleBarOverlay(tabStripOverlay(nativeTheme.shouldUseDarkColors, currentUiScale))
 }
 
+/**
+ * Developer tools for whichever view has the keyboard focus.
+ *
+ * Every editor runs in its own WebContentsView, so the shell window's DevTools
+ * cannot inspect it — the shortcut has to be per webContents. One
+ * `web-contents-created` hook covers the shell renderer, every tab view and any
+ * detached window created later.
+ *
+ * Available in development builds, and in a shipped build when
+ * `EASYOFFICE_DEVTOOLS=1` is set (for diagnosing a user's machine).
+ */
+function installDevToolsShortcut(): void {
+  if (app.isPackaged && process.env.EASYOFFICE_DEVTOOLS !== '1') return
+  app.on('web-contents-created', (_event, contents) => {
+    contents.on('before-input-event', (_inputEvent, input) => {
+      if (input.type !== 'keyDown') return
+      const devtoolsKey =
+        input.key === 'F12' ||
+        ((input.control || input.meta) && input.shift && input.key.toLowerCase() === 'i')
+      if (!devtoolsKey) return
+      if (contents.isDevToolsOpened()) contents.closeDevTools()
+      else contents.openDevTools({ mode: 'detach' })
+    })
+  })
+}
+
 function createShellWindow(): void {
   // Last session's geometry, when a display can still show it (issue #2049).
   // A saved position on an unplugged monitor falls back to the default
@@ -7894,6 +7920,7 @@ app.whenReady().then(async () => {
   })
   installGrantRelease()
   installUiScale()
+  installDevToolsShortcut()
   createShellWindow()
   // deferred to ready: labels need currentLang(), which reads app.getLocale()
   installBackToHomeItems()

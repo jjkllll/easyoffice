@@ -422,3 +422,36 @@ EXIF 说明：导出走 canvas 重编码，所有元数据（含 GPS）自然不
 签名不需要图片资源，也不需要额外依赖：它就是一串画笔笔画，因此天然可撤销、可再编辑。
 
 验证：单测 **61 passed**（新增 5 个：墨迹裁边为空/带留白/不越界、落位缩放与居中、空盒不除零）；e2e **11 passed**（新增签名：白板上画两笔 → 放到图上 → 画面出现墨迹 → 一步撤销归零 → 历史记「添加签名」）。
+## 12. 调试（开发者工具）
+
+每个编辑器都在自己的 WebContentsView 里，所以**主窗口的 DevTools 看不到模块内部**。已加一个覆盖所有视图的快捷键：
+
+| 操作 | 作用 |
+|---|---|
+| `F12` 或 `Ctrl+Shift+I` | 打开/关闭**当前焦点视图**的 DevTools（独立窗口） |
+
+- 开发构建（`npm run dev`）默认可用
+- 打包版需 `EASYOFFICE_DEVTOOLS=1` 启动才启用（用于排查用户机器上的问题）
+- 想调试图片模块，先切到图片标签页再按 F12；想调试标签栏/外壳，点一下标签栏再按
+
+注意：Playwright 之类工具合成的按键事件**不会触发** Electron 的 `before-input-event`，自动化验证要用 `webContents.sendInputEvent`（已实测：F12 打开后 DevTools 视图出现，再按一次关闭）。
+
+### 模块开发模式（热更新）
+
+图片模块的渲染进程可以独立跑 Vite 开发服务器，外壳用它的 URL：
+
+```
+npm run dev -w @easyoffice/image                     # 渲染进程，:5180
+IMAGE_RENDERER_URL=http://localhost:5180 npm run dev -w @easyoffice/shell
+```
+
+（Windows PowerShell：`$env:IMAGE_RENDERER_URL='http://localhost:5180'; npm run dev -w @easyoffice/shell`）
+
+### 常用排查开关
+
+| 环境变量 | 作用 |
+|---|---|
+| `EASYOFFICE_DEVTOOLS=1` | 打包版也允许 F12 |
+| `EASYOFFICE_OPEN_PHOTOS` / 命令行参数 | 启动即打开某张图片 |
+| `EASYOFFICE_USER_DATA=<dir>` | 用干净的配置目录启动（不污染现有设置） |
+| `EASYOFFICE_LANG=zh` | 固定界面语言 |
