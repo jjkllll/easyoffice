@@ -411,14 +411,6 @@ const homeApi: HomeApi = {
     ipcRenderer.on('update:state-changed', listener)
     return () => ipcRenderer.removeListener('update:state-changed', listener)
   },
-  async onboardingSeen() {
-    const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.onboardingSeen)
-    return result === true
-  },
-  async setOnboardingSeen() {
-    const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.setOnboardingSeen)
-    return result === true
-  },
   async getTheme() {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.getTheme)
     return result === 'dark' || result === 'light' ? result : 'system'
@@ -619,9 +611,6 @@ const homeApi: HomeApi = {
     }
     ipcRenderer.on('app:document-theme-changed', listener)
     return () => ipcRenderer.removeListener('app:document-theme-changed', listener)
-  },
-  async openGenTeam() {
-    await ipcRenderer.invoke(HOME_CHANNELS.openGenTeam)
   },
   async openCreditUsage() {
     await ipcRenderer.invoke(HOME_CHANNELS.openCreditUsage)

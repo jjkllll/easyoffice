@@ -24,7 +24,10 @@ interface LaunchOptions {
   userDataDir?: string
   /** UI language override (EASYOFFICE_LANG); defaults to English for stable assertions */
   lang?: string
-  /** pre-seed app-settings.json with onboardingSeen=true to start at the home screen */
+  /**
+   * Kept for the specs that still pass it: the app no longer has an onboarding
+   * screen, so the flag is written and ignored. New specs can omit it.
+   */
   onboardingSeen?: boolean
   /** extra app-settings.json keys (e.g. defaultSaveDir) written before launch */
   settings?: Record<string, unknown>

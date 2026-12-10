@@ -78,19 +78,20 @@ export function shouldShowStarPrompt(state: StarPromptState, now: number): boole
 }
 
 /**
- * Whether this launch is the first one after an upgrade. Installs from before
- * version tracking have no recorded version; if such an install has already
- * completed onboarding it is an existing user upgrading into this feature —
- * treat that as an upgrade too. Fresh installs (no version, no onboarding)
- * are not upgrades: they go through the regular value-moment gates.
+ * Whether this launch is the first one after an upgrade.
+ *
+ * An install that never recorded a version predates version tracking, so it is
+ * an existing user upgrading into this feature rather than a fresh install —
+ * `knownExisting` says which (today: always true, since nothing marks a brand
+ * new profile any more).
  */
 export function isUpgradeLaunch(
   prevVersion: string | null,
   currentVersion: string,
-  onboardingSeen: boolean,
+  knownExisting: boolean,
 ): boolean {
   if (prevVersion !== null) return prevVersion !== currentVersion
-  return onboardingSeen
+  return knownExisting
 }
 
 /**

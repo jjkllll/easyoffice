@@ -862,12 +862,6 @@ function initAnalytics(): void {
   }
 }
 
-// ---- first-run onboarding ----
-// The GenTeam community page opened from the onboarding's second slide.
-// Stable short link served by the easyoffice.ai site; it 302s to the tokened
-// invite link, which stays out of this repo and rotates server-side.
-const GENTEAM_URL = 'https://example.com/join'
-
 // EasyOffice credit-usage page opened from the account menu's credits row.
 // Kept main-side so the renderer never supplies the URL.
 const CREDIT_USAGE_URL = 'https://www.genspark.ai/credit-usage'
@@ -5702,20 +5696,6 @@ function registerHomeIpc(): void {
     cachedSilentInstallUpdate = on
   })
 
-  ipcMain.handle(
-    HOME_CHANNELS.onboardingSeen,
-    (): boolean => readAppSettings(APP_SETTINGS_PATH()).onboardingSeen === true,
-  )
-
-  ipcMain.handle(HOME_CHANNELS.setOnboardingSeen, (): boolean => {
-    try {
-      writeAppSetting(APP_SETTINGS_PATH(), 'onboardingSeen', true)
-      return true
-    } catch {
-      return false
-    }
-  })
-
   ipcMain.handle(HOME_CHANNELS.getTheme, (): UiTheme => currentTheme())
   // editor tabs ask via the app-wide channel (symmetric with app:get-language)
   ipcMain.handle('app:get-theme', (): UiTheme => currentTheme())
@@ -6156,12 +6136,6 @@ function registerHomeIpc(): void {
     writeAppSetting(APP_SETTINGS_PATH(), DEFAULT_SAVE_DIR_KEY, picked)
     ensureFolderWatchers()
     return picked
-  })
-
-  ipcMain.handle(HOME_CHANNELS.openGenTeam, () => {
-    shell.openExternal(GENTEAM_URL).catch(() => {
-      // no browser handler available; nothing actionable for the user here
-    })
   })
 
   ipcMain.handle(HOME_CHANNELS.openCreditUsage, () => {
@@ -7816,11 +7790,10 @@ app.whenReady().then(async () => {
         ? (settings[LAST_RUN_VERSION_KEY] as string)
         : null
     const currentVersion = app.getVersion()
-    upgradeStarPromptPending = isUpgradeLaunch(
-      prevVersion,
-      currentVersion,
-      settings.onboardingSeen === true,
-    )
+    // An install with no recorded version is treated as an upgrade: without a
+    // version stamp there is no way to prove it is brand new, and showing the
+    // star card one launch early is harmless.
+    upgradeStarPromptPending = isUpgradeLaunch(prevVersion, currentVersion, true)
     if (prevVersion !== currentVersion)
       writeAppSetting(APP_SETTINGS_PATH(), LAST_RUN_VERSION_KEY, currentVersion)
   } catch {
