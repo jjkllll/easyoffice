@@ -8,6 +8,7 @@
  */
 
 import type { AdjustParams } from './adjust'
+import type { Stroke } from './mark'
 
 export interface Size {
   width: number
@@ -33,6 +34,8 @@ export type Op =
   | { kind: 'adjust'; params: AdjustParams }
   /** a named preset with its own strength, applied on top of the adjustments */
   | { kind: 'filter'; preset: string; strength: number }
+  /** brush marks: every stroke drawn so far, on one layer above the picture */
+  | { kind: 'mark'; strokes: Stroke[] }
 
 /** Smallest crop side we accept, so a stray drag cannot produce a 0-pixel image. */
 export const MIN_CROP_SIDE = 8
@@ -63,6 +66,7 @@ export function sizeAfter(source: Size, ops: readonly Op[]): Size {
         break
       case 'adjust':
       case 'filter':
+      case 'mark':
         break
     }
   }
@@ -124,6 +128,8 @@ export function describeOp(op: Op): string {
       return '调整颜色'
     case 'filter':
       return '滤镜'
+    case 'mark':
+      return `标记（${op.strokes.length}）`
   }
 }
 

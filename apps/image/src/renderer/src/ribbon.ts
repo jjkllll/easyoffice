@@ -20,6 +20,8 @@ export type IconKey =
   | 'zoomOut'
   | 'print'
   | 'adjust'
+  | 'brush'
+  | 'trash'
   | 'magic'
   | 'view'
   | 'ai'
@@ -43,6 +45,11 @@ export interface RibbonContext {
   adjust: () => void
   /** open the filter page of the side panel */
   showFilters: () => void
+  /** open the marking page of the side panel */
+  showMark: () => void
+  undoStroke: () => void
+  clearStrokes: () => void
+  hasStrokes: boolean
   resetFilter: () => void
   hasFilter: boolean
   autoEnhance: () => void
@@ -66,7 +73,7 @@ export interface RibbonContext {
   zoomOut: () => void
 }
 
-export const TABS = ['开始', '调整', '滤镜', '图像', '裁剪', '视图'] as const
+export const TABS = ['开始', '调整', '滤镜', '标记', '图像', '裁剪', '视图'] as const
 export type TabName = (typeof TABS)[number]
 
 export function ribbonGroups(tab: TabName, ctx: RibbonContext): RibbonGroup[] {
@@ -97,6 +104,25 @@ export function ribbonGroups(tab: TabName, ctx: RibbonContext): RibbonGroup[] {
   switch (tab) {
     case '开始':
       return [fileGroup, editGroup, viewGroup]
+    case '标记':
+      return [
+        fileGroup,
+        {
+          label: '标记',
+          items: [
+            {
+              label: '标记…',
+              icon: 'brush',
+              run: () => ctx.showMark(),
+              disabled: !ctx.hasImage,
+              tip: '右侧面板选工具、颜色与粗细',
+            },
+            { label: '撤销一笔', icon: 'undo', run: ctx.undoStroke, disabled: !ctx.hasStrokes },
+            { label: '清除标记', icon: 'trash', run: ctx.clearStrokes, disabled: !ctx.hasStrokes },
+          ],
+        },
+        viewGroup,
+      ]
     case '滤镜':
       return [
         fileGroup,

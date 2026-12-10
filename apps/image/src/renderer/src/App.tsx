@@ -4,6 +4,8 @@ import { autoEnhance, isNeutral, NEUTRAL, type AdjustParams } from './adjust'
 import { AdjustPanel } from './AdjustPanel'
 import { FilterPanel } from './FilterPanel'
 import type { PixelImage } from './adjust'
+import { MarkPanel } from './MarkPanel'
+import { drawStroke, type MarkPoint, type MarkTool, type Stroke } from './mark'
 import { renderOps } from './render'
 import { ExportDialog, SizeDialog, type ExportChoice } from './dialogs'
 import { CropDialog } from './CropDialog'
@@ -42,10 +44,28 @@ export function App(): React.JSX.Element {
   /** the live slider values; merged into the render as one op */
   const [adjust, setAdjust] = useState<AdjustParams>({ ...NEUTRAL })
   /** which side-panel page is showing */
-  const [sideTab, setSideTab] = useState<'history' | 'info' | 'adjust' | 'filters'>('history')
+  const [sideTab, setSideTab] = useState<'history' | 'info' | 'adjust' | 'filters' | 'mark'>(
+    'history',
+  )
   /** the chosen preset and how strongly it applies */
   const [filterPreset, setFilterPreset] = useState('original')
   const [filterStrength, setFilterStrength] = useState(100)
+  /** marking: the strokes live in the op stack, these are the pen settings */
+  const [markTool, setMarkTool] = useState<MarkTool>('brush')
+  const [markColor, setMarkColor] = useState('#e53935')
+  const [markSize, setMarkSize] = useState(8)
+  const [markOpacity, setMarkOpacity] = useState(0.9)
+  const [markText, setMarkText] = useState('')
+  const [strokes, setStrokes] = useState<Stroke[]>([])
+  /** the stroke being drawn right now (preview layer only) */
+  const [draftStroke, setDraftStroke] = useState<Stroke | null>(null)
+  /**
+   * The same draft in a ref: the pointer moves that build a stroke arrive faster
+   * than React re-renders, and a move handler reading state would append to the
+   * stroke from the previous render (or to nothing at all on the first move).
+   */
+  const draftRef = useRef<Stroke | null>(null)
+  const markLayerRef = useRef<HTMLCanvasElement | null>(null)
   /** hold to see the picture as opened */
   const [comparing, setComparing] = useState(false)
   const [exportChoice, setExportChoice] = useState<ExportChoice>({
@@ -75,8 +95,9 @@ export function App(): React.JSX.Element {
     if (filterPreset !== 'original') {
       list.push({ kind: 'filter', preset: filterPreset, strength: filterStrength })
     }
+    if (strokes.length > 0) list.push({ kind: 'mark', strokes })
     return list
-  }, [ops, adjust, filterPreset, filterStrength])
+  }, [ops, adjust, filterPreset, filterStrength, strokes])
 
   /** a small copy of the geometry-only picture, for the filter thumbnails */
   const thumbnail = useMemo<PixelImage | null>(() => {
@@ -103,6 +124,17 @@ export function App(): React.JSX.Element {
       ...rows,
     ])
   }, [])
+
+  // The preview layer shows the stroke in flight; committed strokes arrive
+  // through the op stack on the main canvas.
+  useEffect(() => {
+    const layer = markLayerRef.current
+    if (!layer || !processed) return
+    const ctx = layer.getContext('2d')
+    if (!ctx) return
+    ctx.clearRect(0, 0, layer.width, layer.height)
+    if (draftStroke) drawStroke(ctx, draftStroke, processed)
+  }, [draftStroke, processed])
 
   // Paint the processed image into the visible canvas whenever it changes.
   useEffect(() => {
@@ -225,6 +257,101 @@ export function App(): React.JSX.Element {
     pushHistory('调整颜色')
   }, [adjust, pushHistory])
 
+  /** the current pen as a stroke starting at `point` */
+  const newStroke = useCallback(
+    (point: MarkPoint): Stroke => ({
+      tool: markTool,
+      color: markColor,
+      size: markSize,
+      opacity: markOpacity,
+      points: [point],
+      ...(markTool === 'text' ? { text: markText } : {}),
+      ...(markTool === 'mosaic' ? { cell: Math.max(6, markSize * 2) } : {}),
+    }),
+    [markColor, markOpacity, markSize, markText, markTool],
+  )
+
+  /** document pixel under the pointer (the layer is scaled by the zoom) */
+  const markPoint = useCallback((event: React.PointerEvent<HTMLCanvasElement>): MarkPoint => {
+    const layer = markLayerRef.current
+    if (!layer) return { x: 0, y: 0 }
+    const box = layer.getBoundingClientRect()
+    return {
+      x: ((event.clientX - box.left) / box.width) * layer.width,
+      y: ((event.clientY - box.top) / box.height) * layer.height,
+    }
+  }, [])
+
+  const commitStroke = useCallback(
+    (stroke: Stroke) => {
+      setStrokes((list) => [...list, stroke])
+      setDraftStroke(null)
+      pushHistory(stroke.tool === 'text' ? '添加文字' : '标记')
+    },
+    [pushHistory],
+  )
+
+  const onMarkDown = useCallback(
+    (event: React.PointerEvent<HTMLCanvasElement>) => {
+      if (!source) return
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId)
+      } catch {
+        // synthetic pointers (tests, some pens) cannot be captured; the drag
+        // still works through the element's own move events
+      }
+      const point = markPoint(event)
+      if (markTool === 'text') {
+        if (!markText.trim()) return
+        commitStroke(newStroke(point))
+        return
+      }
+      const stroke = newStroke(point)
+      draftRef.current = stroke
+      setDraftStroke(stroke)
+    },
+    [commitStroke, markPoint, markText, markTool, newStroke, source],
+  )
+
+  const onMarkMove = useCallback(
+    (event: React.PointerEvent<HTMLCanvasElement>) => {
+      const current = draftRef.current
+      if (!current) return
+      const point = markPoint(event)
+      // shapes keep their two ends; the brush accumulates every sample
+      const points =
+        current.tool === 'rect' ||
+        current.tool === 'ellipse' ||
+        current.tool === 'line' ||
+        current.tool === 'arrow' ||
+        current.tool === 'mosaic'
+          ? [current.points[0] as MarkPoint, point]
+          : [...current.points, point]
+      const next = { ...current, points }
+      draftRef.current = next
+      setDraftStroke(next)
+    },
+    [markPoint],
+  )
+
+  const onMarkUp = useCallback(() => {
+    const stroke = draftRef.current
+    draftRef.current = null
+    if (stroke) commitStroke(stroke)
+    else setDraftStroke(null)
+  }, [commitStroke])
+
+  const undoStroke = useCallback(() => {
+    setStrokes((list) => (list.length === 0 ? list : list.slice(0, -1)))
+    pushHistory('撤销一笔')
+  }, [pushHistory])
+
+  const clearStrokes = useCallback(() => {
+    if (strokes.length === 0) return
+    setStrokes([])
+    pushHistory('清除标记')
+  }, [pushHistory, strokes.length])
+
   const chooseFilter = useCallback(
     (id: string) => {
       setFilterPreset(id)
@@ -339,6 +466,10 @@ export function App(): React.JSX.Element {
     hasImage: Boolean(source),
     adjust: () => setSideTab('adjust'),
     showFilters: () => setSideTab('filters'),
+    showMark: () => setSideTab('mark'),
+    undoStroke,
+    clearStrokes,
+    hasStrokes: strokes.length > 0,
     resetFilter,
     hasFilter: filterPreset !== 'original',
     autoEnhance: runAutoEnhance,
@@ -361,6 +492,8 @@ export function App(): React.JSX.Element {
     zoomOut: () => setZoom((current) => zoomStep(current, -1)),
   }
 
+  /** the drawing layer only takes the pointer while the marking tab is open */
+  const markLayerActive = tab === '标记' && Boolean(source)
   const groups = ribbonGroups(tab, context)
 
   return (
@@ -466,12 +599,27 @@ export function App(): React.JSX.Element {
         >
           {source ? (
             <div className="image-paper" style={{ width: docSize.width * zoom, height: docSize.height * zoom }}>
-              <canvas
-                ref={canvasRef}
-                className="image-canvas"
-                tabIndex={0}
-                style={{ width: '100%', height: '100%' }}
-              />
+              <div className="image-canvas-stack">
+                <canvas
+                  ref={canvasRef}
+                  className="image-canvas"
+                  tabIndex={0}
+                  style={{ width: '100%', height: '100%' }}
+                />
+                {markLayerActive && (
+                  <canvas
+                    ref={markLayerRef}
+                    className="image-mark-layer"
+                    width={processed?.width ?? 0}
+                    height={processed?.height ?? 0}
+                    aria-label="标记绘制层"
+                    onPointerDown={onMarkDown}
+                    onPointerMove={onMarkMove}
+                    onPointerUp={onMarkUp}
+                    onPointerCancel={onMarkUp}
+                  />
+                )}
+              </div>
             </div>
           ) : (
             <div className="image-empty">
@@ -487,7 +635,7 @@ export function App(): React.JSX.Element {
 
         <aside className="image-side">
           <div className="image-side-tabs">
-            {(['history', 'adjust', 'filters', 'info'] as const).map((page) => (
+            {(['history', 'adjust', 'filters', 'mark', 'info'] as const).map((page) => (
               <button
                 key={page}
                 type="button"
@@ -500,7 +648,9 @@ export function App(): React.JSX.Element {
                     ? '调整'
                     : page === 'filters'
                       ? '滤镜'
-                      : '信息'}
+                      : page === 'mark'
+                        ? '标记'
+                        : '信息'}
               </button>
             ))}
           </div>
@@ -510,6 +660,23 @@ export function App(): React.JSX.Element {
               onChange={setAdjust}
               onCommit={commitAdjust}
               onReset={resetAdjust}
+            />
+          )}
+          {sideTab === 'mark' && (
+            <MarkPanel
+              tool={markTool}
+              color={markColor}
+              size={markSize}
+              opacity={markOpacity}
+              text={markText}
+              strokes={strokes}
+              onTool={setMarkTool}
+              onColor={setMarkColor}
+              onSize={setMarkSize}
+              onOpacity={setMarkOpacity}
+              onText={setMarkText}
+              onClear={clearStrokes}
+              onUndoStroke={undoStroke}
             />
           )}
           {sideTab === 'filters' && (
@@ -549,6 +716,8 @@ export function App(): React.JSX.Element {
               <dd>{file?.name.split('.').pop()?.toUpperCase() ?? '—'}</dd>
               <dt>调整</dt>
               <dd>{isNeutral(adjust) ? '未调整' : '已调整'}</dd>
+              <dt>标记</dt>
+              <dd>{strokes.length === 0 ? '无' : `${strokes.length} 笔`}</dd>
               <dt>滤镜</dt>
               <dd>{filterPreset === 'original' ? '无' : `${filterPreset} ${filterStrength}%`}</dd>
             </dl>

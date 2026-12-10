@@ -6,6 +6,7 @@
  */
 import { applyAdjustments, isNeutral } from './adjust'
 import { applyFilter } from './filters'
+import { drawStroke } from './mark'
 import type { Op, Size } from './document'
 
 export interface RenderOptions {
@@ -92,6 +93,14 @@ function applyOp(current: HTMLCanvasElement, op: Op, scale: number): HTMLCanvasE
         0,
       )
       return current
+    }
+    case 'mark': {
+      if (op.strokes.length === 0) return current
+      const canvas = createCanvas(current.width, current.height)
+      const ctx = context2d(canvas)
+      ctx.drawImage(current, 0, 0)
+      for (const stroke of op.strokes) drawStroke(ctx, stroke, current)
+      return canvas
     }
     case 'filter': {
       if (op.strength <= 0) return current
