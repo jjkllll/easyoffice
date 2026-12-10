@@ -891,3 +891,79 @@ html.easyoffice-popover-open .ribbon-tabs {
   touch-action: none;
   cursor: crosshair;
 }
+/* ---- image page (canvas / angle / cutout) ---------------------------- */
+
+.image-image-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px 10px 12px;
+  /* the panel is 232px wide: rows wrap instead of growing a scrollbar */
+  overflow-y: auto;
+  overflow-x: hidden;
+  flex: 1;
+  min-width: 0;
+}
+
+/* rows in this page are flex (a grid would push the last field out of view) */
+.image-image-panel .image-adjust-row {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+
+.image-image-panel .image-adjust-label {
+  flex: none;
+  width: 60px;
+}
+
+.image-image-panel .image-adjust-row input[type='range'] {
+  flex: 1;
+  min-width: 0;
+}
+
+.image-image-size {
+  color: var(--text-tertiary);
+}
+
+.image-image-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.image-image-section:last-child {
+  border-bottom: 0;
+}
+
+.image-image-section h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.image-image-num {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.image-image-select {
+  flex: 1;
+  height: 26px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 12px;
+}

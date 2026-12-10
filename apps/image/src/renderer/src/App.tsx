@@ -5,6 +5,7 @@ import { AdjustPanel } from './AdjustPanel'
 import { FilterPanel } from './FilterPanel'
 import type { PixelImage } from './adjust'
 import { MarkPanel } from './MarkPanel'
+import { ImagePanel } from './ImagePanel'
 import { drawStroke, type MarkPoint, type MarkTool, type Stroke } from './mark'
 import { renderOps } from './render'
 import { ExportDialog, SizeDialog, type ExportChoice } from './dialogs'
@@ -44,9 +45,9 @@ export function App(): React.JSX.Element {
   /** the live slider values; merged into the render as one op */
   const [adjust, setAdjust] = useState<AdjustParams>({ ...NEUTRAL })
   /** which side-panel page is showing */
-  const [sideTab, setSideTab] = useState<'history' | 'info' | 'adjust' | 'filters' | 'mark'>(
-    'history',
-  )
+  const [sideTab, setSideTab] = useState<
+    'history' | 'info' | 'adjust' | 'filters' | 'mark' | 'image'
+  >('history')
   /** the chosen preset and how strongly it applies */
   const [filterPreset, setFilterPreset] = useState('original')
   const [filterStrength, setFilterStrength] = useState(100)
@@ -467,6 +468,7 @@ export function App(): React.JSX.Element {
     adjust: () => setSideTab('adjust'),
     showFilters: () => setSideTab('filters'),
     showMark: () => setSideTab('mark'),
+    showImagePanel: () => setSideTab('image'),
     undoStroke,
     clearStrokes,
     hasStrokes: strokes.length > 0,
@@ -635,7 +637,7 @@ export function App(): React.JSX.Element {
 
         <aside className="image-side">
           <div className="image-side-tabs">
-            {(['history', 'adjust', 'filters', 'mark', 'info'] as const).map((page) => (
+            {(['history', 'adjust', 'filters', 'mark', 'image', 'info'] as const).map((page) => (
               <button
                 key={page}
                 type="button"
@@ -650,7 +652,9 @@ export function App(): React.JSX.Element {
                       ? '滤镜'
                       : page === 'mark'
                         ? '标记'
-                        : '信息'}
+                        : page === 'image'
+                          ? '图像'
+                          : '信息'}
               </button>
             ))}
           </div>
@@ -660,6 +664,20 @@ export function App(): React.JSX.Element {
               onChange={setAdjust}
               onCommit={commitAdjust}
               onReset={resetAdjust}
+            />
+          )}
+          {sideTab === 'image' && (
+            <ImagePanel
+              size={docSize}
+              onCanvas={(next) => {
+                applyOp({ kind: 'canvas', ...next })
+              }}
+              onStraighten={(degrees, fill) => {
+                applyOp({ kind: 'straighten', degrees, fill })
+              }}
+              onCutout={(tolerance) => {
+                applyOp({ kind: 'cutout', tolerance })
+              }}
             />
           )}
           {sideTab === 'mark' && (

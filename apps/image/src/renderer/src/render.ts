@@ -3,11 +3,14 @@
  *
  * Every intermediate canvas is sized `source × scale`, so the preview can run at
  * display resolution while export runs at full resolution through the same code.
+ * The op handlers are deliberately separate functions: a new op means a new case
+ * here and a label in document.ts, nothing else.
  */
 import { applyAdjustments, isNeutral } from './adjust'
 import { applyFilter } from './filters'
 import { drawStroke } from './mark'
-import type { Op, Size } from './document'
+import { rotatedSize, type Op, type Size } from './document'
+import { removeBackground } from '@easyoffice/ui/cutout'
 
 export interface RenderOptions {
   /** 0 < scale <= 1: render at a fraction of the source resolution */
@@ -77,6 +80,52 @@ function applyOp(current: HTMLCanvasElement, op: Op, scale: number): HTMLCanvasE
       context2d(canvas).drawImage(current, 0, 0, canvas.width, canvas.height)
       return canvas
     }
+    case 'canvas': {
+      const canvas = createCanvas(op.width, op.height)
+      const ctx = context2d(canvas)
+      if (op.fill) {
+        ctx.fillStyle = op.fill
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+      }
+      // centred, or pinned to the top-left: the picture keeps its pixels either way
+      const x = op.anchor === 'center' ? Math.round((canvas.width - current.width) / 2) : 0
+      const y = op.anchor === 'center' ? Math.round((canvas.height - current.height) / 2) : 0
+      ctx.drawImage(current, x, y)
+      return canvas
+    }
+    case 'straighten': {
+      const radians = (op.degrees * Math.PI) / 180
+      // the size sizeAfter() reports, so the canvas and the document agree
+      const { width, height } = rotatedSize(
+        { width: current.width, height: current.height },
+        op.degrees,
+      )
+      const canvas = createCanvas(width, height)
+      const ctx = context2d(canvas)
+      if (op.fill) {
+        ctx.fillStyle = op.fill
+        ctx.fillRect(0, 0, width, height)
+      }
+      ctx.translate(width / 2, height / 2)
+      ctx.rotate(radians)
+      ctx.drawImage(current, -current.width / 2, -current.height / 2)
+      return canvas
+    }
+    case 'cutout': {
+      const ctx = current.getContext('2d')
+      if (!ctx) return current
+      const image = ctx.getImageData(0, 0, current.width, current.height)
+      const result = removeBackground(
+        { data: image.data, width: current.width, height: current.height },
+        op.tolerance,
+      )
+      ctx.putImageData(
+        new ImageData(new Uint8ClampedArray(result.data), current.width, current.height),
+        0,
+        0,
+      )
+      return current
+    }
     case 'adjust': {
       if (isNeutral(op.params)) return current
       const ctx = current.getContext('2d')
@@ -86,21 +135,12 @@ function applyOp(current: HTMLCanvasElement, op: Op, scale: number): HTMLCanvasE
         { data: image.data, width: current.width, height: current.height },
         op.params,
       )
-      // a fresh Uint8ClampedArray over its own buffer: ImageData rejects a view
       ctx.putImageData(
         new ImageData(new Uint8ClampedArray(adjusted), current.width, current.height),
         0,
         0,
       )
       return current
-    }
-    case 'mark': {
-      if (op.strokes.length === 0) return current
-      const canvas = createCanvas(current.width, current.height)
-      const ctx = context2d(canvas)
-      ctx.drawImage(current, 0, 0)
-      for (const stroke of op.strokes) drawStroke(ctx, stroke, current)
-      return canvas
     }
     case 'filter': {
       if (op.strength <= 0) return current
@@ -118,6 +158,14 @@ function applyOp(current: HTMLCanvasElement, op: Op, scale: number): HTMLCanvasE
         0,
       )
       return current
+    }
+    case 'mark': {
+      if (op.strokes.length === 0) return current
+      const canvas = createCanvas(current.width, current.height)
+      const ctx = context2d(canvas)
+      ctx.drawImage(current, 0, 0)
+      for (const stroke of op.strokes) drawStroke(ctx, stroke, current)
+      return canvas
     }
   }
 }

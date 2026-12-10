@@ -36,6 +36,19 @@ export type Op =
   | { kind: 'filter'; preset: string; strength: number }
   /** brush marks: every stroke drawn so far, on one layer above the picture */
   | { kind: 'mark'; strokes: Stroke[] }
+  /** grow or shrink the canvas without touching the picture */
+  | {
+      kind: 'canvas'
+      width: number
+      height: number
+      anchor: 'center' | 'top-left'
+      /** '' leaves the new area transparent */
+      fill: string
+    }
+  /** rotate by any angle, growing the canvas so nothing is cropped */
+  | { kind: 'straighten'; degrees: number; fill: string }
+  /** flood-fill the background away from the edges */
+  | { kind: 'cutout'; tolerance: number }
 
 /** Smallest crop side we accept, so a stray drag cannot produce a 0-pixel image. */
 export const MIN_CROP_SIDE = 8
@@ -43,6 +56,22 @@ export const MIN_CROP_SIDE = 8
 /** Size after a rotate/flip: quarter turns of odd count swap the axes. */
 export function sizeAfterRotate(size: Size, op: Extract<Op, { kind: 'rotate' }>): Size {
   return op.turns % 2 === 1 ? { width: size.height, height: size.width } : size
+}
+
+/**
+ * The canvas a rotation needs: the rotated bounding box, rounded up so nothing
+ * is clipped. `1e-6` absorbs the float error of a quarter turn
+ * (`cos(π/2)` is 6e-17, not 0) — without it a 180° turn reported 401×301.
+ */
+export function rotatedSize(size: Size, degrees: number): Size {
+  const radians = (degrees * Math.PI) / 180
+  const cos = Math.abs(Math.cos(radians))
+  const sin = Math.abs(Math.sin(radians))
+  const ceil = (value: number): number => Math.max(1, Math.ceil(value - 1e-6))
+  return {
+    width: ceil(size.width * cos + size.height * sin),
+    height: ceil(size.width * sin + size.height * cos),
+  }
 }
 
 /** Size of the document once every op in the stack has been applied. */
@@ -67,6 +96,13 @@ export function sizeAfter(source: Size, ops: readonly Op[]): Size {
       case 'adjust':
       case 'filter':
       case 'mark':
+      case 'cutout':
+        break
+      case 'canvas':
+        current = { width: Math.max(1, Math.round(op.width)), height: Math.max(1, Math.round(op.height)) }
+        break
+      case 'straighten':
+        current = rotatedSize(current, op.degrees)
         break
     }
   }
@@ -130,6 +166,12 @@ export function describeOp(op: Op): string {
       return '滤镜'
     case 'mark':
       return `标记（${op.strokes.length}）`
+    case 'canvas':
+      return `画布 ${op.width}×${op.height}`
+    case 'straighten':
+      return `旋转 ${op.degrees.toFixed(1)}°`
+    case 'cutout':
+      return '去背景'
   }
 }
 

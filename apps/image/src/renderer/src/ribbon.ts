@@ -22,6 +22,7 @@ export type IconKey =
   | 'adjust'
   | 'brush'
   | 'trash'
+  | 'canvas'
   | 'magic'
   | 'view'
   | 'ai'
@@ -47,6 +48,8 @@ export interface RibbonContext {
   showFilters: () => void
   /** open the marking page of the side panel */
   showMark: () => void
+  /** open the image page (canvas size, angle, cutout) */
+  showImagePanel: () => void
   undoStroke: () => void
   clearStrokes: () => void
   hasStrokes: boolean
@@ -193,6 +196,24 @@ export function ribbonGroups(tab: TabName, ctx: RibbonContext): RibbonGroup[] {
           label: '大小',
           items: [
             { label: '图片大小…', icon: 'resize', run: ctx.imageSize, disabled: !ctx.hasImage },
+            {
+              label: '画布大小…',
+              icon: 'canvas',
+              run: ctx.showImagePanel,
+              disabled: !ctx.hasImage,
+              tip: '右侧面板：画布、角度、去背景',
+            },
+          ],
+        },
+        {
+          label: '调整',
+          items: [
+            {
+              label: '角度 / 去背景…',
+              icon: 'magic',
+              run: ctx.showImagePanel,
+              disabled: !ctx.hasImage,
+            },
           ],
         },
         viewGroup,
