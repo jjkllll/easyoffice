@@ -69,6 +69,7 @@ describe('marking tools', () => {
       'line',
       'arrow',
       'text',
+      'sticker',
     ])
     expect(isShapeTool('rect')).toBe(true)
     expect(isShapeTool('brush')).toBe(false)

@@ -1,4 +1,12 @@
-import { hasGeometry, MARK_COLORS, MARK_TOOLS, type MarkTool, type Stroke } from './mark'
+import {
+  hasGeometry,
+  MARK_COLORS,
+  MARK_TOOLS,
+  STICKERS,
+  type MarkTool,
+  type StickerId,
+  type Stroke,
+} from './mark'
 
 /**
  * The marking page: pick a tool, a colour, a width and an opacity; the drawing
@@ -12,6 +20,8 @@ export function MarkPanel({
   opacity,
   text,
   strokes,
+  sticker,
+  onSticker,
   onTool,
   onColor,
   onSize,
@@ -26,6 +36,8 @@ export function MarkPanel({
   opacity: number
   text: string
   strokes: Stroke[]
+  sticker: StickerId
+  onSticker: (sticker: StickerId) => void
   onTool: (tool: MarkTool) => void
   onColor: (color: string) => void
   onSize: (size: number) => void
@@ -56,6 +68,21 @@ export function MarkPanel({
           </button>
         ))}
       </div>
+
+      {tool === 'sticker' && (
+        <div className="image-mark-stickers">
+          {STICKERS.map((entry) => (
+            <button
+              key={entry.id}
+              type="button"
+              className={`image-mark-sticker${sticker === entry.id ? ' on' : ''}`}
+              onClick={() => onSticker(entry.id)}
+            >
+              {entry.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {tool === 'text' && (
         <label className="image-adjust-row">

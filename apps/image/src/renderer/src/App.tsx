@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatBytes, describeOp, sizeAfter, type Op, type Rect, type Size } from './document'
 import { autoEnhance, isNeutral, NEUTRAL, type AdjustParams } from './adjust'
 import { AdjustPanel } from './AdjustPanel'
@@ -6,11 +6,19 @@ import { FilterPanel } from './FilterPanel'
 import type { PixelImage } from './adjust'
 import { MarkPanel } from './MarkPanel'
 import { ImagePanel } from './ImagePanel'
+import { exifRows, readExif, type ExifSummary } from './exif'
 import { BatchDialog } from './BatchDialog'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { ImageAiPanel } from './AiPanel'
 import type { ImageSkillHost } from './ai-skill'
-import { drawStroke, type MarkPoint, type MarkTool, type Stroke } from './mark'
+import {
+  drawStroke,
+  hitsText,
+  type MarkPoint,
+  type MarkTool,
+  type StickerId,
+  type Stroke,
+} from './mark'
 import { renderOps } from './render'
 import { ExportDialog, SizeDialog, type ExportChoice } from './dialogs'
 import { CropDialog } from './CropDialog'
@@ -24,6 +32,15 @@ interface Opened {
   name: string
   dataUrl: string
   size: number
+}
+
+/** Decode the base64 payload of a data URL back to bytes (no fetch: CSP blocks it). */
+function dataUrlBytes(dataUrl: string): Uint8Array {
+  const comma = dataUrl.indexOf(',')
+  const binary = atob(comma >= 0 ? dataUrl.slice(comma + 1) : '')
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return bytes
 }
 
 /** One undoable state of the document (parameters only, never pixels). */
@@ -89,6 +106,7 @@ export function App(): React.JSX.Element {
   const [markSize, setMarkSize] = useState(8)
   const [markOpacity, setMarkOpacity] = useState(0.9)
   const [markText, setMarkText] = useState('')
+  const [markSticker, setMarkSticker] = useState<StickerId>('star')
   const [strokes, setStrokes] = useState<Stroke[]>([])
   /** the stroke being drawn right now (preview layer only) */
   const [draftStroke, setDraftStroke] = useState<Stroke | null>(null)
@@ -98,9 +116,26 @@ export function App(): React.JSX.Element {
    * stroke from the previous render (or to nothing at all on the first move).
    */
   const draftRef = useRef<Stroke | null>(null)
+  /**
+   * A placed text being dragged. The move is previewed straight onto the overlay
+   * canvas — writing document state on every pointermove re-ran the whole render
+   * pipeline and crashed the renderer, so nothing here touches `strokes` until
+   * the button comes up.
+   */
+  const movingTextRef = useRef<{
+    index: number
+    start: MarkPoint
+    origin: Stroke
+  } | null>(null)
+  /** index of the text stroke left out of the base render while it is dragged */
+  const [movingTextIndex, setMovingTextIndex] = useState<number | null>(null)
+  /** where the dragged text currently previews, relative to where it was picked up */
+  const movingPreviewRef = useRef({ dx: 0, dy: 0 })
   const markLayerRef = useRef<HTMLCanvasElement | null>(null)
   /** hold to see the picture as opened */
   const [comparing, setComparing] = useState(false)
+  /** what the file itself says (JPEG only; browsers already apply orientation) */
+  const [exif, setExif] = useState<ExifSummary | null>(null)
   /** the AI panel, on by default like the other editors */
   const [aiOpen, setAiOpen] = useState(true)
   const [exportChoice, setExportChoice] = useState<ExportChoice>({
@@ -130,9 +165,16 @@ export function App(): React.JSX.Element {
     if (filterPreset !== 'original') {
       list.push({ kind: 'filter', preset: filterPreset, strength: filterStrength })
     }
-    if (strokes.length > 0) list.push({ kind: 'mark', strokes })
+    if (strokes.length > 0) {
+      // the stroke being dragged must not also appear at its old place
+      const shown =
+        movingTextIndex === null
+          ? strokes
+          : strokes.filter((_, index) => index !== movingTextIndex)
+      if (shown.length > 0) list.push({ kind: 'mark', strokes: shown })
+    }
     return list
-  }, [ops, adjust, filterPreset, filterStrength, strokes])
+  }, [ops, adjust, filterPreset, filterStrength, strokes, movingTextIndex])
 
   /** a small copy of the geometry-only picture, for the filter thumbnails */
   const thumbnail = useMemo<PixelImage | null>(() => {
@@ -170,6 +212,12 @@ export function App(): React.JSX.Element {
     ctx.clearRect(0, 0, layer.width, layer.height)
     if (draftStroke) drawStroke(ctx, draftStroke, processed)
   }, [draftStroke, processed])
+
+  // Test hook: the e2e probes read the mark stack to tell "placed twice" from
+  // "moved"; it exposes no editing path the UI does not already have.
+  useEffect(() => {
+    ;(window as unknown as { __imageStrokes?: Stroke[] }).__imageStrokes = strokes
+  }, [strokes])
 
   // Paint the processed image into the visible canvas whenever it changes.
   useEffect(() => {
@@ -291,6 +339,7 @@ export function App(): React.JSX.Element {
       setHistory([{ id: historyId.current++, label: `打开 ${opened.name}`, at: new Date().toLocaleTimeString() }])
       setFile(opened)
       setStatus('')
+      setExif(readExif(dataUrlBytes(opened.dataUrl)))
       setZoom(fitScale({ width: canvas.width, height: canvas.height }, measureStage(), 48))
     },
     [],
@@ -371,9 +420,10 @@ export function App(): React.JSX.Element {
       opacity: markOpacity,
       points: [point],
       ...(markTool === 'text' ? { text: markText } : {}),
+      ...(markTool === 'sticker' ? { sticker: markSticker } : {}),
       ...(markTool === 'mosaic' ? { cell: Math.max(6, markSize * 2) } : {}),
     }),
-    [markColor, markOpacity, markSize, markText, markTool],
+    [markColor, markOpacity, markSize, markSticker, markText, markTool],
   )
 
   /** document pixel under the pointer (the layer is scaled by the zoom) */
@@ -398,6 +448,36 @@ export function App(): React.JSX.Element {
     [commit],
   )
 
+  /** text metrics from a scratch context, for hit-testing placed text */
+  const measureText = useCallback((value: string, font: string) => {
+    const ctx = document.createElement('canvas').getContext('2d')
+    if (!ctx) return { width: 0, height: 0 }
+    ctx.font = font
+    const metrics = ctx.measureText(value)
+    return {
+      width: metrics.width,
+      height: metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent || 16,
+    }
+  }, [])
+
+  /** draw the dragged text at its preview position, straight onto the overlay */
+  const drawMovingPreview = useCallback(
+    (dx: number, dy: number) => {
+      const moving = movingTextRef.current
+      const layer = markLayerRef.current
+      if (!moving || !layer) return
+      const ctx = layer.getContext('2d')
+      if (!ctx) return
+      ctx.clearRect(0, 0, layer.width, layer.height)
+      const anchor = moving.origin.points[0] ?? { x: 0, y: 0 }
+      drawStroke(ctx, {
+        ...moving.origin,
+        points: [{ x: anchor.x + dx, y: anchor.y + dy }],
+      }, processed ?? undefined)
+    },
+    [processed],
+  )
+
   const onMarkDown = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>) => {
       if (!source) return
@@ -408,7 +488,19 @@ export function App(): React.JSX.Element {
         // still works through the element's own move events
       }
       const point = markPoint(event)
+      if (markTool === 'sticker') {
+        commitStroke(newStroke(point))
+        return
+      }
       if (markTool === 'text') {
+        // pressing on text that is already placed moves it; anywhere else places new text
+        const index = strokes.findIndex((stroke) => hitsText(stroke, point, measureText))
+        const target = strokes[index]
+        if (index >= 0 && target) {
+          movingTextRef.current = { index, start: point, origin: target }
+          setMovingTextIndex(index)
+          return
+        }
         if (!markText.trim()) return
         commitStroke(newStroke(point))
         return
@@ -417,11 +509,21 @@ export function App(): React.JSX.Element {
       draftRef.current = stroke
       setDraftStroke(stroke)
     },
-    [commitStroke, markPoint, markText, markTool, newStroke, source],
+    // `strokes` and `measureText` belong here: without them the memoized handler
+    // keeps the strokes from the first render, so every press missed the text it
+    // was aimed at and placed a second copy instead of moving it.
+    [commitStroke, markPoint, markText, markTool, measureText, newStroke, source, strokes],
   )
 
   const onMarkMove = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>) => {
+      const moving = movingTextRef.current
+      if (moving) {
+        const point = markPoint(event)
+        movingPreviewRef.current = { dx: point.x - moving.start.x, dy: point.y - moving.start.y }
+        drawMovingPreview(movingPreviewRef.current.dx, movingPreviewRef.current.dy)
+        return
+      }
       const current = draftRef.current
       if (!current) return
       const point = markPoint(event)
@@ -442,11 +544,33 @@ export function App(): React.JSX.Element {
   )
 
   const onMarkUp = useCallback(() => {
+    const moving = movingTextRef.current
+    if (moving) {
+      movingTextRef.current = null
+      setMovingTextIndex(null)
+      const layer = markLayerRef.current
+      const ctx = layer?.getContext('2d')
+      if (ctx && layer) ctx.clearRect(0, 0, layer.width, layer.height)
+      const preview = movingPreviewRef.current
+      movingPreviewRef.current = { dx: 0, dy: 0 }
+      if (preview.dx === 0 && preview.dy === 0) return
+      const anchor = moving.origin.points[0] ?? { x: 0, y: 0 }
+      const next = strokes.map((stroke, index) =>
+        index === moving.index
+          ? { ...stroke, points: [{ x: anchor.x + preview.dx, y: anchor.y + preview.dy }] }
+          : stroke,
+      )
+      pushUndo({ ...committedRef.current })
+      committedRef.current = { ...committedRef.current, strokes: next }
+      setStrokes(next)
+      pushHistory('移动文字')
+      return
+    }
     const stroke = draftRef.current
     draftRef.current = null
     if (stroke) commitStroke(stroke)
     else setDraftStroke(null)
-  }, [commitStroke])
+  }, [commitStroke, pushHistory, pushUndo, strokes])
 
   const undoStroke = useCallback(() => {
     if (strokes.length === 0) return
@@ -920,6 +1044,8 @@ export function App(): React.JSX.Element {
               opacity={markOpacity}
               text={markText}
               strokes={strokes}
+              sticker={markSticker}
+              onSticker={setMarkSticker}
               onTool={setMarkTool}
               onColor={setMarkColor}
               onSize={setMarkSize}
@@ -966,6 +1092,19 @@ export function App(): React.JSX.Element {
               <dd>{file?.name.split('.').pop()?.toUpperCase() ?? '—'}</dd>
               <dt>调整</dt>
               <dd>{isNeutral(adjust) ? '未调整' : '已调整'}</dd>
+              {exif ? (
+                exifRows(exif).map(([label, value]) => (
+                  <Fragment key={label}>
+                    <dt>{label}</dt>
+                    <dd>{value}</dd>
+                  </Fragment>
+                ))
+              ) : (
+                <>
+                  <dt>拍摄信息</dt>
+                  <dd>{file?.name.toLowerCase().endsWith('.jpg') || file?.name.toLowerCase().endsWith('.jpeg') ? '文件里没有 EXIF' : '仅 JPEG 携带 EXIF'}</dd>
+                </>
+              )}
               <dt>标记</dt>
               <dd>{strokes.length === 0 ? '无' : `${strokes.length} 笔`}</dd>
               <dt>滤镜</dt>

@@ -1009,3 +1009,25 @@ html.easyoffice-popover-open .ribbon-tabs {
   font-size: 11px;
   white-space: nowrap;
 }
+.image-mark-stickers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.image-mark-sticker {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.image-mark-sticker.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
