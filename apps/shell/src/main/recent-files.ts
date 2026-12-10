@@ -93,6 +93,7 @@ export const EXT_FAMILY: Record<string, readonly string[]> = {
   // to page them in the same way Home's FILTER_FAMILY already does — otherwise
   // the two views disagree about which files the filter means.
   md: ['md', 'markdown', 'txt', 'json'],
+  image: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'avif'],
   html: ['html', 'htm'],
 }
 

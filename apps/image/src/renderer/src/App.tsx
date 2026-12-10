@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatBytes, describeOp, sizeAfter, type Op, type Rect, type Size } from './document'
 import { autoEnhance, isNeutral, NEUTRAL, type AdjustParams } from './adjust'
 import { AdjustPanel } from './AdjustPanel'
+import { FilterPanel } from './FilterPanel'
+import type { PixelImage } from './adjust'
 import { renderOps } from './render'
 import { ExportDialog, SizeDialog, type ExportChoice } from './dialogs'
 import { CropDialog } from './CropDialog'
@@ -40,7 +42,10 @@ export function App(): React.JSX.Element {
   /** the live slider values; merged into the render as one op */
   const [adjust, setAdjust] = useState<AdjustParams>({ ...NEUTRAL })
   /** which side-panel page is showing */
-  const [sideTab, setSideTab] = useState<'history' | 'info' | 'adjust'>('history')
+  const [sideTab, setSideTab] = useState<'history' | 'info' | 'adjust' | 'filters'>('history')
+  /** the chosen preset and how strongly it applies */
+  const [filterPreset, setFilterPreset] = useState('original')
+  const [filterStrength, setFilterStrength] = useState(100)
   /** hold to see the picture as opened */
   const [comparing, setComparing] = useState(false)
   const [exportChoice, setExportChoice] = useState<ExportChoice>({
@@ -64,10 +69,26 @@ export function App(): React.JSX.Element {
     [docSize],
   )
   /** geometry ops plus the current adjustments, which are not separate history rows */
-  const effectiveOps = useMemo<Op[]>(
-    () => (isNeutral(adjust) ? ops : [...ops, { kind: 'adjust', params: adjust }]),
-    [ops, adjust],
-  )
+  const effectiveOps = useMemo<Op[]>(() => {
+    const list = [...ops]
+    if (!isNeutral(adjust)) list.push({ kind: 'adjust', params: adjust })
+    if (filterPreset !== 'original') {
+      list.push({ kind: 'filter', preset: filterPreset, strength: filterStrength })
+    }
+    return list
+  }, [ops, adjust, filterPreset, filterStrength])
+
+  /** a small copy of the geometry-only picture, for the filter thumbnails */
+  const thumbnail = useMemo<PixelImage | null>(() => {
+    if (!source) return null
+    const small = renderOps(source, sourceSize, ops, {
+      scale: Math.min(1, 96 / Math.max(sourceSize.width, sourceSize.height)),
+    })
+    const ctx = small.getContext('2d')
+    if (!ctx) return null
+    const data = ctx.getImageData(0, 0, small.width, small.height)
+    return { data: data.data, width: small.width, height: small.height }
+  }, [ops, source, sourceSize])
   /** the fully processed image, used by export and the crop dialog */
   const processed = useMemo(
     () => (source ? renderOps(source, sourceSize, comparing ? ops : effectiveOps, { scale: displayScale }) : null),
@@ -204,6 +225,27 @@ export function App(): React.JSX.Element {
     pushHistory('调整颜色')
   }, [adjust, pushHistory])
 
+  const chooseFilter = useCallback(
+    (id: string) => {
+      setFilterPreset(id)
+      setFilterStrength(100)
+      pushHistory(id === 'original' ? '取消滤镜' : '滤镜')
+    },
+    [pushHistory],
+  )
+
+  const resetFilter = useCallback(() => {
+    if (filterPreset === 'original') return
+    setFilterPreset('original')
+    setFilterStrength(100)
+    pushHistory('取消滤镜')
+  }, [filterPreset, pushHistory])
+
+  const commitFilter = useCallback(() => {
+    if (filterPreset === 'original') return
+    pushHistory('滤镜强度')
+  }, [filterPreset, pushHistory])
+
   const rotate = useCallback(
     (turns: 1 | 2 | 3) => applyOp({ kind: 'rotate', turns }),
     [applyOp],
@@ -296,6 +338,9 @@ export function App(): React.JSX.Element {
   const context: RibbonContext = {
     hasImage: Boolean(source),
     adjust: () => setSideTab('adjust'),
+    showFilters: () => setSideTab('filters'),
+    resetFilter,
+    hasFilter: filterPreset !== 'original',
     autoEnhance: runAutoEnhance,
     resetAdjust,
     compare: (on: boolean) => setComparing(on),
@@ -442,14 +487,20 @@ export function App(): React.JSX.Element {
 
         <aside className="image-side">
           <div className="image-side-tabs">
-            {(['history', 'adjust', 'info'] as const).map((page) => (
+            {(['history', 'adjust', 'filters', 'info'] as const).map((page) => (
               <button
                 key={page}
                 type="button"
                 className={`image-side-tab${sideTab === page ? ' on' : ''}`}
                 onClick={() => setSideTab(page)}
               >
-                {page === 'history' ? '历史' : page === 'adjust' ? '调整' : '信息'}
+                {page === 'history'
+                  ? '历史'
+                  : page === 'adjust'
+                    ? '调整'
+                    : page === 'filters'
+                      ? '滤镜'
+                      : '信息'}
               </button>
             ))}
           </div>
@@ -459,6 +510,17 @@ export function App(): React.JSX.Element {
               onChange={setAdjust}
               onCommit={commitAdjust}
               onReset={resetAdjust}
+            />
+          )}
+          {sideTab === 'filters' && (
+            <FilterPanel
+              thumbnail={thumbnail}
+              preset={filterPreset}
+              strength={filterStrength}
+              onPreset={chooseFilter}
+              onStrength={setFilterStrength}
+              onCommit={commitFilter}
+              onReset={resetFilter}
             />
           )}
           {sideTab === 'history' && (
@@ -487,6 +549,8 @@ export function App(): React.JSX.Element {
               <dd>{file?.name.split('.').pop()?.toUpperCase() ?? '—'}</dd>
               <dt>调整</dt>
               <dd>{isNeutral(adjust) ? '未调整' : '已调整'}</dd>
+              <dt>滤镜</dt>
+              <dd>{filterPreset === 'original' ? '无' : `${filterPreset} ${filterStrength}%`}</dd>
             </dl>
           )}
           {sideTab === 'info' && !source && <p className="image-side-empty">还没有打开图片</p>}

@@ -63,7 +63,7 @@ const GREET_ASK_KEYS = [
    width, so it ellipsizes and a hover ScreenTip carries the full list. Keep in
    sync with the main-process open-dialog filter (OPEN_DIALOG_EXTENSIONS). */
 const OPEN_LOCAL_EXTENSIONS =
-  '.docx / .doc / .dot / .odt / .ott / .hwpx / .hwp / .xlsx / .xlsm / .xls / .csv / .tsv / .ods / .ots / .pptx / .ppt / .odp / .otp / .pdf / .md / .html'
+  '.docx / .doc / .dot / .odt / .ott / .hwpx / .hwp / .xlsx / .xlsm / .xls / .csv / .tsv / .ods / .ots / .pptx / .ppt / .odp / .otp / .pdf / .md / .html / .png / .jpg / .webp'
 
 /** drag payload of home file/folder rows (JSON array of absolute paths) */
 const DRAG_PATHS_MIME = 'application/x-easyoffice-paths'
@@ -229,6 +229,7 @@ const FILTERS: { key: string; label: StringKey }[] = [
   { key: 'pptx', label: 'filterSlides' },
   { key: 'pdf', label: 'filterPdf' },
   { key: 'md', label: 'filterMd' },
+  { key: 'image', label: 'filterImage' },
   { key: 'html', label: 'filterHtml' },
 ]
 
@@ -238,6 +239,7 @@ const FILTER_FAMILY: Record<string, readonly string[]> = {
   xlsx: ['xlsx', 'xlsm', 'xls', 'csv', 'tsv', 'ods', 'ots'],
   pptx: ['pptx', 'ppt', 'odp', 'otp'],
   md: ['md', 'markdown', 'txt', 'json'],
+  image: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'avif'],
   html: ['html', 'htm'],
 }
 
@@ -2210,6 +2212,12 @@ export function Home() {
       title: t('newMarkdown'),
       sub: '.md',
       action: () => window.aiOffice.newMarkdown(newFileOpts),
+    },
+    {
+      ext: 'png',
+      title: t('newImage'),
+      sub: '.png / .jpg',
+      action: () => window.aiOffice.newImage(newFileOpts),
     },
     {
       ext: 'html',

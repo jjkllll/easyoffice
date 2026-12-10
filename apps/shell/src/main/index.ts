@@ -4187,6 +4187,7 @@ const SEARCH_EXT_FAMILY: Record<string, readonly string[]> = {
   xlsx: ['xlsx', 'xlsm', 'xls', 'csv', 'tsv', 'ods', 'ots'],
   pptx: ['pptx', 'ppt', 'odp', 'otp'],
   md: ['md', 'markdown', 'txt', 'json'],
+  image: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'avif'],
   html: ['html', 'htm'],
 }
 
@@ -5537,6 +5538,11 @@ function registerHomeIpc(): void {
   ipcMain.handle(HOME_CHANNELS.newHtml, (_event, opts?: NewFileOpts) => {
     rememberPendingDir('html', opts)
     newHtmlTab()
+  })
+
+  ipcMain.handle(HOME_CHANNELS.newImage, (_event, opts?: NewFileOpts) => {
+    rememberPendingDir('image', opts)
+    newImageTab()
   })
 
   ipcMain.handle(HOME_CHANNELS.newPdf, (_event, opts?: NewFileOpts) => {

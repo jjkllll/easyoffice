@@ -31,6 +31,8 @@ export type Op =
   | { kind: 'resize'; width: number; height: number }
   /** tone and colour: one op holds every slider, so re-dragging replaces it */
   | { kind: 'adjust'; params: AdjustParams }
+  /** a named preset with its own strength, applied on top of the adjustments */
+  | { kind: 'filter'; preset: string; strength: number }
 
 /** Smallest crop side we accept, so a stray drag cannot produce a 0-pixel image. */
 export const MIN_CROP_SIDE = 8
@@ -60,6 +62,7 @@ export function sizeAfter(source: Size, ops: readonly Op[]): Size {
         current = { width: op.width, height: op.height }
         break
       case 'adjust':
+      case 'filter':
         break
     }
   }
@@ -119,6 +122,8 @@ export function describeOp(op: Op): string {
       return `调整大小 ${op.width}×${op.height}`
     case 'adjust':
       return '调整颜色'
+    case 'filter':
+      return '滤镜'
   }
 }
 

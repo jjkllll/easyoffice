@@ -754,3 +754,51 @@ html.easyoffice-popover-open .ribbon-tabs {
   font-size: 12px;
   color: var(--text-tertiary);
 }
+/* ---- filters --------------------------------------------------------- */
+
+.image-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 12px;
+  overflow: auto;
+  flex: 1;
+}
+
+.image-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.image-filter-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.image-filter-card:hover {
+  border-color: var(--border-hover);
+}
+
+.image-filter-card.on {
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.image-filter-thumb {
+  width: 100%;
+  height: 52px;
+  object-fit: cover;
+  border-radius: 4px;
+  background: var(--surface-subtle);
+}

@@ -41,6 +41,10 @@ export interface RibbonContext {
   hasImage: boolean
   /** open the adjustments panel (the side panel shows the sliders) */
   adjust: () => void
+  /** open the filter page of the side panel */
+  showFilters: () => void
+  resetFilter: () => void
+  hasFilter: boolean
   autoEnhance: () => void
   resetAdjust: () => void
   /** press-and-hold to see the picture as opened */
@@ -62,7 +66,7 @@ export interface RibbonContext {
   zoomOut: () => void
 }
 
-export const TABS = ['开始', '调整', '图像', '裁剪', '视图'] as const
+export const TABS = ['开始', '调整', '滤镜', '图像', '裁剪', '视图'] as const
 export type TabName = (typeof TABS)[number]
 
 export function ribbonGroups(tab: TabName, ctx: RibbonContext): RibbonGroup[] {
@@ -93,6 +97,24 @@ export function ribbonGroups(tab: TabName, ctx: RibbonContext): RibbonGroup[] {
   switch (tab) {
     case '开始':
       return [fileGroup, editGroup, viewGroup]
+    case '滤镜':
+      return [
+        fileGroup,
+        {
+          label: '滤镜',
+          items: [
+            {
+              label: '滤镜…',
+              icon: 'magic',
+              run: () => ctx.showFilters(),
+              disabled: !ctx.hasImage,
+              tip: '右侧面板选择预设与强度',
+            },
+            { label: '取消滤镜', icon: 'undo', run: ctx.resetFilter, disabled: !ctx.hasFilter },
+          ],
+        },
+        viewGroup,
+      ]
     case '调整':
       return [
         fileGroup,
