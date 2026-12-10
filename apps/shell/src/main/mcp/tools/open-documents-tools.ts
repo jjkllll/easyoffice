@@ -18,13 +18,18 @@ import { sanitizeFileBase, uniquePathIn } from './document-tools'
  */
 
 /** tab kind -> format family (the registry's vocabulary, for the type label) */
-const FAMILY_BY_KIND: Record<Exclude<TabKind, 'home' | 'help'>, EditorFamily> = {
+const FAMILY_BY_KIND: Record<Exclude<TabKind, 'home' | 'help' | 'image'>, EditorFamily> = {
   docs: 'docx',
   sheets: 'xlsx',
   slides: 'pptx',
   markdown: 'md',
   html: 'html',
   pdf: 'pdf',
+}
+
+/** an image tab is not a document the content tools can read */
+function familyFor(kind: TabKind): EditorFamily | undefined {
+  return kind === 'image' || kind === 'home' || kind === 'help' ? undefined : FAMILY_BY_KIND[kind]
 }
 
 /** families whose live content can be read back over MCP */
@@ -117,10 +122,10 @@ export function resolveOpenDocumentOfFamily(
 ): OpenDocumentTab {
   const doc = resolveOpenDocument(documents, target)
   if (!doc) throw noMatch(target, documents)
-  const actual = FAMILY_BY_KIND[doc.kind]
+  const actual = familyFor(doc.kind)
   if (actual !== family) {
     throw new Error(
-      `"${doc.title}" is a ${familyLabel(actual)}, but this tool edits ${familyLabel(family)} documents`,
+      `"${doc.title}" is a ${actual ? familyLabel(actual) : 'picture'}, but this tool edits ${familyLabel(family)} documents`,
     )
   }
   return doc
@@ -138,7 +143,8 @@ function noMatch(target: string, documents: readonly OpenDocumentTab[]): Error {
 }
 
 function typeLabel(doc: OpenDocumentTab): string {
-  return familyLabel(FAMILY_BY_KIND[doc.kind])
+  const family = familyFor(doc.kind)
+  return family ? familyLabel(family) : 'picture'
 }
 
 /** one row of the `list` action */
@@ -161,7 +167,11 @@ function describeDocument(doc: OpenDocumentTab): Record<string, unknown> {
  */
 export function closeSavePath(doc: OpenDocumentTab, defaultSaveDir: () => string): string {
   if (doc.filePath) return doc.filePath
-  const name = `${sanitizeFileBase(doc.title)}${extensionFor(FAMILY_BY_KIND[doc.kind])}`
+  const family = familyFor(doc.kind)
+  // a picture tab is its own file: keep its extension rather than replacing it
+  const name = family
+    ? `${sanitizeFileBase(doc.title)}${extensionFor(family)}`
+    : doc.title
   return uniquePathIn(defaultSaveDir(), name)
 }
 

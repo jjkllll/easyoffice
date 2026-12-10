@@ -577,6 +577,48 @@ const FILE_ASSOCIATIONS = [
     icon: 'html',
     mimeType: 'text/html',
   },
+  {
+    ext: 'png',
+    name: 'PNG Image',
+    role: 'Editor',
+    mimeType: 'image/png',
+  },
+  {
+    ext: 'jpg',
+    name: 'JPEG Image',
+    role: 'Editor',
+    mimeType: 'image/jpeg',
+  },
+  {
+    ext: 'jpeg',
+    name: 'JPEG Image',
+    role: 'Editor',
+    mimeType: 'image/jpeg',
+  },
+  {
+    ext: 'webp',
+    name: 'WebP Image',
+    role: 'Editor',
+    mimeType: 'image/webp',
+  },
+  {
+    ext: 'bmp',
+    name: 'Bitmap Image',
+    role: 'Editor',
+    mimeType: 'image/bmp',
+  },
+  {
+    ext: 'gif',
+    name: 'GIF Image',
+    role: 'Editor',
+    mimeType: 'image/gif',
+  },
+  {
+    ext: 'avif',
+    name: 'AVIF Image',
+    role: 'Editor',
+    mimeType: 'image/avif',
+  },
 ]
 
 const config = {
@@ -622,6 +664,10 @@ const config = {
     {
       from: '../html/out',
       to: 'modules/html',
+    },
+    {
+      from: '../image/out',
+      to: 'modules/image',
     },
     // PDF text editing engines: the bundled main resolves these under
     // Resources/wasm when node_modules is absent (apps/pdf/src/main/wasm-path.ts)

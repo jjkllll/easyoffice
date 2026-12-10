@@ -1,0 +1,494 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { formatBytes, describeOp, sizeAfter, type Op, type Rect, type Size } from './document'
+import { renderOps } from './render'
+import { ExportDialog, SizeDialog, type ExportChoice } from './dialogs'
+import { CropDialog } from './CropDialog'
+import { Icon } from './icons'
+import { TABS, ribbonGroups, type RibbonContext, type TabName } from './ribbon'
+import { clampZoom, fitScale, zoomPercent, zoomStep } from './viewport'
+import { defaultQuality, extensionFor, suggestName } from './export'
+
+interface Opened {
+  path: string
+  name: string
+  dataUrl: string
+  size: number
+}
+
+/** What the timeline shows: the source first, then one row per applied op. */
+interface HistoryRow {
+  id: number
+  label: string
+  at: string
+}
+
+/** Largest side rendered at full detail; bigger images render downscaled. */
+const MAX_RENDER_SIDE = 8192
+
+export function App(): React.JSX.Element {
+  const [tab, setTab] = useState<TabName>('开始')
+  const [autoSave, setAutoSave] = useState(false)
+  const [file, setFile] = useState<Opened | null>(null)
+  const [source, setSource] = useState<HTMLCanvasElement | null>(null)
+  const [sourceSize, setSourceSize] = useState<Size>({ width: 0, height: 0 })
+  const [ops, setOps] = useState<Op[]>([])
+  const [redoStack, setRedoStack] = useState<Op[]>([])
+  const [zoom, setZoom] = useState(1)
+  const [dialog, setDialog] = useState<'export' | 'size' | 'crop' | null>(null)
+  const [exportChoice, setExportChoice] = useState<ExportChoice>({
+    format: 'jpeg',
+    quality: defaultQuality('jpeg'),
+    maxSide: undefined,
+    targetBytes: undefined,
+    background: '#ffffff',
+  })
+  const [, setStatus] = useState('')
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const stageRef = useRef<HTMLDivElement | null>(null)
+  const historyId = useRef(1)
+
+  const docSize = useMemo(() => sizeAfter(sourceSize, ops), [sourceSize, ops])
+  const displayScale = useMemo(
+    () => (Math.max(docSize.width, docSize.height) > MAX_RENDER_SIDE
+      ? MAX_RENDER_SIDE / Math.max(docSize.width, docSize.height)
+      : 1),
+    [docSize],
+  )
+  /** the fully processed image, used by export and the crop dialog */
+  const processed = useMemo(
+    () => (source ? renderOps(source, sourceSize, ops, { scale: displayScale }) : null),
+    [source, sourceSize, ops, displayScale],
+  )
+
+  const [history, setHistory] = useState<HistoryRow[]>([])
+
+  const pushHistory = useCallback((label: string) => {
+    setHistory((rows) => [
+      { id: historyId.current++, label, at: new Date().toLocaleTimeString() },
+      ...rows,
+    ])
+  }, [])
+
+  // Paint the processed image into the visible canvas whenever it changes.
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas || !processed) return
+    canvas.width = processed.width
+    canvas.height = processed.height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(processed, 0, 0)
+  }, [processed])
+
+  const applyOp = useCallback(
+    (op: Op, label = describeOp(op)) => {
+      setOps((list) => [...list, op])
+      setRedoStack([])
+      pushHistory(label)
+    },
+    [pushHistory],
+  )
+
+  const undo = useCallback(() => {
+    setOps((list) => {
+      if (list.length === 0) return list
+      const last = list[list.length - 1] as Op
+      setRedoStack((redo) => [last, ...redo])
+      pushHistory(`撤销 ${describeOp(last)}`)
+      return list.slice(0, -1)
+    })
+  }, [pushHistory])
+
+  const redo = useCallback(() => {
+    setRedoStack((redo) => {
+      const [first, ...rest] = redo
+      if (!first) return redo
+      setOps((list) => [...list, first])
+      pushHistory(`重做 ${describeOp(first)}`)
+      return rest
+    })
+  }, [pushHistory])
+
+  /** Decode the data URL into a canvas we can draw from for the whole session. */
+  const load = useCallback(
+    async (opened: Opened | null) => {
+      if (!opened) return
+      const image = new Image()
+      await new Promise<void>((resolve, reject) => {
+        image.onload = () => resolve()
+        image.onerror = () => reject(new Error('decode failed'))
+        image.src = opened.dataUrl
+      })
+      const canvas = document.createElement('canvas')
+      canvas.width = image.naturalWidth
+      canvas.height = image.naturalHeight
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+      ctx.drawImage(image, 0, 0)
+      setSource(canvas)
+      setSourceSize({ width: canvas.width, height: canvas.height })
+      setOps([])
+      setRedoStack([])
+      setHistory([{ id: historyId.current++, label: `打开 ${opened.name}`, at: new Date().toLocaleTimeString() }])
+      setFile(opened)
+      setStatus('')
+      setZoom(fitScale({ width: canvas.width, height: canvas.height }, measureStage(), 48))
+    },
+    [],
+  )
+
+  const measureStage = (): Size => {
+    const stage = stageRef.current
+    if (!stage) return { width: 900, height: 600 }
+    const box = stage.getBoundingClientRect()
+    return { width: box.width, height: box.height }
+  }
+
+  const openFile = useCallback(async () => {
+    await load(await window.imageApi?.openDialog())
+  }, [load])
+
+  const openPath = useCallback(
+    async (path: string) => {
+      const opened = await window.imageApi.read(path)
+      if (opened) await load(opened)
+    },
+    [load],
+  )
+
+  const fit = useCallback(() => {
+    if (!sourceSize.width) return
+    setZoom(fitScale(docSize, measureStage(), 48))
+  }, [docSize, sourceSize])
+
+  const exportAs = useCallback(async () => {
+    if (!processed || !file) return
+    setDialog('export')
+  }, [processed, file])
+
+  const rotate = useCallback(
+    (turns: 1 | 2 | 3) => applyOp({ kind: 'rotate', turns }),
+    [applyOp],
+  )
+  const flip = useCallback(
+    (axis: 'horizontal' | 'vertical') => applyOp({ kind: 'flip', axis }),
+    [applyOp],
+  )
+
+  // Shell handoff, drag & drop and keyboard.
+  useEffect(() => {
+    const off = window.imageApi?.onOpenPath((path) => void openPath(path))
+    return () => off?.()
+  }, [openPath])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      const mod = event.ctrlKey || event.metaKey
+      const key = event.key.toLowerCase()
+      if (mod && key === 'o') {
+        event.preventDefault()
+        void openFile()
+      }
+      if (mod && key === 'e') {
+        event.preventDefault()
+        void exportAs()
+      }
+      if (mod && key === 'z') {
+        event.preventDefault()
+        if (event.shiftKey) redo()
+        else undo()
+      }
+      if (mod && key === '0') {
+        event.preventDefault()
+        fit()
+      }
+      if (mod && key === '1') {
+        event.preventDefault()
+        setZoom(1)
+      }
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        // only when the canvas area has focus, so dialogs keep their arrows
+        if (document.activeElement?.tagName !== 'CANVAS') return
+        event.preventDefault()
+        setZoom((current) => zoomStep(current, event.key === 'ArrowRight' ? 1 : -1))
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [exportAs, fit, openFile, redo, undo])
+
+  const onWheel = (event: React.WheelEvent): void => {
+    if (!event.ctrlKey && !event.metaKey) return
+    event.preventDefault()
+    setZoom((current) => zoomStep(current, event.deltaY < 0 ? 1 : -1))
+  }
+
+  const onDrop = async (event: React.DragEvent): Promise<void> => {
+    event.preventDefault()
+    const dropped = event.dataTransfer.files[0]
+    if (!dropped) return
+    const path = window.imageApi?.pathForFile(dropped)
+    if (path) await openPath(path)
+  }
+
+  const saveExport = async (choice: ExportChoice, blob: Blob): Promise<void> => {
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    const saved = await window.imageApi.save({
+      data: bytes,
+      format: choice.format,
+      name: file ? suggestName(file.name, choice.format) : `image.${extensionFor(choice.format)}`,
+    })
+    setExportChoice(choice)
+    setDialog(null)
+    if (saved) pushHistory(`导出 ${choice.format.toUpperCase()}（${formatBytes(saved.size)}）`)
+  }
+
+  const context: RibbonContext = {
+    hasImage: Boolean(source),
+    open: () => void openFile(),
+    exportAs: () => void exportAs(),
+    undo,
+    redo,
+    canUndo: ops.length > 0,
+    canRedo: redoStack.length > 0,
+    crop: () => setDialog('crop'),
+    rotate,
+    flip,
+    imageSize: () => setDialog('size'),
+    actualSize: () => setZoom(1),
+    fit,
+    zoomIn: () => setZoom((current) => zoomStep(current, 1)),
+    zoomOut: () => setZoom((current) => zoomStep(current, -1)),
+  }
+
+  const groups = ribbonGroups(tab, context)
+
+  return (
+    <div
+      className="app image-app"
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => void onDrop(event)}
+    >
+      <div className="ribbon">
+        <div className="ribbon-tabs">
+          <button
+            type="button"
+            className="qa-btn"
+            data-tip="打印"
+            aria-label="打印"
+            disabled={!source}
+            onClick={() => void window.imageApi.print()}
+          >
+            <Icon name="print" size={16} />
+          </button>
+          <button
+            type="button"
+            className="qa-btn"
+            data-tip="撤销"
+            aria-label="撤销"
+            disabled={ops.length === 0}
+            onClick={undo}
+          >
+            <Icon name="undo" size={16} />
+          </button>
+          <button
+            type="button"
+            className="qa-btn"
+            data-tip="重做"
+            aria-label="重做"
+            disabled={redoStack.length === 0}
+            onClick={redo}
+          >
+            <Icon name="redo" size={16} />
+          </button>
+          <label className={`autosave-toggle${autoSave ? ' on' : ''}`} data-tip="自动保存">
+            <span className="autosave-knob" />
+            <span className="autosave-text">自动保存</span>
+            <input
+              type="checkbox"
+              checked={autoSave}
+              onChange={(event) => setAutoSave(event.target.checked)}
+            />
+          </label>
+          <button
+            type="button"
+            className="qa-btn"
+            data-tip="导出…"
+            aria-label="导出"
+            disabled={!source}
+            onClick={() => void exportAs()}
+          >
+            <Icon name="saveDown" size={16} />
+          </button>
+          <div className="ribbon-tabs-spacer" />
+          {TABS.map((name) => (
+            <button
+              key={name}
+              type="button"
+              className={`ribbon-tab${tab === name ? ' on' : ''}`}
+              onClick={() => setTab(name)}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+
+        <div className="ribbon-body">
+          {groups.map((group) => (
+            <div key={group.label} className="ribbon-group">
+              <div className="ribbon-group-items">
+                {group.items.map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    className="rb-big"
+                    disabled={item.disabled}
+                    data-tip={item.tip ?? item.label}
+                    onClick={item.run}
+                  >
+                    <Icon name={item.icon} />
+                    <span>{item.label}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="ribbon-group-label">{group.label}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="image-main">
+        <div
+          className="image-stage"
+          ref={stageRef}
+          onWheel={onWheel}
+          onDoubleClick={() => setZoom((current) => (Math.abs(current - 1) < 0.01 ? fitScale(docSize, measureStage(), 48) : 1))}
+        >
+          {source ? (
+            <div className="image-paper" style={{ width: docSize.width * zoom, height: docSize.height * zoom }}>
+              <canvas
+                ref={canvasRef}
+                className="image-canvas"
+                tabIndex={0}
+                style={{ width: '100%', height: '100%' }}
+              />
+            </div>
+          ) : (
+            <div className="image-empty">
+              <Icon name="open" size={40} />
+              <strong>打开一张图片开始</strong>
+              <span>拖入图片，或点"打开…"（Ctrl+O）</span>
+              <button type="button" className="image-empty-btn" onClick={() => void openFile()}>
+                打开图片
+              </button>
+            </div>
+          )}
+        </div>
+
+        <aside className="image-side">
+          <div className="image-side-tabs">
+            <span className="image-side-tab on">历史</span>
+            <span className="image-side-tab">信息</span>
+          </div>
+          <ol className="image-history">
+            {history.map((row) => (
+              <li key={row.id}>
+                <span>{row.label}</span>
+                <em>{row.at}</em>
+              </li>
+            ))}
+          </ol>
+          {source && (
+            <dl className="image-info">
+              <dt>尺寸</dt>
+              <dd>
+                {docSize.width} × {docSize.height}
+              </dd>
+              <dt>原始</dt>
+              <dd>
+                {sourceSize.width} × {sourceSize.height}
+              </dd>
+              <dt>文件</dt>
+              <dd>{file ? formatBytes(file.size) : '—'}</dd>
+              <dt>格式</dt>
+              <dd>{file?.name.split('.').pop()?.toUpperCase() ?? '—'}</dd>
+            </dl>
+          )}
+        </aside>
+      </div>
+
+      <div className="image-status">
+        <span>{file ? file.name : '就绪'}</span>
+        {source && (
+          <span>
+            {docSize.width} × {docSize.height} · {file ? formatBytes(file.size) : ''}
+          </span>
+        )}
+        <span className="image-status-right">
+          <button type="button" className="image-zoom-btn" onClick={fit} disabled={!source}>
+            适应窗口
+          </button>
+          <button type="button" className="image-zoom-btn" onClick={() => setZoom(1)} disabled={!source}>
+            100%
+          </button>
+          <input
+            className="image-zoom-input"
+            aria-label="缩放百分比"
+            value={zoomPercent(zoom)}
+            disabled={!source}
+            onChange={(event) => {
+              const value = Number(event.target.value.replace('%', ''))
+              if (Number.isFinite(value) && value > 0) setZoom(clampZoom(value / 100))
+            }}
+          />
+        </span>
+      </div>
+
+      {dialog === 'export' && processed && (
+        <ExportDialog
+          canvas={processed}
+          size={{ width: processed.width, height: processed.height }}
+          initial={exportChoice}
+          onCancel={() => setDialog(null)}
+          onExport={(choice, blob) => void saveExport(choice, blob)}
+        />
+      )}
+
+      {dialog === 'size' && (
+        <SizeDialog
+          title="图片大小"
+          size={docSize}
+          onCancel={() => setDialog(null)}
+          onApply={(next) => {
+            setDialog(null)
+            applyOp({ kind: 'resize', width: next.width, height: next.height })
+          }}
+        />
+      )}
+
+      {dialog === 'crop' && processed && (
+        <CropDialog
+          source={processed}
+          size={{ width: processed.width, height: processed.height }}
+          onCancel={() => setDialog(null)}
+          onApply={(rect: Rect) => {
+            setDialog(null)
+            // The preview may be downscaled: convert back to document pixels.
+            const factor = 1 / displayScale
+            applyOp({
+              kind: 'crop',
+              rect: {
+                x: Math.round(rect.x * factor),
+                y: Math.round(rect.y * factor),
+                width: Math.round(rect.width * factor),
+                height: Math.round(rect.height * factor),
+              },
+            })
+          }}
+        />
+      )}
+    </div>
+  )
+}

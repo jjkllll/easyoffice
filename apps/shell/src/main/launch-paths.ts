@@ -29,6 +29,14 @@ export const LAUNCHABLE_EXTS = [
   'json',
   'html',
   'htm',
+  // pictures open in the image editor
+  'png',
+  'jpg',
+  'jpeg',
+  'webp',
+  'bmp',
+  'gif',
+  'avif',
 ] as const
 
 const SUPPORTED_LAUNCH_RE = new RegExp(`\\.(${LAUNCHABLE_EXTS.join('|')})$`, 'i')

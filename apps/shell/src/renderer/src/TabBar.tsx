@@ -70,6 +70,22 @@ function HelpIcon() {
 
 const IS_MAC = navigator.platform.toLowerCase().includes('mac')
 
+function ImageIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" rx="2.5" stroke="currentColor" strokeWidth="1.5" />
+      <circle cx="8.5" cy="9.5" r="1.6" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M3.8 18.2 9 13.1l3.2 3.1 2.6-2.5 5.4 5.1"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
 function HomeIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -145,6 +161,7 @@ const KIND_ICON: Record<TabSummary['kind'], ReactElement> = {
   sheets: <SheetIcon />,
   slides: <SlideIcon />,
   pdf: <PdfIcon />,
+  image: <ImageIcon />,
   markdown: <MarkdownIcon />,
   html: <HtmlIcon />,
   help: <HelpIcon />,

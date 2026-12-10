@@ -156,6 +156,13 @@ vi.mock('../../markdown/src/main/markdown-main', () => ({
   requestMarkdownClose: (...args: unknown[]) => requestMarkdownClose(...(args as [])),
 }))
 
+const createImageView = vi.fn(() => makeFakeView())
+
+vi.mock('../../image/src/main/image-main', () => ({
+  createImageView: (...args: unknown[]) => createImageView(...(args as [])),
+  configureImageRuntime: () => undefined,
+}))
+
 const createHtmlView = vi.fn(() => makeFakeView())
 const createHtmlPresentView = vi.fn(() => makeFakeView())
 const htmlIsDirty = vi.fn(() => false)
@@ -856,6 +863,15 @@ describe('file path bookkeeping', () => {
       open: () => {
         manager.openMarkdownTab('/tmp/one.md')
         return lastCreatedView(createMarkdownView)
+      },
+    },
+    {
+      kind: 'image',
+      file: '/tmp/one.png',
+      renamed: '/tmp/two.png',
+      open: () => {
+        manager.openImageTab('/tmp/one.png')
+        return lastCreatedView(createImageView)
       },
     },
     {

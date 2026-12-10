@@ -1,0 +1,123 @@
+/**
+ * The ribbon as data: each tab lists its groups, each group its commands.
+ * Adding a control means adding an entry here, so the ribbon cannot drift from
+ * the commands the app actually implements.
+ */
+export type IconKey =
+  | 'open'
+  | 'saveDown'
+  | 'undo'
+  | 'redo'
+  | 'crop'
+  | 'rotateCw'
+  | 'rotateCcw'
+  | 'flipH'
+  | 'flipV'
+  | 'resize'
+  | 'actual'
+  | 'fit'
+  | 'zoomIn'
+  | 'zoomOut'
+  | 'print'
+  | 'ai'
+
+export interface RibbonItem {
+  label: string
+  icon: IconKey
+  run?: () => void
+  disabled?: boolean
+  tip?: string
+}
+
+export interface RibbonGroup {
+  label: string
+  items: RibbonItem[]
+}
+
+export interface RibbonContext {
+  hasImage: boolean
+  open: () => void
+  exportAs: () => void
+  undo: () => void
+  redo: () => void
+  canUndo: boolean
+  canRedo: boolean
+  crop: () => void
+  rotate: (turns: 1 | 2 | 3) => void
+  flip: (axis: 'horizontal' | 'vertical') => void
+  imageSize: () => void
+  actualSize: () => void
+  fit: () => void
+  zoomIn: () => void
+  zoomOut: () => void
+}
+
+export const TABS = ['开始', '图像', '裁剪', '视图'] as const
+export type TabName = (typeof TABS)[number]
+
+export function ribbonGroups(tab: TabName, ctx: RibbonContext): RibbonGroup[] {
+  const viewGroup: RibbonGroup = {
+    label: '视图',
+    items: [
+      { label: '实际大小', icon: 'actual', run: ctx.actualSize, disabled: !ctx.hasImage, tip: 'Ctrl+1' },
+      { label: '适应窗口', icon: 'fit', run: ctx.fit, disabled: !ctx.hasImage, tip: 'Ctrl+0' },
+      { label: '放大', icon: 'zoomIn', run: ctx.zoomIn, disabled: !ctx.hasImage },
+      { label: '缩小', icon: 'zoomOut', run: ctx.zoomOut, disabled: !ctx.hasImage },
+    ],
+  }
+  const fileGroup: RibbonGroup = {
+    label: '文件',
+    items: [
+      { label: '打开…', icon: 'open', run: ctx.open, tip: 'Ctrl+O' },
+      { label: '导出…', icon: 'saveDown', run: ctx.exportAs, disabled: !ctx.hasImage, tip: 'Ctrl+E' },
+    ],
+  }
+  const editGroup: RibbonGroup = {
+    label: '编辑',
+    items: [
+      { label: '撤销', icon: 'undo', run: ctx.undo, disabled: !ctx.canUndo, tip: 'Ctrl+Z' },
+      { label: '重做', icon: 'redo', run: ctx.redo, disabled: !ctx.canRedo, tip: 'Ctrl+Shift+Z' },
+    ],
+  }
+
+  switch (tab) {
+    case '开始':
+      return [fileGroup, editGroup, viewGroup]
+    case '图像':
+      return [
+        fileGroup,
+        {
+          label: '旋转',
+          items: [
+            { label: '向左旋转', icon: 'rotateCcw', run: () => ctx.rotate(3), disabled: !ctx.hasImage },
+            { label: '向右旋转', icon: 'rotateCw', run: () => ctx.rotate(1), disabled: !ctx.hasImage },
+            { label: '旋转 180°', icon: 'rotateCw', run: () => ctx.rotate(2), disabled: !ctx.hasImage },
+          ],
+        },
+        {
+          label: '翻转',
+          items: [
+            { label: '水平翻转', icon: 'flipH', run: () => ctx.flip('horizontal'), disabled: !ctx.hasImage },
+            { label: '垂直翻转', icon: 'flipV', run: () => ctx.flip('vertical'), disabled: !ctx.hasImage },
+          ],
+        },
+        {
+          label: '大小',
+          items: [
+            { label: '图片大小…', icon: 'resize', run: ctx.imageSize, disabled: !ctx.hasImage },
+          ],
+        },
+        viewGroup,
+      ]
+    case '裁剪':
+      return [
+        {
+          label: '裁剪',
+          items: [{ label: '裁剪…', icon: 'crop', run: ctx.crop, disabled: !ctx.hasImage, tip: '输入比例或拖动边框' }],
+        },
+        viewGroup,
+      ]
+    case '视图':
+      return [viewGroup, editGroup]
+  }
+}

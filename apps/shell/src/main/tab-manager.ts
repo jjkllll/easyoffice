@@ -15,6 +15,7 @@ import {
   teardownDocsRenderer,
 } from '../../../docs/src/main/docs-main'
 import type { AiDocContent } from '../../../docs/src/shared/ipc'
+import { createImageView } from '../../../image/src/main/image-main'
 import {
   createMarkdownView,
   markdownIsDirty,
@@ -495,6 +496,30 @@ export class TabManager {
     wc.reload()
   }
 
+  /** An Image tab. The editor starts empty until an open path lands. */
+  openImageTab(openPath?: string): string {
+    const view = createImageView(openPath)
+    const id = `t${this.nextId++}`
+    this.shellWindow.contentView.addChildView(view)
+    view.setVisible(false)
+    this.trackHtmlFullScreen(view)
+    this.tabs.push({
+      id,
+      lastActiveAt: Date.now(),
+      kind: 'image',
+      view,
+      title: openPath ? basename(openPath) : this.untitled('image', 'EasyOffice Image'),
+      filePath: openPath,
+    })
+    this.activateTab(id)
+    return id
+  }
+
+  /** an already open image tab showing this file, so a second drop focuses it */
+  findImageTabByPath(filePath: string): string | undefined {
+    return this.tabs.find((tab) => tab.kind === 'image' && tab.filePath === filePath)?.id
+  }
+
   openMarkdownTab(openPath?: string): string {
     const view = createMarkdownView(openPath)
     const id = `t${this.nextId++}`
@@ -594,7 +619,18 @@ export class TabManager {
   refreshActiveTargets(): void {
     const target = this.tabs.find((t) => t.id === this.activeId)
     if (!target) return
-    setActiveDocsResolver(target.kind === 'docs' ? () => target.view!.webContents : () => null)
+    // Resolve the view on every call: closing the window (or sleeping the tab)
+    // nulls tab.view and destroys it, and the menu/active-editor targets are
+    // still asked for afterwards (window `focus`, menu items) — reading
+    // .webContents off the cleared view crashed the main process on close.
+    setActiveDocsResolver(
+      target.kind === 'docs'
+        ? () => {
+            const view = target.view
+            return view && !view.webContents.isDestroyed() ? view.webContents : null
+          }
+        : () => null,
+    )
     if (target.kind === 'sheets' && target.view) setActiveSheetsWebContents(target.view.webContents)
     if (target.kind === 'slides' && target.view) setActiveSlidesWebContents(target.view.webContents)
     this.applyMenuFor(target.present ? 'home' : target.kind)

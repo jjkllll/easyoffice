@@ -1,0 +1,24 @@
+import type { OpenedImage } from '../../preload'
+
+declare global {
+  interface Window {
+    imageApi: {
+      openDialog: () => Promise<OpenedImage | null>
+      read: (path: string) => Promise<OpenedImage | null>
+      save: (payload: {
+        data: Uint8Array
+        format: string
+        name?: string
+      }) => Promise<{ path: string; size: number } | null>
+      print: () => Promise<boolean>
+      pathForFile: (file: File) => string
+      onOpenPath: (listener: (path: string) => void) => () => void
+      getAiSettings: () => Promise<unknown>
+      aiStream: (request: unknown) => Promise<void>
+      aiStreamCancel: (requestId: string) => Promise<void>
+      onAiStream: (listener: (chunk: unknown) => void) => () => void
+    }
+  }
+}
+
+export {}

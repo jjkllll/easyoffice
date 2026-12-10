@@ -282,6 +282,7 @@ import { renderObjectPreview, type ObjectPreviewDeps } from './object-preview'
 import { extract as pdfExtract } from '../../../../packages/pdf2docx/src'
 import { convertPdfFileToXlsxLocalWithPrompt } from './pdf2xlsx-local'
 import { closePdfPasswordDialog, promptPdfPassword } from './pdf-password-dialog'
+import { configureImageRuntime } from '../../../image/src/main/image-main'
 import {
   configureMarkdownRuntime,
   exportMarkdownPdfHeadless,
@@ -360,6 +361,7 @@ import { isMoveSource, isUserVisibleFile, type FileTargetSources } from './file-
 import {
   DOCX_RE,
   HTML_RE,
+  IMAGE_RE,
   PDF_RE,
   PPTX_RE,
   TEXT_RE,
@@ -558,6 +560,9 @@ const MARKDOWN_OUT = app.isPackaged
 const HTML_OUT = app.isPackaged
   ? join(process.resourcesPath, 'modules', 'html')
   : join(APPS_ROOT, 'html', 'out')
+const IMAGE_OUT = app.isPackaged
+  ? join(process.resourcesPath, 'modules', 'image')
+  : join(APPS_ROOT, 'image', 'out')
 const SIDECAR_BIN = app.isPackaged
   ? join(process.resourcesPath, 'native', SIDECAR_EXE)
   : join(APPS_ROOT, 'sheets', 'native', 'xlsx-engine', 'target', 'release', SIDECAR_EXE)
@@ -631,6 +636,10 @@ configureHtmlRuntime({
   rendererUrl: process.env.HTML_RENDERER_URL,
   rendererFile: join(HTML_OUT, 'renderer', 'index.html'),
   openGeneratedPath: (path) => openGeneratedDocument(path),
+})
+configureImageRuntime({
+  preloadPath: join(IMAGE_OUT, 'preload', 'index.js'),
+  rendererUrl: process.env.IMAGE_RENDERER_URL,
 })
 // privileged-scheme registration is only legal before app ready
 registerPrivilegedSchemes()
@@ -950,10 +959,12 @@ const tMain = createI18n({
     untitledDoc: '未命名文档',
     untitledDeck: '未命名演示文稿',
     untitledMarkdown: '未命名 Markdown',
+    untitledImage: "Image",
     untitledHtml: '未命名 HTML',
     untitledPdf: '未命名 PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: '导出为 PDF…',
@@ -1075,10 +1086,12 @@ const tMain = createI18n({
     untitledDoc: 'Untitled Document',
     untitledDeck: 'Untitled Presentation',
     untitledMarkdown: 'Untitled Markdown',
+    untitledImage: "Untitled Image",
     untitledHtml: 'Untitled HTML',
     untitledPdf: 'Untitled PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: 'Export as PDF…',
@@ -1202,10 +1215,12 @@ const tMain = createI18n({
     untitledDoc: 'Tài liệu chưa có tiêu đề',
     untitledDeck: 'Bản trình bày chưa có tiêu đề',
     untitledMarkdown: 'Markdown chưa có tiêu đề',
+    untitledImage: "Image",
     untitledHtml: 'HTML chưa có tiêu đề',
     untitledPdf: 'PDF chưa có tiêu đề',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: 'Xuất dưới dạng PDF…',
@@ -1337,10 +1352,12 @@ const tMain = createI18n({
     untitledDoc: 'Adsız Belge',
     untitledDeck: 'Adsız Sunu',
     untitledMarkdown: 'Adsız Markdown',
+    untitledImage: "Image",
     untitledHtml: 'Adsız HTML',
     untitledPdf: 'Adsız PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: 'PDF Olarak Dışa Aktar…',
@@ -1467,10 +1484,12 @@ const tMain = createI18n({
     untitledDoc: 'Névtelen dokumentum',
     untitledDeck: 'Névtelen bemutató',
     untitledMarkdown: 'Névtelen Markdown',
+    untitledImage: "Image",
     untitledHtml: 'Névtelen HTML',
     untitledPdf: 'Névtelen PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: 'Exportálás PDF-ként…',
@@ -1594,10 +1613,12 @@ const tMain = createI18n({
     untitledDoc: '無題のドキュメント',
     untitledDeck: '無題のプレゼンテーション',
     untitledMarkdown: '無題の Markdown',
+    untitledImage: "Image",
     untitledHtml: '無題の HTML',
     untitledPdf: '無題の PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: 'PDF として書き出す…',
@@ -1725,10 +1746,12 @@ const tMain = createI18n({
     untitledDoc: '제목 없는 문서',
     untitledDeck: '제목 없는 프레젠테이션',
     untitledMarkdown: '제목 없는 Markdown',
+    untitledImage: "Image",
     untitledHtml: '제목 없는 HTML',
     untitledPdf: '제목 없는 PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: 'PDF로 내보내기…',
@@ -1855,10 +1878,12 @@ const tMain = createI18n({
     untitledDoc: 'Document sans titre',
     untitledDeck: 'Présentation sans titre',
     untitledMarkdown: 'Markdown sans titre',
+    untitledImage: "Image",
     untitledHtml: 'HTML sans titre',
     untitledPdf: 'PDF sans titre',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: 'Exporter en PDF…',
@@ -1987,10 +2012,12 @@ const tMain = createI18n({
     untitledDoc: 'Unbenanntes Dokument',
     untitledDeck: 'Unbenannte Präsentation',
     untitledMarkdown: 'Unbenanntes Markdown',
+    untitledImage: "Image",
     untitledHtml: 'Unbenanntes HTML',
     untitledPdf: 'Unbenanntes PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: 'Als PDF exportieren…',
@@ -2120,10 +2147,12 @@ const tMain = createI18n({
     untitledDoc: 'Documento sin título',
     untitledDeck: 'Presentación sin título',
     untitledMarkdown: 'Markdown sin título',
+    untitledImage: "Image",
     untitledHtml: 'HTML sin título',
     untitledPdf: 'PDF sin título',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: 'Exportar como PDF…',
@@ -2252,10 +2281,12 @@ const tMain = createI18n({
     untitledDoc: 'เอกสารไม่มีชื่อ',
     untitledDeck: 'งานนำเสนอไม่มีชื่อ',
     untitledMarkdown: 'Markdown ไม่มีชื่อ',
+    untitledImage: "Image",
     untitledHtml: 'HTML ไม่มีชื่อ',
     untitledPdf: 'PDF ไม่มีชื่อ',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: 'ส่งออกเป็น PDF…',
@@ -2380,10 +2411,12 @@ const tMain = createI18n({
     untitledDoc: 'Dokumen tanpa judul',
     untitledDeck: 'Presentasi tanpa judul',
     untitledMarkdown: 'Markdown tanpa judul',
+    untitledImage: "Image",
     untitledHtml: 'HTML tanpa judul',
     untitledPdf: 'PDF tanpa judul',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: 'Ekspor sebagai PDF…',
@@ -2512,10 +2545,12 @@ const tMain = createI18n({
     untitledDoc: 'Документ без названия',
     untitledDeck: 'Презентация без названия',
     untitledMarkdown: 'Markdown без названия',
+    untitledImage: "Image",
     untitledHtml: 'HTML без названия',
     untitledPdf: 'PDF без названия',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: 'Экспортировать в PDF…',
@@ -2644,10 +2679,12 @@ const tMain = createI18n({
     untitledDoc: 'مستند بدون عنوان',
     untitledDeck: 'عرض تقديمي بدون عنوان',
     untitledMarkdown: 'Markdown بدون عنوان',
+    untitledImage: "Image",
     untitledHtml: 'HTML بدون عنوان',
     untitledPdf: 'PDF بدون عنوان',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: 'تصدير بتنسيق PDF…',
@@ -2772,10 +2809,12 @@ const tMain = createI18n({
     untitledDoc: 'Documento sem título',
     untitledDeck: 'Apresentação sem título',
     untitledMarkdown: 'Markdown sem título',
+    untitledImage: "Image",
     untitledHtml: 'HTML sem título',
     untitledPdf: 'PDF sem título',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: 'Exportar como PDF…',
@@ -2904,10 +2943,12 @@ const tMain = createI18n({
     untitledDoc: 'Documento senza titolo',
     untitledDeck: 'Presentazione senza titolo',
     untitledMarkdown: 'Markdown senza titolo',
+    untitledImage: "Image",
     untitledHtml: 'HTML senza titolo',
     untitledPdf: 'PDF senza titolo',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: 'Esporta come PDF…',
@@ -3036,10 +3077,12 @@ const tMain = createI18n({
     untitledDoc: 'Dokument bez tytułu',
     untitledDeck: 'Prezentacja bez tytułu',
     untitledMarkdown: 'Markdown bez tytułu',
+    untitledImage: "Image",
     untitledHtml: 'HTML bez tytułu',
     untitledPdf: 'PDF bez tytułu',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: 'Eksportuj jako PDF…',
@@ -3168,10 +3211,12 @@ const tMain = createI18n({
     untitledDoc: 'Dokument bez názvu',
     untitledDeck: 'Prezentace bez názvu',
     untitledMarkdown: 'Markdown bez názvu',
+    untitledImage: "Image",
     untitledHtml: 'HTML bez názvu',
     untitledPdf: 'PDF bez názvu',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: 'Exportovat jako PDF…',
@@ -3298,10 +3343,12 @@ const tMain = createI18n({
     untitledDoc: 'Naamloos document',
     untitledDeck: 'Naamloze presentatie',
     untitledMarkdown: 'Naamloos Markdown',
+    untitledImage: "Image",
     untitledHtml: 'Naamloos HTML',
     untitledPdf: 'Naamloze PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: 'Exporteren als PDF…',
@@ -3430,10 +3477,12 @@ const tMain = createI18n({
     untitledDoc: 'Dokumen tanpa tajuk',
     untitledDeck: 'Persembahan tanpa tajuk',
     untitledMarkdown: 'Markdown tanpa tajuk',
+    untitledImage: "Image",
     untitledHtml: 'HTML tanpa tajuk',
     untitledPdf: 'PDF tanpa tajuk',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: 'Eksport sebagai PDF…',
@@ -3561,10 +3610,12 @@ const tMain = createI18n({
     untitledDoc: 'מסמך ללא שם',
     untitledDeck: 'מצגת ללא שם',
     untitledMarkdown: 'Markdown ללא שם',
+    untitledImage: "Image",
     untitledHtml: 'HTML ללא שם',
     untitledPdf: 'PDF ללא שם',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: 'ייצוא כ-PDF…',
@@ -3689,10 +3740,12 @@ const tMain = createI18n({
     untitledDoc: 'बिना शीर्षक दस्तावेज़',
     untitledDeck: 'बिना शीर्षक प्रस्तुति',
     untitledMarkdown: 'अनाम Markdown',
+    untitledImage: "Image",
     untitledHtml: 'अनाम HTML',
     untitledPdf: 'अनाम PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: 'PDF के रूप में निर्यात…',
@@ -3821,10 +3874,12 @@ const tMain = createI18n({
     untitledDoc: '未命名文件',
     untitledDeck: '未命名簡報',
     untitledMarkdown: '未命名 Markdown',
+    untitledImage: "Image",
     untitledHtml: '未命名 HTML',
     untitledPdf: '未命名 PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
+    menuNewImage: 'EasyOffice 图片',
     menuNewHtml: 'AI HTML',
     menuNewPdf: 'AI PDF',
     menuExportPdf: '匯出為 PDF…',
@@ -4223,6 +4278,10 @@ function applyMenuFor(kind: TabKind): void {
       break
     case 'pdf':
       buildPdfMenu()
+      break
+    case 'image':
+      // the image editor shares the home menu: it has no document commands yet
+      buildHomeMenu()
       break
     case 'markdown':
       buildMarkdownMenu()
@@ -4708,6 +4767,13 @@ const OPEN_DIALOG_EXTENSIONS = [
   'json',
   'html',
   'htm',
+  'png',
+  'jpg',
+  'jpeg',
+  'webp',
+  'bmp',
+  'gif',
+  'avif',
 ]
 
 function notifyUnsupportedFile(filePath: string): void {
@@ -4837,6 +4903,13 @@ function routeDocumentPath(filePath: string, placement?: DocsDropPlacement): boo
     const existing = tabManager.findPdfTabByPath(filePath)
     if (existing) tabManager.activateTab(existing)
     else tabManager.openPdfTab(filePath)
+    return true
+  }
+  if (IMAGE_RE.test(filePath)) {
+    recordRecentFile(filePath)
+    const existing = tabManager.findImageTabByPath(filePath)
+    if (existing) tabManager.activateTab(existing)
+    else tabManager.openImageTab(filePath)
     return true
   }
   if (TEXT_RE.test(filePath)) {
@@ -5057,6 +5130,16 @@ function newMarkdownTab(): void {
   } catch (err) {
     surfaceNewTabError(err)
   }
+}
+
+function newImageTab(): void {
+  try {
+    recordStarPromptDocOpen()
+    analytics.track('file_new', { kind: 'image' })
+  } catch (err) {
+    surfaceNewTabError(err)
+  }
+  tabManager?.openImageTab()
 }
 
 function newHtmlTab(): void {
@@ -6131,6 +6214,8 @@ interface MenuIconSet {
   pdf: NativeImage
   md: NativeImage
   html: NativeImage
+  /** no dedicated asset yet: the html icon stands in until one is drawn */
+  image: NativeImage
   home: NativeImage
 }
 let menuIconCache: MenuIconSet | null = null
@@ -6142,6 +6227,7 @@ function menuIcons(): MenuIconSet {
     pdf: loadMenuIcon(menuPdfIcon1x, menuPdfIcon2x),
     md: loadMenuIcon(menuMdIcon1x, menuMdIcon2x),
     html: loadMenuIcon(menuHtmlIcon1x, menuHtmlIcon2x),
+    image: loadMenuIcon(menuHtmlIcon1x, menuHtmlIcon2x),
     home: loadMenuIcon(menuHomeIcon1x, menuHomeIcon2x),
   }
   return menuIconCache
@@ -6153,6 +6239,7 @@ const TAB_MENU_ICON: Record<TabKind, keyof MenuIconSet> = {
   sheets: 'xlsx',
   slides: 'pptx',
   pdf: 'pdf',
+  image: 'image',
   markdown: 'md',
   html: 'html',
   help: 'home',
@@ -6491,6 +6578,11 @@ function registerTabsIpc(): void {
         label: tm('menuNewMarkdown'),
         icon: menuIcons().md,
         click: () => newMarkdownTab(),
+      },
+      {
+        label: tm('menuNewImage'),
+        icon: menuIcons().image,
+        click: () => newImageTab(),
       },
       {
         label: tm('menuNewHtml'),
@@ -7592,6 +7684,7 @@ app.whenReady().then(async () => {
     sheets: join(SHEETS_OUT, 'renderer'),
     slides: join(SLIDES_OUT, 'renderer'),
     pdf: join(PDF_OUT, 'renderer'),
+    image: join(IMAGE_OUT, 'renderer'),
     markdown: join(MARKDOWN_OUT, 'renderer'),
     html: join(HTML_OUT, 'renderer'),
     // the manual shares the shell's own renderer bundle (help mode)
