@@ -7,6 +7,8 @@ import type { PixelImage } from './adjust'
 import { MarkPanel } from './MarkPanel'
 import { ImagePanel } from './ImagePanel'
 import { BatchDialog } from './BatchDialog'
+import { ImageAiPanel } from './AiPanel'
+import type { ImageSkillHost } from './ai-skill'
 import { drawStroke, type MarkPoint, type MarkTool, type Stroke } from './mark'
 import { renderOps } from './render'
 import { ExportDialog, SizeDialog, type ExportChoice } from './dialogs'
@@ -70,6 +72,8 @@ export function App(): React.JSX.Element {
   const markLayerRef = useRef<HTMLCanvasElement | null>(null)
   /** hold to see the picture as opened */
   const [comparing, setComparing] = useState(false)
+  /** the AI panel, on by default like the other editors */
+  const [aiOpen, setAiOpen] = useState(true)
   const [exportChoice, setExportChoice] = useState<ExportChoice>({
     format: 'jpeg',
     quality: defaultQuality('jpeg'),
@@ -464,6 +468,97 @@ export function App(): React.JSX.Element {
     if (saved) pushHistory(`导出 ${choice.format.toUpperCase()}（${formatBytes(saved.size)}）`)
   }
 
+  /** every AI tool lands on an existing command: no second editing path */
+  const aiHost: ImageSkillHost = {
+    describeDocument: () =>
+      JSON.stringify({
+        name: file?.name ?? 'untitled',
+        width: docSize.width,
+        height: docSize.height,
+        adjusted: !isNeutral(adjust),
+        filter: filterPreset,
+        strokes: strokes.length,
+      }),
+    info: async () => ({
+      width: docSize.width,
+      height: docSize.height,
+      source: { width: sourceSize.width, height: sourceSize.height },
+      format: file?.name.split('.').pop()?.toUpperCase() ?? null,
+      bytes: file?.size ?? null,
+      adjustments: adjust,
+      filter: { preset: filterPreset, strength: filterStrength },
+      strokes: strokes.length,
+      history: history.length,
+    }),
+    adjust: async (param, value) => {
+      setAdjust((current) => ({ ...current, [param]: value }))
+      setSideTab('adjust')
+      pushHistory(`调整 ${param}`)
+      return `${param} = ${value}`
+    },
+    autoEnhance: async () => {
+      runAutoEnhance()
+      return '已自动增强'
+    },
+    filter: async (preset, strength) => {
+      setFilterPreset(preset)
+      setFilterStrength(strength)
+      setSideTab('filters')
+      pushHistory(`滤镜 ${preset}`)
+      return `滤镜 ${preset}，强度 ${strength}`
+    },
+    crop: async (rect) => {
+      applyOp({ kind: 'crop', rect })
+      return `裁剪为 ${rect.width}×${rect.height}`
+    },
+    rotate: async (degrees) => {
+      if (degrees % 90 === 0 && degrees !== 0) {
+        const turns = (((degrees / 90) % 4) + 4) % 4
+        applyOp({ kind: 'rotate', turns: (turns === 0 ? 3 : turns) as 1 | 2 | 3 })
+      } else {
+        applyOp({ kind: 'straighten', degrees, fill: '' })
+      }
+      return `旋转 ${degrees}°`
+    },
+    flip: async (axis) => {
+      applyOp({ kind: 'flip', axis })
+      return axis === 'horizontal' ? '水平翻转' : '垂直翻转'
+    },
+    resize: async (width, height) => {
+      applyOp({ kind: 'resize', width, height })
+      return `调整为 ${width}×${height}`
+    },
+    canvas: async (width, height, anchor, fill) => {
+      applyOp({ kind: 'canvas', width, height, anchor, fill })
+      return `画布 ${width}×${height}`
+    },
+    cutout: async (tolerance) => {
+      applyOp({ kind: 'cutout', tolerance })
+      return `按容差 ${tolerance} 去背景`
+    },
+    exportImage: async (format, quality, maxSide) => {
+      setExportChoice({ format, quality, maxSide, targetBytes: undefined, background: '#ffffff' })
+      setDialog('export')
+      return `导出对话框已打开（${format.toUpperCase()}，质量 ${Math.round(quality * 100)}）`
+    },
+    undo: async () => {
+      undo()
+      return '已撤销一步'
+    },
+    redo: async () => {
+      redo()
+      return '已重做一步'
+    },
+    reset: async () => {
+      setOps([])
+      setAdjust({ ...NEUTRAL })
+      setFilterPreset('original')
+      setStrokes([])
+      pushHistory('重置')
+      return '已回到打开时的状态'
+    },
+  }
+
   const context: RibbonContext = {
     hasImage: Boolean(source),
     adjust: () => setSideTab('adjust'),
@@ -558,6 +653,16 @@ export function App(): React.JSX.Element {
             <Icon name="saveDown" size={16} />
           </button>
           <div className="ribbon-tabs-spacer" />
+          <button
+            type="button"
+            className={`qa-btn${aiOpen ? ' active' : ''}`}
+            data-tip="EasyOffice AI"
+            aria-label="EasyOffice AI"
+            aria-pressed={aiOpen}
+            onClick={() => setAiOpen((open) => !open)}
+          >
+            <Icon name="ai" size={16} />
+          </button>
           {TABS.map((name) => (
             <button
               key={name}
@@ -744,6 +849,8 @@ export function App(): React.JSX.Element {
           )}
           {sideTab === 'info' && !source && <p className="image-side-empty">还没有打开图片</p>}
         </aside>
+
+        {aiOpen && <ImageAiPanel onClose={() => setAiOpen(false)} host={aiHost} />}
       </div>
 
       <div className="image-status">

@@ -343,3 +343,15 @@ EXIF 说明：导出走 canvas 重编码，所有元数据（含 GPS）自然不
 验证：`npx playwright test e2e/image-batch.spec.ts` → 通过（2 张 800×400 / 300×600 → 输出 tall.webp、wide.webp，长边 400，文件头为 RIFF/WEBP，**原图尺寸未变**）。
 
 完整回归：image 单测 **37 passed**；5 个 e2e（打开裁剪导出 / 调整 / 标记 / 图像 / 批量）**5 passed**。
+### M6 AI 面板（补上与其他编辑器的一致性）
+
+图片编辑器此前缺了右侧的 EasyOffice AI 面板 —— 这是七个编辑器里唯一没有的一个。现已补齐：
+
+- 面板用共享的 AiComposer + 共享 AgentLoop/IPC 传输，与其它编辑器同一份代码
+- quick-action 行右侧新增 AI 开关按钮（与 pdf/docs 同位置），可开关
+- 14 个工具全部落到界面已有的命令上：photo_info / photo_adjust / photo_auto_enhance / photo_filter / photo_crop / photo_rotate / photo_flip / photo_resize / photo_canvas / photo_cutout / photo_export / photo_undo / photo_redo / photo_reset
+- 滑块名与滤镜预设是 enum，模型不能凭空发明控制项；photo_export 只打开预填好的导出对话框，不谎称已保存
+
+顺带补了 **共享的 AI 面板样式**（packages/ui/src/ai-panel.css）：面板 chrome、消息气泡、输入框、发送/停止按钮；此前每个 app 各抄一份。
+
+验证：image 单测 **45 passed**（新增 8 个 AI 技能测试：工具清单、滑块路由、非法滑块拒绝、裁剪/画布参数透传、导出格式回退与质量换算、photo_info 不改图、宿主异常转错误结果、系统提示包含工具名）；5 个 e2e 仍 **5 passed**；实机截图确认面板渲染正常且开关可用。
