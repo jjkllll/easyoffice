@@ -667,3 +667,90 @@ html.easyoffice-popover-open .ribbon-tabs {
   background: var(--accent-soft);
   color: var(--accent);
 }
+/* ---- adjustments panel ---------------------------------------------- */
+
+.image-side-tab {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
+
+.image-adjust {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px 12px;
+  overflow: auto;
+  flex: 1;
+}
+
+.image-adjust-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.image-adjust-reset {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.image-adjust-reset:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.image-adjust-row {
+  display: grid;
+  grid-template-columns: 70px 1fr 34px;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 12px;
+}
+
+.image-adjust-label {
+  color: var(--text-secondary);
+  /* 自然饱和度 is the longest label: keep it on one row */
+  white-space: nowrap;
+}
+
+.image-adjust-row input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.image-adjust-row em {
+  font-style: normal;
+  text-align: right;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.image-adjust-row em.zero {
+  color: var(--text-tertiary);
+}
+
+.image-adjust-hint {
+  margin: 8px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-tertiary);
+}
+
+.image-side-empty {
+  padding: 12px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}

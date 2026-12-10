@@ -19,6 +19,9 @@ export type IconKey =
   | 'zoomIn'
   | 'zoomOut'
   | 'print'
+  | 'adjust'
+  | 'magic'
+  | 'view'
   | 'ai'
 
 export interface RibbonItem {
@@ -36,6 +39,13 @@ export interface RibbonGroup {
 
 export interface RibbonContext {
   hasImage: boolean
+  /** open the adjustments panel (the side panel shows the sliders) */
+  adjust: () => void
+  autoEnhance: () => void
+  resetAdjust: () => void
+  /** press-and-hold to see the picture as opened */
+  compare: (on: boolean) => void
+  hasAdjust: boolean
   open: () => void
   exportAs: () => void
   undo: () => void
@@ -52,7 +62,7 @@ export interface RibbonContext {
   zoomOut: () => void
 }
 
-export const TABS = ['开始', '图像', '裁剪', '视图'] as const
+export const TABS = ['开始', '调整', '图像', '裁剪', '视图'] as const
 export type TabName = (typeof TABS)[number]
 
 export function ribbonGroups(tab: TabName, ctx: RibbonContext): RibbonGroup[] {
@@ -83,6 +93,36 @@ export function ribbonGroups(tab: TabName, ctx: RibbonContext): RibbonGroup[] {
   switch (tab) {
     case '开始':
       return [fileGroup, editGroup, viewGroup]
+    case '调整':
+      return [
+        fileGroup,
+        {
+          label: '自动',
+          items: [
+            { label: '自动增强', icon: 'magic', run: ctx.autoEnhance, disabled: !ctx.hasImage },
+            { label: '重置调整', icon: 'undo', run: ctx.resetAdjust, disabled: !ctx.hasAdjust },
+          ],
+        },
+        {
+          label: '面板',
+          items: [
+            { label: '调整…', icon: 'adjust', run: ctx.adjust, disabled: !ctx.hasImage, tip: '右侧面板逐项微调' },
+          ],
+        },
+        {
+          label: '对比',
+          items: [
+            {
+              label: '按住对比',
+              icon: 'view',
+              run: () => ctx.compare(true),
+              disabled: !ctx.hasImage,
+              tip: '按住看原图；也可按住 \\ 键',
+            },
+          ],
+        },
+        viewGroup,
+      ]
     case '图像':
       return [
         fileGroup,

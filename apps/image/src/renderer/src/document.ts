@@ -7,6 +7,8 @@
  * rules are unit-testable in Node.
  */
 
+import type { AdjustParams } from './adjust'
+
 export interface Size {
   width: number
   height: number
@@ -27,6 +29,8 @@ export type Op =
   | { kind: 'flip'; axis: 'horizontal' | 'vertical' }
   /** resample to an exact pixel size */
   | { kind: 'resize'; width: number; height: number }
+  /** tone and colour: one op holds every slider, so re-dragging replaces it */
+  | { kind: 'adjust'; params: AdjustParams }
 
 /** Smallest crop side we accept, so a stray drag cannot produce a 0-pixel image. */
 export const MIN_CROP_SIDE = 8
@@ -54,6 +58,8 @@ export function sizeAfter(source: Size, ops: readonly Op[]): Size {
         break
       case 'resize':
         current = { width: op.width, height: op.height }
+        break
+      case 'adjust':
         break
     }
   }
@@ -111,6 +117,8 @@ export function describeOp(op: Op): string {
       return op.axis === 'horizontal' ? '水平翻转' : '垂直翻转'
     case 'resize':
       return `调整大小 ${op.width}×${op.height}`
+    case 'adjust':
+      return '调整颜色'
   }
 }
 

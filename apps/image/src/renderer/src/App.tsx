@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatBytes, describeOp, sizeAfter, type Op, type Rect, type Size } from './document'
+import { autoEnhance, isNeutral, NEUTRAL, type AdjustParams } from './adjust'
+import { AdjustPanel } from './AdjustPanel'
 import { renderOps } from './render'
 import { ExportDialog, SizeDialog, type ExportChoice } from './dialogs'
 import { CropDialog } from './CropDialog'
@@ -35,6 +37,12 @@ export function App(): React.JSX.Element {
   const [redoStack, setRedoStack] = useState<Op[]>([])
   const [zoom, setZoom] = useState(1)
   const [dialog, setDialog] = useState<'export' | 'size' | 'crop' | null>(null)
+  /** the live slider values; merged into the render as one op */
+  const [adjust, setAdjust] = useState<AdjustParams>({ ...NEUTRAL })
+  /** which side-panel page is showing */
+  const [sideTab, setSideTab] = useState<'history' | 'info' | 'adjust'>('history')
+  /** hold to see the picture as opened */
+  const [comparing, setComparing] = useState(false)
   const [exportChoice, setExportChoice] = useState<ExportChoice>({
     format: 'jpeg',
     quality: defaultQuality('jpeg'),
@@ -55,10 +63,15 @@ export function App(): React.JSX.Element {
       : 1),
     [docSize],
   )
+  /** geometry ops plus the current adjustments, which are not separate history rows */
+  const effectiveOps = useMemo<Op[]>(
+    () => (isNeutral(adjust) ? ops : [...ops, { kind: 'adjust', params: adjust }]),
+    [ops, adjust],
+  )
   /** the fully processed image, used by export and the crop dialog */
   const processed = useMemo(
-    () => (source ? renderOps(source, sourceSize, ops, { scale: displayScale }) : null),
-    [source, sourceSize, ops, displayScale],
+    () => (source ? renderOps(source, sourceSize, comparing ? ops : effectiveOps, { scale: displayScale }) : null),
+    [source, sourceSize, ops, effectiveOps, comparing, displayScale],
   )
 
   const [history, setHistory] = useState<HistoryRow[]>([])
@@ -168,6 +181,29 @@ export function App(): React.JSX.Element {
     setDialog('export')
   }, [processed, file])
 
+  /** one-tap enhance, expressed as slider values so the user can keep tuning */
+  const runAutoEnhance = useCallback(() => {
+    if (!source) return
+    const image = renderOps(source, sourceSize, ops, { scale: displayScale })
+    const context = image.getContext('2d')
+    if (!context) return
+    const data = context.getImageData(0, 0, image.width, image.height)
+    setAdjust(autoEnhance({ data: data.data, width: image.width, height: image.height }))
+    setSideTab('adjust')
+    pushHistory('自动增强')
+  }, [displayScale, ops, pushHistory, source, sourceSize])
+
+  const resetAdjust = useCallback(() => {
+    if (isNeutral(adjust)) return
+    setAdjust({ ...NEUTRAL })
+    pushHistory('重置调整')
+  }, [adjust, pushHistory])
+
+  const commitAdjust = useCallback(() => {
+    if (isNeutral(adjust)) return
+    pushHistory('调整颜色')
+  }, [adjust, pushHistory])
+
   const rotate = useCallback(
     (turns: 1 | 2 | 3) => applyOp({ kind: 'rotate', turns }),
     [applyOp],
@@ -208,6 +244,11 @@ export function App(): React.JSX.Element {
         event.preventDefault()
         setZoom(1)
       }
+      if (event.key === '\\' && !event.repeat) {
+        event.preventDefault()
+        setComparing(true)
+        return
+      }
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         // only when the canvas area has focus, so dialogs keep their arrows
         if (document.activeElement?.tagName !== 'CANVAS') return
@@ -215,8 +256,15 @@ export function App(): React.JSX.Element {
         setZoom((current) => zoomStep(current, event.key === 'ArrowRight' ? 1 : -1))
       }
     }
+    const onKeyUp = (event: KeyboardEvent): void => {
+      if (event.key === '\\') setComparing(false)
+    }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keyup', onKeyUp)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keyup', onKeyUp)
+    }
   }, [exportAs, fit, openFile, redo, undo])
 
   const onWheel = (event: React.WheelEvent): void => {
@@ -247,6 +295,11 @@ export function App(): React.JSX.Element {
 
   const context: RibbonContext = {
     hasImage: Boolean(source),
+    adjust: () => setSideTab('adjust'),
+    autoEnhance: runAutoEnhance,
+    resetAdjust,
+    compare: (on: boolean) => setComparing(on),
+    hasAdjust: !isNeutral(adjust),
     open: () => void openFile(),
     exportAs: () => void exportAs(),
     undo,
@@ -389,18 +442,36 @@ export function App(): React.JSX.Element {
 
         <aside className="image-side">
           <div className="image-side-tabs">
-            <span className="image-side-tab on">历史</span>
-            <span className="image-side-tab">信息</span>
-          </div>
-          <ol className="image-history">
-            {history.map((row) => (
-              <li key={row.id}>
-                <span>{row.label}</span>
-                <em>{row.at}</em>
-              </li>
+            {(['history', 'adjust', 'info'] as const).map((page) => (
+              <button
+                key={page}
+                type="button"
+                className={`image-side-tab${sideTab === page ? ' on' : ''}`}
+                onClick={() => setSideTab(page)}
+              >
+                {page === 'history' ? '历史' : page === 'adjust' ? '调整' : '信息'}
+              </button>
             ))}
-          </ol>
-          {source && (
+          </div>
+          {sideTab === 'adjust' && (
+            <AdjustPanel
+              params={adjust}
+              onChange={setAdjust}
+              onCommit={commitAdjust}
+              onReset={resetAdjust}
+            />
+          )}
+          {sideTab === 'history' && (
+            <ol className="image-history">
+              {history.map((row) => (
+                <li key={row.id}>
+                  <span>{row.label}</span>
+                  <em>{row.at}</em>
+                </li>
+              ))}
+            </ol>
+          )}
+          {sideTab === 'info' && source && (
             <dl className="image-info">
               <dt>尺寸</dt>
               <dd>
@@ -414,8 +485,11 @@ export function App(): React.JSX.Element {
               <dd>{file ? formatBytes(file.size) : '—'}</dd>
               <dt>格式</dt>
               <dd>{file?.name.split('.').pop()?.toUpperCase() ?? '—'}</dd>
+              <dt>调整</dt>
+              <dd>{isNeutral(adjust) ? '未调整' : '已调整'}</dd>
             </dl>
           )}
+          {sideTab === 'info' && !source && <p className="image-side-empty">还没有打开图片</p>}
         </aside>
       </div>
 

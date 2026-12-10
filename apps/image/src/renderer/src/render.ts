@@ -4,6 +4,7 @@
  * Every intermediate canvas is sized `source × scale`, so the preview can run at
  * display resolution while export runs at full resolution through the same code.
  */
+import { applyAdjustments, isNeutral } from './adjust'
 import type { Op, Size } from './document'
 
 export interface RenderOptions {
@@ -73,6 +74,23 @@ function applyOp(current: HTMLCanvasElement, op: Op, scale: number): HTMLCanvasE
       const canvas = createCanvas(op.width * scale, op.height * scale)
       context2d(canvas).drawImage(current, 0, 0, canvas.width, canvas.height)
       return canvas
+    }
+    case 'adjust': {
+      if (isNeutral(op.params)) return current
+      const ctx = current.getContext('2d')
+      if (!ctx) return current
+      const image = ctx.getImageData(0, 0, current.width, current.height)
+      const adjusted = applyAdjustments(
+        { data: image.data, width: current.width, height: current.height },
+        op.params,
+      )
+      // a fresh Uint8ClampedArray over its own buffer: ImageData rejects a view
+      ctx.putImageData(
+        new ImageData(new Uint8ClampedArray(adjusted), current.width, current.height),
+        0,
+        0,
+      )
+      return current
     }
   }
 }

@@ -17,6 +17,9 @@ const PATHS: Record<IconKey, string> = {
   zoomIn: 'M11 8v6M8 11h6M20 20l-4.5-4.5',
   zoomOut: 'M8 11h6M20 20l-4.5-4.5',
   print: 'M7 8V3h10v5M7 17H4V9h16v8h-3M7 13h10v8H7z',
+  adjust: 'M4 6h16M4 12h16M4 18h16M9 4v4M15 10v4M7 16v4',
+  magic: 'm3 21 9-9M12 3v3M18 6l2-2M21 12h-3M12 21v-3',
+  view: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z',
   ai: 'M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z',
 }
 
