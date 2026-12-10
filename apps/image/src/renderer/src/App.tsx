@@ -7,6 +7,7 @@ import type { PixelImage } from './adjust'
 import { MarkPanel } from './MarkPanel'
 import { ImagePanel } from './ImagePanel'
 import { BatchDialog } from './BatchDialog'
+import { ShortcutsDialog } from './ShortcutsDialog'
 import { ImageAiPanel } from './AiPanel'
 import type { ImageSkillHost } from './ai-skill'
 import { drawStroke, type MarkPoint, type MarkTool, type Stroke } from './mark'
@@ -70,7 +71,9 @@ export function App(): React.JSX.Element {
   const preAdjustRef = useRef<AdjustParams | null>(null)
   const preFilterRef = useRef<{ preset: string; strength: number } | null>(null)
   const [zoom, setZoom] = useState(1)
-  const [dialog, setDialog] = useState<'export' | 'size' | 'crop' | 'batch' | null>(null)
+  const [dialog, setDialog] = useState<'export' | 'size' | 'crop' | 'batch' | 'shortcuts' | null>(
+    null,
+  )
   /** the live slider values; merged into the render as one op */
   const [adjust, setAdjust] = useState<AdjustParams>({ ...NEUTRAL })
   /** which side-panel page is showing */
@@ -535,6 +538,16 @@ export function App(): React.JSX.Element {
         setComparing(true)
         return
       }
+      if (key === '?' && !mod) {
+        event.preventDefault()
+        setDialog('shortcuts')
+        return
+      }
+      if (event.key === 'Escape' && dialog) {
+        event.preventDefault()
+        setDialog(null)
+        return
+      }
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         // only when the canvas area has focus, so dialogs keep their arrows
         if (document.activeElement?.tagName !== 'CANVAS') return
@@ -551,7 +564,7 @@ export function App(): React.JSX.Element {
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('keyup', onKeyUp)
     }
-  }, [exportAs, fit, openFile, redo, undo])
+  }, [dialog, exportAs, fit, openFile, redo, undo])
 
   const onWheel = (event: React.WheelEvent): void => {
     if (!event.ctrlKey && !event.metaKey) return
@@ -677,6 +690,7 @@ export function App(): React.JSX.Element {
     showMark: () => setSideTab('mark'),
     showImagePanel: () => setSideTab('image'),
     batch: () => setDialog('batch'),
+    showShortcuts: () => setDialog('shortcuts'),
     undoStroke,
     clearStrokes,
     hasStrokes: strokes.length > 0,
@@ -992,6 +1006,8 @@ export function App(): React.JSX.Element {
       </div>
 
       {dialog === 'batch' && <BatchDialog onClose={() => setDialog(null)} />}
+
+      {dialog === 'shortcuts' && <ShortcutsDialog onClose={() => setDialog(null)} />}
 
       {dialog === 'export' && processed && (
         <ExportDialog

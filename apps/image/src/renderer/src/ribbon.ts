@@ -24,6 +24,7 @@ export type IconKey =
   | 'trash'
   | 'canvas'
   | 'layers'
+  | 'help'
   | 'magic'
   | 'view'
   | 'ai'
@@ -53,6 +54,8 @@ export interface RibbonContext {
   showImagePanel: () => void
   /** open the batch dialog (no picture needs to be open) */
   batch: () => void
+  /** open the keyboard cheatsheet */
+  showShortcuts: () => void
   undoStroke: () => void
   clearStrokes: () => void
   hasStrokes: boolean
@@ -90,6 +93,7 @@ export function ribbonGroups(tab: TabName, ctx: RibbonContext): RibbonGroup[] {
       { label: '适应窗口', icon: 'fit', run: ctx.fit, disabled: !ctx.hasImage, tip: 'Ctrl+0' },
       { label: '放大', icon: 'zoomIn', run: ctx.zoomIn, disabled: !ctx.hasImage },
       { label: '缩小', icon: 'zoomOut', run: ctx.zoomOut, disabled: !ctx.hasImage },
+      { label: '快捷键', icon: 'help', run: ctx.showShortcuts, tip: '按 ? 也可以' },
     ],
   }
   const fileGroup: RibbonGroup = {

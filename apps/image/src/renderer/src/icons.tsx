@@ -21,6 +21,7 @@ const PATHS: Record<IconKey, string> = {
   brush: 'M4 20c3 1 5-1 5-3M14 4l6 6-8 8-6-6z',
   canvas: 'M3 3h18v18H3zM8 8h8v8H8z',
   layers: 'M12 3 3 8l9 5 9-5-9-5ZM3 13l9 5 9-5',
+  help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM9.5 9a2.6 2.6 0 1 1 3.4 2.5c-.6.2-.9.8-.9 1.5M12 17h.01',
   trash: 'M4 6h16M9 6V4h6v2M6 6l1 15h10l1-15',
   magic: 'm3 21 9-9M12 3v3M18 6l2-2M21 12h-3M12 21v-3',
   view: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z',
