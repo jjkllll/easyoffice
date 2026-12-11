@@ -9483,6 +9483,13 @@ body.docs-run-pic-dragging .doc-run-pic-frame.hf-float-frame {
 .ProseMirror-focused .doc-protected.doc-protected-floating.ProseMirror-selectednode {
   border: none;
 }
+/* Same rule for pictures, whatever their wrap: that border is a real border
+   box, so selecting a picture anchored above the text pushed every line under
+   it down a pixel, and clicking the text pulled them back. The outline marks
+   the selection without ever taking part in layout. */
+.ProseMirror-focused .doc-protected[data-doc-protected='image'].ProseMirror-selectednode {
+  border: none;
+}
 
 /* the zero-height wrapper shows no frame: a selected photo box outlines itself */
 .ProseMirror-focused
