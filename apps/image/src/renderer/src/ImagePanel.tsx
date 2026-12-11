@@ -10,8 +10,8 @@ export function ImagePanel({
   size,
   onCanvas,
   onStraighten,
-  onCutout,
   onCutoutColor,
+  onPick,
   pickedColor,
   picking,
   modelState,
@@ -22,8 +22,10 @@ export function ImagePanel({
   onAiCutout,
 }: {
   size: Size
-  /** remove the colour under the eyedropper instead of the sampled background */
+  /** remove the picked colour at this tolerance */
   onCutoutColor: (tolerance: number) => void
+  /** arm the eyedropper */
+  onPick: () => void
   pickedColor: [number, number, number] | null
   picking: boolean
   /** the downloaded BiRefNet weight (or not) */
@@ -41,7 +43,6 @@ export function ImagePanel({
     fill: string
   }) => void
   onStraighten: (degrees: number, fill: string) => void
-  onCutout: (tolerance: number) => void
 }): React.JSX.Element {
   const [canvasWidth, setCanvasWidth] = useState(String(size.width))
   const [canvasHeight, setCanvasHeight] = useState(String(size.height))
@@ -149,6 +150,26 @@ export function ImagePanel({
 
       <section className="image-image-section">
         <h3>去背景</h3>
+        {/* the colour the tolerance is measured from: its own box, then the
+            eyedropper that fills it, then the slider and the cutout button */}
+        <label className="image-adjust-row image-cutout-colour-row">
+          <span className="image-adjust-label">颜色</span>
+          <span
+            className={`image-cutout-colour${pickedColor ? '' : ' empty'}`}
+            style={pickedColor ? { background: `rgb(${pickedColor.join(' ')})` } : undefined}
+            aria-label="取色颜色"
+            title={pickedColor ? `rgb(${pickedColor.join(', ')})` : '还没有取色'}
+          />
+          <button
+            type="button"
+            className={`image-dialog-btn${picking ? ' primary' : ''}`}
+            aria-label="取色"
+            title="在图片上点一下取色"
+            onClick={onPick}
+          >
+            {picking ? '取色中…' : '取色'}
+          </button>
+        </label>
         <label className="image-adjust-row">
           <span className="image-adjust-label">容差</span>
           <input
@@ -161,34 +182,17 @@ export function ImagePanel({
           />
           <em>{tolerance}</em>
         </label>
-        <div className="image-cutout-methods">
-          <button type="button" className="image-dialog-btn" onClick={() => onCutout(tolerance)}>
-            自动（边缘取色）
-          </button>
-          <button
-            type="button"
-            className={`image-dialog-btn${picking ? ' primary' : ''}`}
-            // no colour picked yet: this arms the eyedropper; after a pick it
-            // applies the removal at the current tolerance
-            onClick={() => onCutoutColor(tolerance)}
-          >
-            {picking ? '点图片取色…' : '取色去背景'}
-          </button>
-        </div>
-        {pickedColor ? (
-          <p className="image-adjust-hint">
-            已取色
-            <span
-              className="image-cutout-swatch"
-              style={{ background: `rgb(${pickedColor.join(' ')})` }}
-              aria-hidden="true"
-            />
-            ，按上面的容差把它去掉。
-          </p>
-        ) : null}
+        <button
+          type="button"
+          className="image-dialog-btn primary"
+          disabled={!pickedColor || picking}
+          onClick={() => onCutoutColor(tolerance)}
+        >
+          抠图
+        </button>
         <p className="image-adjust-hint">
-          自动：与四角颜色接近、且与边缘连通的区域变透明。取色：先点「取色去背景」，再点图上要去掉的
-          颜色，然后按容差去除。容差越大去掉越多；导出 PNG 保留透明。
+          先点「取色」，再在图片上点要去掉的颜色，色框会显示取到的颜色；调容差后点「抠图」，与
+          这个颜色接近、且与边缘连通的区域会变透明。导出 PNG 保留透明。
         </p>
 
         <div className="image-ai-cutout">

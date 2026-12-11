@@ -70,18 +70,27 @@ test('the size dialog takes a percentage and the eyedropper removes a picked col
     await page.locator('.qa-btn[aria-label="撤销"]').click()
     await expect.poll(() => status(page), { timeout: 15_000 }).toContain('400 × 300')
 
-    // 2. 去背景 by picked colour: arm it, click the green, then apply
+    // 2. 容差抠图: the colour box starts empty, 取色 arms the eyedropper, the
+    //    click fills the box, 抠图 applies it at the current tolerance
     await page.getByRole('button', { name: '画布大小…' }).click()
     const before = await transparent(page)
-    await page.getByRole('button', { name: '取色去背景' }).click()
-    await expect(page.getByRole('button', { name: '点图片取色…' })).toBeVisible()
+    const swatch = page.locator('.image-cutout-colour')
+    await expect(swatch).toHaveClass(/empty/)
+    // 抠图 has nothing to work with until a colour is picked
+    await expect(page.getByRole('button', { name: '抠图' })).toBeDisabled()
+
+    await page.getByRole('button', { name: '取色' }).click()
     const layer = page.locator('.image-mark-layer')
     await layer.waitFor({ timeout: 10_000 })
+    // the pointer becomes the eyedropper while the pick is armed
+    await expect(layer).toHaveClass(/picking/)
+    await expect.poll(async () => (await layer.boundingBox())?.width ?? 0, { timeout: 10_000 }).toBeGreaterThan(100)
     const box = (await layer.boundingBox())!
     // a corner is the green screen, not the subject
     await page.mouse.click(box.x + 8, box.y + 8)
-    await expect(page.locator('.image-cutout-swatch')).toBeVisible({ timeout: 10_000 })
-    await page.getByRole('button', { name: '取色去背景' }).click()
+    await expect(swatch).not.toHaveClass(/empty/)
+    await expect(page.getByRole('button', { name: '抠图' })).toBeEnabled()
+    await page.getByRole('button', { name: '抠图' }).click()
 
     const after = await transparent(page)
     expect(after).toBeGreaterThan(before + 1000)

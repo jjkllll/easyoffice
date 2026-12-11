@@ -93,9 +93,24 @@ test('canvas size, arbitrary rotation and background removal reach the picture',
     const rotated = await canvasSize(page)
     expect(rotated.height).toBeGreaterThan(500)
 
-    // 3. background removal clears the white corners but keeps the blue subject
+    // 3. 容差抠图: pick the white corner with the eyedropper, then 抠图 clears the
+    //    background but keeps the blue subject
     const before = await transparentPixels(page)
-    await page.getByRole('button', { name: '自动（边缘取色）' }).click()
+    await page.getByRole('button', { name: '取色' }).click()
+    const layer = page.locator('.image-mark-layer')
+    await layer.waitFor({ timeout: 10_000 })
+    // the layer is sized from the rendered picture: wait for a real box
+    await expect.poll(async () => (await layer.boundingBox())?.width ?? 0, { timeout: 10_000 }).toBeGreaterThan(100)
+    // the resize + rotate left the picture bigger than the window: fit it so the
+    // whole sheet is on screen, then click a corner that is actually visible
+    await page.keyboard.press('Control+0')
+    await page.waitForTimeout(300)
+    const box = (await layer.boundingBox())!
+    const clickX = Math.max(box.x, 0) + Math.min(24, box.width / 4)
+    const clickY = Math.max(box.y, 0) + Math.min(24, box.height / 4)
+    await page.mouse.click(clickX, clickY)
+    await expect(page.locator('.image-cutout-colour')).not.toHaveClass(/empty/)
+    await page.getByRole('button', { name: '抠图' }).click()
     await expect
       .poll(() => transparentPixels(page), { timeout: 20_000 })
       .toBeGreaterThan(before + 1000)

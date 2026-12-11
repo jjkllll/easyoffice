@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { LocalModelsSection } from './LocalModelsSection'
 import {
   AI_CUSTOM_FONT_MAX_PX,
   AI_CUSTOM_FONT_MIN_PX,
@@ -201,7 +202,14 @@ function CustomFontSizeInput({
 }
 
 export type SectionId =
-  'account' | 'aiModel' | 'aiMedia' | 'general' | 'integrations' | 'skills' | 'about'
+  | 'account'
+  | 'aiModel'
+  | 'aiMedia'
+  | 'localModels'
+  | 'general'
+  | 'integrations'
+  | 'skills'
+  | 'about'
 
 const SECTIONS: readonly { id: SectionId; labelKey: StringKey }[] = [
   // Account/sign-in is kept for the operator's own service; point it at your
@@ -209,6 +217,7 @@ const SECTIONS: readonly { id: SectionId; labelKey: StringKey }[] = [
   { id: 'account', labelKey: 'setSecAccount' },
   { id: 'aiModel', labelKey: 'setSecAiModel' },
   { id: 'aiMedia', labelKey: 'setSecAiMedia' },
+  { id: 'localModels', labelKey: 'setSecLocalModels' },
   { id: 'general', labelKey: 'setSecGeneral' },
   { id: 'integrations', labelKey: 'setSecIntegrations' },
   { id: 'skills', labelKey: 'setSecSkills' },
@@ -216,6 +225,16 @@ const SECTIONS: readonly { id: SectionId; labelKey: StringKey }[] = [
 ]
 
 function SectionIcon({ id }: { id: SectionId }) {
+  if (id === 'localModels') {
+    // a stack of weights: the runtime layer under two model layers
+    return (
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <rect x="2" y="3.2" width="12" height="4" rx="1.2" stroke="currentColor" strokeWidth="1.3" />
+        <rect x="2" y="8.4" width="12" height="4" rx="1.2" stroke="currentColor" strokeWidth="1.3" />
+        <path d="M4.6 5.2h2.2M4.6 10.4h2.2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      </svg>
+    )
+  }
   if (id === 'aiModel') {
     return (
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -2197,6 +2216,7 @@ export function SettingsModal({
                 focusBlock={target?.block}
               />
             )}
+            {section === 'localModels' && <LocalModelsSection />}
             {section === 'general' && (
               <>
                 <h3 className="set-pane-title">{t('setSecGeneral')}</h3>

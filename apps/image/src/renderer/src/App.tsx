@@ -671,13 +671,13 @@ export function App(): React.JSX.Element {
     }
   }, [aiBusy, applyOp, modelState.downloaded, source])
 
-  /** 去背景 by the picked colour; with none picked yet it arms the eyedropper */
+  /**
+   * 抠图: remove everything within `tolerance` of the colour the eyedropper took.
+   * The 取色 button is what arms the eyedropper now, so this only ever applies.
+   */
   const cutoutByColor = useCallback(
     (tolerance: number) => {
-      if (!pickedColor) {
-        setPicking(true)
-        return
-      }
+      if (!pickedColor) return
       applyOp({ kind: 'cutout', tolerance, color: pickedColor }, '取色去背景')
     },
     [applyOp, pickedColor],
@@ -1289,12 +1289,14 @@ export function App(): React.JSX.Element {
                   tabIndex={0}
                   style={{ width: '100%', height: '100%' }}
                 />
-                {markLayerActive && (
+                {/* mounted only once there is a rendered picture: a 0×0 layer
+                    would swallow no clicks at all, which looked like "取色点了没反应" */}
+                {markLayerActive && processed && (
                   <canvas
                     ref={markLayerRef}
-                    className="image-mark-layer"
-                    width={processed?.width ?? 0}
-                    height={processed?.height ?? 0}
+                    className={`image-mark-layer${picking ? ' picking' : ''}`}
+                    width={processed.width}
+                    height={processed.height}
                     aria-label="标记绘制层"
                     onPointerDown={onMarkDown}
                     onPointerMove={onMarkMove}
@@ -1354,6 +1356,7 @@ export function App(): React.JSX.Element {
               pickedColor={pickedColor}
               picking={picking}
               onCutoutColor={cutoutByColor}
+              onPick={() => setPicking(true)}
               modelState={modelState}
               modelProgress={modelProgress}
               aiBusy={aiBusy}
@@ -1365,9 +1368,6 @@ export function App(): React.JSX.Element {
               }}
               onStraighten={(degrees, fill) => {
                 applyOp({ kind: 'straighten', degrees, fill })
-              }}
-              onCutout={(tolerance) => {
-                applyOp({ kind: 'cutout', tolerance })
               }}
             />
           )}
