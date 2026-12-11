@@ -31,6 +31,26 @@ contextBridge.exposeInMainWorld('imageApi', {
   }): Promise<{ path: string; size: number } | null> =>
     ipcRenderer.invoke('image:batch-save', payload),
   print: (): Promise<boolean> => ipcRenderer.invoke('image:print'),
+
+  // ---- AI background removal: the weight is downloaded on demand ----
+  aiModelStatus: (): Promise<{ downloaded: boolean; bytes: number; size: string; path: string }> =>
+    ipcRenderer.invoke('image:ai-model-status'),
+  aiModelDelete: (): Promise<{ downloaded: boolean; bytes: number; size: string; path: string }> =>
+    ipcRenderer.invoke('image:ai-model-delete'),
+  aiModelBytes: (): Promise<Uint8Array | null> => ipcRenderer.invoke('image:ai-model-bytes'),
+  aiModelDownload: (): Promise<
+    { ok: boolean; error?: string; downloaded?: boolean; size?: string }
+  > => ipcRenderer.invoke('image:ai-model-download'),
+  onAiModelProgress: (
+    listener: (progress: { received: number; total: number; host?: string; done?: boolean }) => void,
+  ): (() => void) => {
+    const handler = (
+      _event: unknown,
+      progress: { received: number; total: number; host?: string; done?: boolean },
+    ): void => listener(progress)
+    ipcRenderer.on('image:ai-model-progress', handler)
+    return () => ipcRenderer.removeListener('image:ai-model-progress', handler)
+  },
   /** a File dropped on the canvas -> its absolute path (sandboxed renderers get no .path) */
   pathForFile: (file: File): string => webUtils.getPathForFile(file),
   /** the shell hands a file to a freshly opened tab */

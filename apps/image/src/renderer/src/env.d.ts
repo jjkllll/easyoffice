@@ -19,6 +19,14 @@ declare global {
         data: Uint8Array
       }) => Promise<{ path: string; size: number } | null>
       print: () => Promise<boolean>
+      /** AI background-removal model (downloaded on demand) */
+      aiModelStatus: () => Promise<{ downloaded: boolean; bytes: number; size: string; path: string }>
+      aiModelDelete: () => Promise<{ downloaded: boolean; bytes: number; size: string; path: string }>
+      aiModelBytes: () => Promise<Uint8Array | null>
+      aiModelDownload: () => Promise<{ ok: boolean; error?: string; downloaded?: boolean; size?: string }>
+      onAiModelProgress: (
+        listener: (progress: { received: number; total: number; host?: string; done?: boolean }) => void,
+      ) => () => void
       pathForFile: (file: File) => string
       onOpenPath: (listener: (path: string) => void) => () => void
       getAiSettings: () => Promise<unknown>

@@ -508,3 +508,38 @@ Word 里「置于文字之上/下方」的图片，拖动图片本体只改变�
 `cutout` op 因此多了一个可选 `color`（`[r,g,b]`），渲染时作为显式背景代表色交给同一个洪泛算法 —— 不新增算法，只是换掉取样来源。
 
 验证：单测 **74 passed**（新增 2 个取色去背景用例：角落是别的颜色时仍只去掉取到的颜色、颜色不匹配时不动图）；e2e **13 passed**（新增 `image-size-pick`：滑杆 50% → 宽高变 200/150 → 确定后状态栏 200 × 150；取色去掉绿幕 1000+ 像素且主体仍是蓝色不透明）。
+## 16. AI 去背景（BiRefNet lite，本地推理）—— 已接通，受限在本机内存
+
+按方案 A 落地：权重**按需下载**，不在安装包里；`onnxruntime-web`（wasm-only 构建，10.7 MB）本地推理，图片不上传。
+
+### 已完成并验证
+
+| 项 | 结果 |
+|---|---|
+| 下载源自动选择 | 先探 `hf-mirror.com`（HEAD，4s 超时），可达就用镜像，否则 HuggingFace；单测覆盖四种组合 |
+| 权重 | `onnx-community/BiRefNet_lite-ONNX` 的 `onnx/model.onnx`，**213.6 MB**，落在 `userData/models/birefnet-lite.onnx` |
+| 校验 | 大小下限 + protobuf 首字节，失败的文件（HTML 错误页/半截）不会当成模型 |
+| 下载 UI | 面板按钮 + 进度条 + 主机名；失败给出可读原因 |
+| 模型可删 | 「删除模型」清文件并丢弃已加载的 session |
+| wasm 加载 | `copy-ort-wasm.mjs` 把 10.7 MB wasm 拷进 renderer 的 public；CSP 加 `'wasm-unsafe-eval'` |
+| 真实推理 | **未能完成**：1024×1024 输入的 BiRefNet 需要约 2 GB 激活内存，本机（8 GB）wasm 堆分配直接 abort |
+
+### 两个必须记住的坑（都已在代码里注释）
+
+1. `wasmPaths` 用**相对路径**会按 bundle 位置解析（`…/assets/ort/…`）→ 404；必须用 `new URL('ort/', document.baseURI)` 的绝对地址。
+2. CSP 里没有 `'wasm-unsafe-eval'` 时，`WebAssembly.instantiate` 被拒绝，报错是 `no available backend found … TypeError`，看着像后端缺失，其实是策略拦截。
+3. ORT 内存不足时抛的是**一个数字**（`242264728`），没有 message；`explainRunError()` 把它翻译成「内存不足…关掉几个程序再试，或用取色去背景」。
+
+### 顺带修掉的真 bug
+
+状态栏的 `status` 一直是**只写不显示**：模型下载失败、AI 失败、取色提示都看不见，所以第一次 AI 运行看起来像「点了没反应」。现在状态栏会显示这条消息。
+
+### 现状
+
+e2e `image-ai-cutout` 在模型存在时跑真实推理：成功则断言透明像素增加并可撤销；内存不足则断言给出明确提示且画面未变。本机实测 outcome = **memory**（172 s 后给出提示），即功能链路是通的，卡在内存。
+
+### 可选升级（待定）
+
+- **WebGPU 后端**（`onnxruntime-web` jsep 构建，wasm +21 MB）：把激活放到显存，Windows 10 + 独显通常可行，速度也快数倍；无 GPU 时回退 wasm。
+- **更轻的兜底模型**（如 MODNet / RMBG-1.4 的量化版，25–45 MB）：低配机器走小模型，画质略降。
+- **保持现状**：把「需要约 2 GB 空闲内存」写进界面提示（已做），只在高配机器上可用。

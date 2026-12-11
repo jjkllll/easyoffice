@@ -11,6 +11,7 @@ import { applyFilter } from './filters'
 import { drawStroke } from './mark'
 import { rotatedSize, type Op, type Size } from './document'
 import { removeBackground } from '@easyoffice/ui/cutout'
+import { applyMask } from './ai-cutout'
 
 export interface RenderOptions {
   /** 0 < scale <= 1: render at a fraction of the source resolution */
@@ -127,6 +128,13 @@ function applyOp(current: HTMLCanvasElement, op: Op, scale: number): HTMLCanvasE
         0,
         0,
       )
+      return current
+    }
+    case 'aiCutout': {
+      const ctx = current.getContext('2d')
+      if (!ctx) return current
+      // the mask is the model's own resolution; sampling scales it to this canvas
+      applyMask(ctx, { data: op.mask, width: op.width, height: op.height }, current.width, current.height)
       return current
     }
     case 'adjust': {

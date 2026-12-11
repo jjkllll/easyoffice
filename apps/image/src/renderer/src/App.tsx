@@ -17,6 +17,7 @@ import type { PixelImage } from './adjust'
 import { MarkPanel } from './MarkPanel'
 import { ImagePanel } from './ImagePanel'
 import { exifRows, readExif, type ExifSummary } from './exif'
+import { explainRunError, resetSession, segment } from './ai-cutout'
 import { BatchDialog } from './BatchDialog'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { SignatureDialog } from './SignatureDialog'
@@ -141,6 +142,16 @@ export function App(): React.JSX.Element {
   const cropDragRef = useRef<{ handle: CropHandle; start: Rect; from: MarkPoint } | null>(null)
   /** the eyedropper is armed: the next press on the picture picks a colour */
   const [picking, setPicking] = useState(false)
+  /** the AI background-removal model: on disk or not, plus a live download */
+  const [modelState, setModelState] = useState<{ downloaded: boolean; size: string }>({
+    downloaded: false,
+    size: '0 MB',
+  })
+  const [modelProgress, setModelProgress] = useState<{ received: number; total: number } | null>(
+    null,
+  )
+  /** an AI cutout is running (the model takes seconds) */
+  const [aiBusy, setAiBusy] = useState(false)
   /** the colour the eyedropper took, shown in the 去背景 section */
   const [pickedColor, setPickedColor] = useState<[number, number, number] | null>(null)
   /**
@@ -180,7 +191,8 @@ export function App(): React.JSX.Element {
     targetBytes: undefined,
     background: '#ffffff',
   })
-  const [, setStatus] = useState('')
+  /** the transient message shown in the status bar (errors, "model ready", …) */
+  const [status, setStatus] = useState('')
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const stageRef = useRef<HTMLDivElement | null>(null)
@@ -602,6 +614,62 @@ export function App(): React.JSX.Element {
     },
     [],
   )
+
+  // the model's presence on disk (and any download progress) is the panel's to show
+  useEffect(() => {
+    void window.imageApi.aiModelStatus().then((status) => setModelState(status))
+    return window.imageApi.onAiModelProgress((progress) => {
+      if (progress.done) {
+        setModelProgress(null)
+        void window.imageApi.aiModelStatus().then((status) => setModelState(status))
+        return
+      }
+      setModelProgress({ received: progress.received, total: progress.total })
+    })
+  }, [])
+
+  const downloadModel = useCallback(async () => {
+    setModelProgress({ received: 0, total: 0 })
+    const result = await window.imageApi.aiModelDownload()
+    setModelProgress(null)
+    if (!result.ok) {
+      setStatus(result.error ?? '模型下载失败')
+      return
+    }
+    const status = await window.imageApi.aiModelStatus()
+    setModelState(status)
+    setStatus('去背景模型已就绪')
+  }, [])
+
+  const deleteModel = useCallback(async () => {
+    resetSession()
+    setModelState(await window.imageApi.aiModelDelete())
+  }, [])
+
+  /** AI 去背景: run BiRefNet locally, then commit its mask as one undoable step */
+  const aiCutout = useCallback(async () => {
+    if (!source || aiBusy) return
+    if (!modelState.downloaded) {
+      setStatus('先下载去背景模型')
+      return
+    }
+    setAiBusy(true)
+    try {
+      const bytes = await window.imageApi.aiModelBytes()
+      if (!bytes) {
+        setStatus('读取模型失败，请重新下载')
+        return
+      }
+      const mask = await segment(bytes, source)
+      applyOp({ kind: 'aiCutout', mask: mask.data, width: mask.width, height: mask.height }, 'AI 去背景')
+    } catch (error) {
+      // the status bar truncates; the console keeps the whole reason
+      console.error('[ai-cutout]', error)
+      setStatus(`AI 去背景失败：${explainRunError(error)}`)
+    } finally {
+      setAiBusy(false)
+    }
+  }, [aiBusy, applyOp, modelState.downloaded, source])
 
   /** 去背景 by the picked colour; with none picked yet it arms the eyedropper */
   const cutoutByColor = useCallback(
@@ -1286,6 +1354,12 @@ export function App(): React.JSX.Element {
               pickedColor={pickedColor}
               picking={picking}
               onCutoutColor={cutoutByColor}
+              modelState={modelState}
+              modelProgress={modelProgress}
+              aiBusy={aiBusy}
+              onModelDownload={() => void downloadModel()}
+              onModelDelete={() => void deleteModel()}
+              onAiCutout={() => void aiCutout()}
               onCanvas={(next) => {
                 applyOp({ kind: 'canvas', ...next })
               }}
@@ -1395,6 +1469,13 @@ export function App(): React.JSX.Element {
           </span>
         )}
         {displayScale < 1 && <span className="image-status-proxy">预览 {Math.round(displayScale * 100)}%</span>}
+        {/* the transient message: download failures, AI errors, "模型已就绪". It
+            used to be stored and never rendered, so a failed action looked like a
+            no-op — which is exactly how the first AI run was misread. */}
+        {status && <span className="image-status-message">{status}</span>}
+        {/* the transient message: download failures, AI errors, "模型已就绪" — it
+            used to be set and never shown, so a failed action looked like a no-op */}
+        {status && <span className="image-status-message">{status}</span>}
         <span className="image-status-right">
           <button type="button" className="image-zoom-btn" onClick={fit} disabled={!source}>
             适应窗口

@@ -7,8 +7,8 @@
   "description": "Image module: a light image editor (crop, rotate, adjust, mark, convert, compress) hosted by shell tabs",
   "main": "out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
-    "build": "electron-vite build",
+    "dev": "node scripts/copy-ort-wasm.mjs && electron-vite dev",
+    "build": "node scripts/copy-ort-wasm.mjs && electron-vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
@@ -29,5 +29,8 @@
     "vite": "^7.3.7",
     "vitest": "^4.1.12"
   },
-  "author": "EasyOffice"
+  "author": "EasyOffice",
+  "dependencies": {
+    "onnxruntime-web": "^1.22.0"
+  }
 }

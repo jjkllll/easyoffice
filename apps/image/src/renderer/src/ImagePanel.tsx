@@ -14,12 +14,26 @@ export function ImagePanel({
   onCutoutColor,
   pickedColor,
   picking,
+  modelState,
+  modelProgress,
+  aiBusy,
+  onModelDownload,
+  onModelDelete,
+  onAiCutout,
 }: {
   size: Size
   /** remove the colour under the eyedropper instead of the sampled background */
   onCutoutColor: (tolerance: number) => void
   pickedColor: [number, number, number] | null
   picking: boolean
+  /** the downloaded BiRefNet weight (or not) */
+  modelState: { downloaded: boolean; size: string }
+  /** live download progress, null when idle */
+  modelProgress: { received: number; total: number } | null
+  aiBusy: boolean
+  onModelDownload: () => void
+  onModelDelete: () => void
+  onAiCutout: () => void
   onCanvas: (next: {
     width: number
     height: number
@@ -176,6 +190,64 @@ export function ImagePanel({
           自动：与四角颜色接近、且与边缘连通的区域变透明。取色：先点「取色去背景」，再点图上要去掉的
           颜色，然后按容差去除。容差越大去掉越多；导出 PNG 保留透明。
         </p>
+
+        <div className="image-ai-cutout">
+          <div className="image-adjust-head">
+            <span>AI 去背景</span>
+            <span className="image-image-size">
+              {modelState.downloaded ? `模型已下载 ${modelState.size}` : '模型未下载'}
+            </span>
+          </div>
+          {modelProgress ? (
+            <div className="image-model-progress">
+              <span
+                className="image-model-progress-bar"
+                style={{
+                  width: `${
+                    modelProgress.total > 0
+                      ? Math.min(100, Math.round((modelProgress.received / modelProgress.total) * 100))
+                      : 0
+                  }%`,
+                }}
+              />
+              <em>
+                {modelProgress.total > 0
+                  ? `${Math.min(100, Math.round((modelProgress.received / modelProgress.total) * 100))}%`
+                  : '连接中…'}
+              </em>
+            </div>
+          ) : null}
+          <div className="image-cutout-methods">
+            {modelState.downloaded ? (
+              <>
+                <button
+                  type="button"
+                  className="image-dialog-btn primary"
+                  disabled={aiBusy}
+                  onClick={onAiCutout}
+                >
+                  {aiBusy ? '识别中…' : 'AI 去背景'}
+                </button>
+                <button type="button" className="image-dialog-btn" onClick={onModelDelete}>
+                  删除模型
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="image-dialog-btn"
+                disabled={modelProgress !== null}
+                onClick={onModelDownload}
+              >
+                {modelProgress ? '下载中…' : '下载模型（BiRefNet lite，约 204 MB）'}
+              </button>
+            )}
+          </div>
+          <p className="image-adjust-hint">
+            本地运行，图片不上传。第一次要先下载权重（自动选择国内镜像或 HuggingFace，镜像优先）；
+            下载后离线可用。12 MP 的图大约需要几秒。
+          </p>
+        </div>
       </section>
     </div>
   )
