@@ -8,6 +8,7 @@ import {
   useDismissablePopover,
   useRibbonCollapse,
   aiPanelInitiallyOpen,
+  FileTabMenu,
   rememberAiPanelOpen,
   useAiSidebarEnabled,
   type AiTokenUsageView,
@@ -938,6 +939,33 @@ export function ExcelShell({
           aria-label={t('appScopeWorkbook')}
           onDoubleClick={collapse.onTabsDoubleClick}
         >
+          <FileTabMenu
+            items={[
+              {
+                label: t('appSaveTitle'),
+                shortcut: 'Ctrl+S',
+                disabled: !canSave,
+                run: onSave,
+              },
+              {
+                label: saveAsTitle,
+                shortcut: 'Ctrl+Shift+S',
+                disabled: !canSaveAs,
+                run: onSaveAs,
+              },
+              {
+                label: t('aiNameFile'),
+                disabled: !canSaveAs,
+                run: onNameWithAi,
+              },
+              {
+                label: t('appPrintCheck'),
+                shortcut: 'Ctrl+P',
+                separatorBefore: true,
+                run: () => onCommand('print'),
+              },
+            ]}
+          />
           <button
             type="button"
             className="qa-btn"

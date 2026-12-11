@@ -4,6 +4,7 @@ import type { Editor } from '@tiptap/core'
 import { useEditorState } from '@tiptap/react'
 import {
   Dropdown,
+  FileTabMenu,
   RibbonCollapseButton,
   RibbonExpandButton,
   useDismissablePopover,
@@ -453,6 +454,23 @@ export function Ribbon({
     <div className={`ribbon ${collapse.rootClass}`} ref={collapse.rootRef}>
       {/* quick-access row above the toolbar (save / undo / redo / autosave), same as the docs QAT row */}
       <div className="ribbon-tabs">
+        <FileTabMenu
+          items={[
+            { label: t('save'), shortcut: 'Ctrl+S', disabled: disabled || !dirty, run: onSave },
+            {
+              label: t('saveAs'),
+              shortcut: 'Ctrl+Shift+S',
+              disabled: disabled,
+              run: onSaveAs,
+            },
+            {
+              label: t('aiNameFile'),
+              disabled: disabled,
+              separatorBefore: true,
+              run: onNameWithAi,
+            },
+          ]}
+        />
         <button
           type="button"
           className="qa-btn"

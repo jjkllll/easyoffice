@@ -10,6 +10,7 @@
     "./ai-panel-prefs": "./src/ai-panel-prefs.ts",
     "./ai-panel.css": "./src/ai-panel.css",
     "./cutout": "./src/cutout.ts",
+    "./file-tab-menu.css": "./src/file-tab-menu.css",
     "./font-list": "./src/font-list.ts",
     "./measurement": "./src/measurement.ts",
     "./use-measurement-unit": "./src/use-measurement-unit.ts",

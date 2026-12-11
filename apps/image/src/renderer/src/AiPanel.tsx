@@ -23,9 +23,14 @@ interface RunState {
 export function ImageAiPanel({
   onClose,
   host,
+  preset,
+  onPresetConsumed,
 }: {
   onClose: () => void
   host: ImageSkillHost
+  /** an instruction pushed from the ribbon (the AI preset buttons) */
+  preset?: string | null
+  onPresetConsumed?: () => void
 }): React.JSX.Element {
   const [draft, setDraft] = useState('')
   const [messages, setMessages] = useState<Bubble[]>([])
@@ -130,6 +135,13 @@ export function ImageAiPanel({
     ])
     loop.run(text)
   }, [draft])
+
+  // a preset from the ribbon lands in the composer and is sent right away
+  useEffect(() => {
+    if (!preset) return
+    setDraft(preset)
+    onPresetConsumed?.()
+  }, [onPresetConsumed, preset])
 
   const stop = useCallback(() => {
     loopRef.current?.cancel()

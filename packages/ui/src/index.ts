@@ -1,4 +1,5 @@
 export { shortFileError } from './file-error'
+export { FileTabMenu, fileTabLabel, type FileMenuItem } from './file-tab-menu'
 export { AiPanelSideButton } from './AiPanelSideButton'
 export { AiComposer } from './AiComposer'
 export { AiQueueStrip } from './AiQueueStrip'

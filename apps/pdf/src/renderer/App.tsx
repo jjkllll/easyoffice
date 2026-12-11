@@ -212,6 +212,7 @@ import type { CharStyle } from './color-runs'
 import { platformShortcuts } from '@easyoffice/i18n'
 import {
   Dropdown,
+  FileTabMenu,
   aiPanelInitiallyOpen,
   rememberAiPanelOpen,
   useDismissablePopover,
@@ -8158,6 +8159,23 @@ export default function App() {
     <div className="app" inert={redactionCopyInFlight} aria-busy={redactionCopyInFlight}>
       <div className={`ribbon ${collapse.rootClass}`} ref={collapse.rootRef}>
         <div className="ribbon-tabs" onDoubleClick={collapse.onTabsDoubleClick}>
+          <FileTabMenu
+            items={[
+              {
+                label: t('save'),
+                shortcut: 'Ctrl+S',
+                disabled: !dirty || saveState === 'saving',
+                run: () => void save(),
+              },
+              {
+                label: t('print'),
+                shortcut: 'Ctrl+P',
+                disabled: print.printing,
+                separatorBefore: true,
+                run: print.openPrintDlg,
+              },
+            ]}
+          />
           <button
             className="qa-btn"
             data-tip={`${t('save')} (${platformShortcuts('⌘S')})`}

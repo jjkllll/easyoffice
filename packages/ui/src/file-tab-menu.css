@@ -1,0 +1,76 @@
+/**
+ * The "文件" tab and its dropdown, shared by every Word-style ribbon.
+ * Semantic tokens only, so light and dark both apply.
+ */
+
+.file-tab-wrap {
+  position: relative;
+}
+
+/*
+ * The tab carries the app's own kind colour — the same one its category icon
+ * uses in Home and the file badges — so 文件 in Sheets is Excel green, in PDF
+ * the PDF red, and so on. `--file-tab-bg` is set per app; it falls back to the
+ * app accent, which is what docs/slides already used.
+ */
+.ribbon-tabs .ribbon-tab-file {
+  color: var(--file-tab-fg, #fff);
+  background: var(--file-tab-bg, var(--accent));
+  border-radius: 4px;
+  padding: 6px 16px;
+  margin-right: 6px;
+  font-weight: 600;
+}
+
+.ribbon-tabs .ribbon-tab-file:hover,
+.ribbon-tabs .ribbon-tab-file.open {
+  /* one shade deeper without inventing a second token per app */
+  filter: brightness(0.92);
+}
+
+.file-menu {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  z-index: 60;
+  min-width: 210px;
+  padding: 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: var(--ribbon-card-shadow);
+}
+
+.file-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.file-menu button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.file-menu button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.file-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
+
+.file-menu-key {
+  color: var(--text-dim);
+  font-size: 12px;
+}

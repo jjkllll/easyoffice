@@ -1,3 +1,4 @@
+@import '@easyoffice/ui/file-tab-menu.css';
 /* Per-app accent (excel-green family) + sheets-only tokens.
  * Chrome tokens (surface/text/border/…, AI panel --color-*) come from
  * @easyoffice/ui/tokens.css; nothing here may shadow those names. */
@@ -6,6 +7,8 @@
   --excel-green-dark: #185c37;
   --excel-green-soft: #e9f3ed;
   --accent: var(--excel-green);
+  /* the 文件 tab carries this app category-icon colour, like the file badges */
+  --file-tab-bg: var(--excel-green);
   --accent-dark: var(--excel-green-dark);
   --accent-soft: var(--excel-green-soft);
 

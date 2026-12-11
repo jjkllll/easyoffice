@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import {
+  FileTabMenu,
   RibbonCollapseButton,
   RibbonExpandButton,
   useDismissablePopover,
@@ -187,6 +188,18 @@ export function Ribbon(p: Props) {
   return (
     <div className={`ribbon ${collapse.rootClass}`} ref={collapse.rootRef}>
       <div className="ribbon-tabs">
+        <FileTabMenu
+          items={[
+            { label: t('save'), shortcut: 'Ctrl+S', disabled: off || !p.dirty, run: p.onSave },
+            { label: t('saveAs'), shortcut: 'Ctrl+Shift+S', disabled: off, run: p.onSaveAs },
+            {
+              label: t('aiNameFile'),
+              disabled: off,
+              separatorBefore: true,
+              run: p.onNameWithAi,
+            },
+          ]}
+        />
         <button
           type="button"
           className="qa-btn"

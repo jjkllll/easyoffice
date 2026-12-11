@@ -11,6 +11,7 @@ import { BatchDialog } from './BatchDialog'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { SignatureDialog } from './SignatureDialog'
 import { placeSignature } from './signature'
+import { FileTabMenu } from '@easyoffice/ui'
 import { ImageAiPanel } from './AiPanel'
 import type { ImageSkillHost } from './ai-skill'
 import {
@@ -146,6 +147,8 @@ export function App(): React.JSX.Element {
   const [exif, setExif] = useState<ExifSummary | null>(null)
   /** the AI panel, on by default like the other editors */
   const [aiOpen, setAiOpen] = useState(true)
+  /** a canned instruction pushed from the ribbon; the panel sends it */
+  const [aiPreset, setAiPreset] = useState<string | null>(null)
   const [exportChoice, setExportChoice] = useState<ExportChoice>({
     format: 'jpeg',
     quality: defaultQuality('jpeg'),
@@ -838,6 +841,16 @@ export function App(): React.JSX.Element {
     batch: () => setDialog('batch'),
     showShortcuts: () => setDialog('shortcuts'),
     signature: () => setDialog('signature'),
+    toggleAi: () => setAiOpen((open) => !open),
+    aiPreset: (kind) => () => {
+      const prompts: Record<typeof kind, string> = {
+        美化: '把这张图调得更好看一些：先自动增强，再适度提高对比度和饱和度。',
+        风格: '给我一个风格建议并直接应用：比如黑白、复古或清新，说明你选的是哪一种。',
+        压缩: '把这张图压缩到 500 KB 以内，长边不超过 1920，用 WebP 导出。',
+      }
+      setAiOpen(true)
+      setAiPreset(prompts[kind])
+    },
     undoStroke,
     clearStrokes,
     hasStrokes: strokes.length > 0,
@@ -875,6 +888,20 @@ export function App(): React.JSX.Element {
     >
       <div className="ribbon">
         <div className="ribbon-tabs">
+          <FileTabMenu
+            items={[
+              { label: '打开…', shortcut: 'Ctrl+O', run: () => void openFile() },
+              { label: '导出…', shortcut: 'Ctrl+E', disabled: !source, run: () => void exportAs() },
+              { label: '批量处理…', run: () => setDialog('batch') },
+              {
+                label: '打印',
+                shortcut: 'Ctrl+P',
+                disabled: !source,
+                separatorBefore: true,
+                run: () => void window.imageApi.print(),
+              },
+            ]}
+          />
           <button
             type="button"
             className="qa-btn"
@@ -955,12 +982,20 @@ export function App(): React.JSX.Element {
                   <button
                     key={item.label}
                     type="button"
-                    className="rb-big"
+                    className={`rb-big${item.ai ? ' ai-entry' : ''}`}
                     disabled={item.disabled}
                     data-tip={item.tip ?? item.label}
                     onClick={item.run}
                   >
-                    <Icon name={item.icon} />
+                    {item.ai ? (
+                      <span className="rb-big-icon">
+                        <span className="ai-feature-icon" aria-hidden="true">
+                          <Icon name={item.icon} size={22} />
+                        </span>
+                      </span>
+                    ) : (
+                      <Icon name={item.icon} />
+                    )}
                     <span>{item.label}</span>
                   </button>
                 ))}
@@ -972,6 +1007,14 @@ export function App(): React.JSX.Element {
       </div>
 
       <div className="image-main">
+        {aiOpen && (
+          <ImageAiPanel
+            onClose={() => setAiOpen(false)}
+            host={aiHost}
+            preset={aiPreset}
+            onPresetConsumed={() => setAiPreset(null)}
+          />
+        )}
         <div
           className="image-stage"
           ref={stageRef}
@@ -1137,7 +1180,6 @@ export function App(): React.JSX.Element {
           {sideTab === 'info' && !source && <p className="image-side-empty">还没有打开图片</p>}
         </aside>
 
-        {aiOpen && <ImageAiPanel onClose={() => setAiOpen(false)} host={aiHost} />}
       </div>
 
       <div className="image-status">

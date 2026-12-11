@@ -1,7 +1,10 @@
+@import '@easyoffice/ui/file-tab-menu.css';
 /* Shared chrome/AI-panel tokens come from @easyoffice/ui/tokens.css (imported
  * before this file in main.tsx); only pdf-specific values live here. */
 :root {
   --accent: #c43e1c;
+  /* the 文件 tab carries this app category-icon colour, like the file badges */
+  --file-tab-bg: #ef4444;
   --accent-dark: #a33517;
   --accent-soft: #fbeae5;
 

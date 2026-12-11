@@ -22,6 +22,8 @@ export type IconKey =
   | 'adjust'
   | 'brush'
   | 'trash'
+  | 'palette'
+  | 'compress'
   | 'canvas'
   | 'layers'
   | 'help'
@@ -35,6 +37,8 @@ export interface RibbonItem {
   run?: () => void
   disabled?: boolean
   tip?: string
+  /** drawn in the tinted AI style (icon on an accent badge), like the other editors */
+  ai?: boolean
 }
 
 export interface RibbonGroup {
@@ -58,6 +62,10 @@ export interface RibbonContext {
   showShortcuts: () => void
   /** open the signature pad */
   signature: () => void
+  /** open / collapse the conversation panel */
+  toggleAi: () => void
+  /** a canned instruction for the assistant; the label says which */
+  aiPreset: (kind: '美化' | '风格' | '压缩') => () => void
   undoStroke: () => void
   clearStrokes: () => void
   hasStrokes: boolean
@@ -114,9 +122,25 @@ export function ribbonGroups(tab: TabName, ctx: RibbonContext): RibbonGroup[] {
     ],
   }
 
+  const aiGroup: RibbonGroup = {
+    label: 'EasyOffice AI',
+    items: [
+      {
+        label: 'EasyOffice AI',
+        icon: 'ai',
+        run: ctx.toggleAi,
+        ai: true,
+        tip: '打开 / 收起对话面板',
+      },
+      { label: '一键美化', icon: 'magic', run: ctx.aiPreset('美化'), ai: true },
+      { label: '换风格', icon: 'palette', run: ctx.aiPreset('风格'), ai: true },
+      { label: '压缩建议', icon: 'compress', run: ctx.aiPreset('压缩'), ai: true },
+    ],
+  }
+
   switch (tab) {
     case '开始':
-      return [fileGroup, editGroup, viewGroup]
+      return [aiGroup, fileGroup, editGroup, viewGroup]
     case '标记':
       return [
         fileGroup,

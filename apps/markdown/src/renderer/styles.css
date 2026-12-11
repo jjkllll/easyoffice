@@ -1,8 +1,11 @@
+@import '@easyoffice/ui/file-tab-menu.css';
 /* Per-app accent (word-blue family) + markdown-only tokens.
  * Chrome tokens (surface/text/border/…, AI panel --color-*) come from
  * @easyoffice/ui/tokens.css; nothing here may shadow those names. */
 :root {
   --accent: #185abd;
+  /* the 文件 tab carries this app category-icon colour, like the file badges */
+  --file-tab-bg: #b4462d;
   --accent-dark: #124a9e;
   --accent-soft: #e8f1fb;
   --word-blue: var(--accent);
