@@ -7681,6 +7681,19 @@ function imageParagraphAnchors(
   return anchors
 }
 
+/**
+ * Which entry of `pages` a client-space top falls on; -1 when the list is empty
+ * or the top is outside every sheet (then both ends of a drag read -1 and the
+ * anchor is left alone, which is the safe direction: no text moves).
+ */
+export function pageIndexAt(pages: readonly ImageDropPage[], top: number): number {
+  let found = -1
+  pages.forEach((page, index) => {
+    if (top >= page.paperTop && top <= page.paperBottom) found = index
+  })
+  return found
+}
+
 /** a page as a drop sees it (client px): its paper and its text area */
 export interface ImageDropPage {
   paperTop: number
@@ -8485,21 +8498,11 @@ function floatingObjectDragPlugin(): Plugin {
                 `translate(${dx}px, ${dy}px)` + (baseTransform ? ` ${baseTransform}` : '')
             }
             follow?.move(dx, dy)
-            if (isImage) {
-              const clientDx = at.x - startX
-              const clientDy = at.y - startY
-              paragraphAnchor = placeAt(
-                startVisualRect.left + clientDx,
-                startVisualRect.top + clientDy,
-              ).anchor
-              if (anchorMarker && paragraphAnchor) {
-                const markerY = (paragraphAnchor.rect.top - wrapperStartRect.top) / zoom
-                const markerX = (paragraphAnchor.rect.left - wrapperStartRect.left) / zoom - 32
-                anchorMarker.style.transform = `translateY(${markerY.toFixed(1)}px)`
-                anchorMarker.style.left = `${markerX.toFixed(1)}px`
-                anchorMarker.dataset.anchorTargetPos = String(paragraphAnchor.pos)
-              }
-            }
+            // The anchor icon does NOT follow the picture: a floating picture is
+            // positioned by its offsets against the paragraph it is anchored to,
+            // so dragging the body only moves the picture. Following it would
+            // re-anchor on every drop, moving the picture's block between
+            // paragraphs and reflowing the text under it.
           }
 
           const onUp = (e: MouseEvent) => {
@@ -8530,9 +8533,17 @@ function floatingObjectDragPlugin(): Plugin {
             let restDy = dy
             if (isImage) {
               const placed = placeAt(dropLeft, dropTop)
-              paragraphAnchor = placed.anchor
-              restDy += (placed.top - dropTop) / zoom
-              dropTop = placed.top
+              // Word keeps a floating picture on the paragraph it is anchored
+              // to: a drop on that paragraph's page only moves the picture, so
+              // the text under it never reflows. A drop on ANOTHER page re-anchors
+              // it, or pagination would carry it back where it came from.
+              const fromPage = pageIndexAt(dropPages, startVisualRect.top)
+              const toPage = pageIndexAt(dropPages, dropTop)
+              if (placed.anchor && fromPage !== toPage) {
+                paragraphAnchor = placed.anchor
+                restDy += (placed.top - dropTop) / zoom
+                dropTop = placed.top
+              }
             }
             const newY = Math.round(
               (paragraphAnchor ? (dropTop - paragraphAnchor.rect.top) / zoom : startPxY + restDy) *

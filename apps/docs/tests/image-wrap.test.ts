@@ -63,7 +63,11 @@ describe('image wrap in the editor', () => {
     editor.destroy()
   })
 
-  it('moves the anchor to the nearest paragraph and rebases the picture offset', async () => {
+  // Word: dragging a floating picture's body moves the picture, never its
+  // anchor. The anchor paragraph (and therefore the text around it) stays put;
+  // only the offsets change. Re-anchoring used to happen on every drop, which
+  // walked the picture's block through the document and reflowed the text.
+  it('keeps the anchor paragraph put and moves the picture by its offsets', async () => {
     const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`
     const { editor, parsed } = await openImageDoc(
       paragraph('Anchor A') + IMAGE_PARAGRAPH_XML + paragraph('Anchor B') + paragraph('Anchor C'),
@@ -100,30 +104,35 @@ describe('image wrap in the editor', () => {
       new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 200, clientY: 100 }),
     )
     window.dispatchEvent(new MouseEvent('mousemove', { clientX: 200, clientY: 160 }))
+    // the anchor icon does not chase the pointer
     const marker = wrapper.querySelector<HTMLElement>('.doc-image-anchor-marker')!
-    expect(marker.dataset.anchorTargetPos).toBe(String(paragraphPositions[2]))
-    expect(marker.style.transform).toContain('60')
+    expect(marker.dataset.anchorTargetPos).toBeUndefined()
+    expect(marker.style.transform).toBe('')
 
     window.dispatchEvent(new MouseEvent('mouseup', { clientX: 200, clientY: 160 }))
+    // the block never moves: the picture is still between the same paragraphs
     expect(editor.state.doc.content.content.map((node) => node.type.name)).toEqual([
       'docParagraph',
-      'docParagraph',
       'docProtected',
+      'docParagraph',
       'docParagraph',
     ])
     const movedImage =
       editor.state.selection instanceof NodeSelection && editor.state.selection.node
-    expect(movedImage && movedImage.attrs.imageOffsetYEmu).toBe(0)
+    // the drag distance (60 px down, 0 across) went into the offsets
+    expect(movedImage && Math.round(Number(movedImage.attrs.imageOffsetYEmu) / 9525)).toBe(60)
+    expect(movedImage && Math.round(Number(movedImage.attrs.imageOffsetXEmu) / 9525)).toBe(0)
 
     const saved = await saveDocx(
       parsed,
       pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks).saveBlocks,
     )
     const reparsed = await parseDocx(saved)
+    // saved in the order it never moved out of
     expect(reparsed.blocks.filter((block) => !block.hidden).map((block) => block.type)).toEqual([
       'paragraph',
-      'paragraph',
       'image',
+      'paragraph',
       'paragraph',
     ])
     editor.destroy()
