@@ -35,6 +35,9 @@ import {
   type AiScopeQuoteData,
   type AiTokenUsageView,
 } from '@easyoffice/ui'
+import '@easyoffice/ui/macro-bar.css'
+import { HtmlMacroBar } from '../macros/HtmlMacroBar'
+import { HtmlMacroEditor } from '../macros/HtmlMacroEditor'
 import { aiLangDirective, t as tGlobal, useI18n } from '../i18n/locale'
 import sendEnterOn from '../assets/send-enter-on.png'
 import sendEnterOff from '../assets/send-enter-off.png'
@@ -298,6 +301,10 @@ export function AiPanel({
   onCollapse: () => void
 }): ReactElement {
   const { lang, t } = useI18n()
+  const [macroEditor, setMacroEditor] = useState<{ open: boolean; draft: string | null }>({
+    open: false,
+    draft: null,
+  })
   const [chat, setChat] = useState<ChatEntry[]>([])
   const [prompt, setPrompt] = useState('')
   const [busy, setBusy] = useState(false)
@@ -1538,6 +1545,19 @@ export function AiPanel({
         className="ai-composer"
         style={activeClarify || activeBrief || activePartial ? { display: 'none' } : undefined}
       >
+        <HtmlMacroBar
+          lang={lang}
+          app="html"
+          deps={deps}
+          onOpenEditor={() => setMacroEditor({ open: true, draft: null })}
+        />
+        <HtmlMacroEditor
+          open={macroEditor.open}
+          lang={lang}
+          deps={deps}
+          draft={macroEditor.draft}
+          onClose={() => setMacroEditor({ open: false, draft: null })}
+        />
         {chat.length === 0 && docEmpty && (
           <div className="ai-intent-bar">
             <div className="ai-intent-label">{t('aiIntentLabel')}</div>
@@ -1880,6 +1900,5 @@ export function GensparkMark({ size = 18 }: { size?: number }): React.JSX.Elemen
         strokeLinecap="square"
       />
     </svg>
-
   )
 }

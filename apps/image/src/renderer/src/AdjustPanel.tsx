@@ -10,20 +10,28 @@ export function AdjustPanel({
   onChange,
   onCommit,
   onReset,
+  onAutoEnhance,
 }: {
   params: AdjustParams
   onChange: (params: AdjustParams) => void
   onCommit: () => void
   onReset: () => void
+  /** one-tap enhance: fills the sliders in rather than hiding what it did */
+  onAutoEnhance: () => void
 }): React.JSX.Element {
   const neutral = isNeutral(params)
   return (
     <div className="image-adjust">
       <div className="image-adjust-head">
         <span>调整</span>
-        <button type="button" className="image-adjust-reset" disabled={neutral} onClick={onReset}>
-          全部重置
-        </button>
+        <span className="image-adjust-head-actions">
+          <button type="button" className="image-adjust-reset" onClick={onAutoEnhance}>
+            自动增强
+          </button>
+          <button type="button" className="image-adjust-reset" disabled={neutral} onClick={onReset}>
+            全部重置
+          </button>
+        </span>
       </div>
       {ADJUST_CONTROLS.map((control) => {
         const value = params[control.key]

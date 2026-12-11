@@ -6,6 +6,7 @@ import type {
 } from 'react'
 import logoLockup from './assets/easyoffice-logo.svg'
 import { KbAskPanel } from './KbAskPanel'
+import { MacroLibrary } from './MacroLibrary'
 import { FileBadge } from './file-badge'
 import { placeFolderMenu } from './folder-menu-position'
 import type {
@@ -37,12 +38,16 @@ import { GearIcon } from './GearIcon'
 
 import type { ProjectApi } from '@easyoffice/project-store'
 
+import type { MacroBridge } from '../../../../../packages/macros/src'
+
 declare global {
   interface Window {
     aiOffice: HomeApi
     aiOfficeIntegrations?: IntegrationsApi
     /** Optional: a build without the project bridge keeps the panel in memory. */
     projectApi?: ProjectApi
+    /** user macro files (see packages/macros); absent in a bridge-less build */
+    macroApi?: MacroBridge
   }
 }
 
@@ -1454,6 +1459,7 @@ export function Home() {
   const [sidebarWidth, setSidebarWidth] = useState(readSidebarWidth)
   const sidebarRef = useRef<HTMLElement>(null)
   const [view, setView] = useState<'recent' | 'starred'>('recent')
+  const [macroMode, setMacroMode] = useState(false)
   // Genspark web projects take over the content area (like a selected folder)
   const [cloudMode, setCloudMode] = useState(false)
   // the knowledge-base ask panel takes over the content area the same way
@@ -1907,6 +1913,7 @@ export function Home() {
     setSelectedFolder(null)
     setCloudMode(false)
     setAskMode(false)
+    setMacroMode(false)
     setSelected(new Set())
     setRowMenu(null)
     setGroupFilter(null)
@@ -3391,7 +3398,8 @@ export function Home() {
       return parent?.folders.some((f) => f.path === p) ?? false
     })
 
-  const activeNav = !selectedFolder && !cloudMode ? (askMode ? 'ask' : view) : null
+  const activeNav =
+    !selectedFolder && !cloudMode ? (macroMode ? 'macros' : askMode ? 'ask' : view) : null
 
   const onSidebarResizeStart = (e: ReactPointerEvent<HTMLDivElement>) => {
     const startX = e.clientX
@@ -3465,10 +3473,42 @@ export function Home() {
             <span className="nav-count">{navCounts.starred}</span>
           </button>
           <button
+            className={`nav-item${activeNav === 'macros' ? ' active' : ''}`}
+            aria-current={activeNav === 'macros' ? 'page' : undefined}
+            onClick={() => {
+              setMacroMode(true)
+              setAskMode(false)
+              setSelectedFolder(null)
+              setCloudMode(false)
+              setSelected(new Set())
+              setRowMenu(null)
+            }}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <rect
+                x="2.2"
+                y="2.2"
+                width="11.6"
+                height="11.6"
+                rx="2"
+                stroke="currentColor"
+                strokeWidth="1.3"
+              />
+              <path
+                d="M5.2 6.4h5.6M5.2 8.8h3.6"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+              />
+            </svg>
+            <span className="nav-label">宏</span>
+          </button>
+          <button
             className={`nav-item${activeNav === 'ask' ? ' active' : ''}`}
             aria-current={activeNav === 'ask' ? 'page' : undefined}
             onClick={() => {
               setAskMode(true)
+              setMacroMode(false)
               setSelectedFolder(null)
               setCloudMode(false)
               setSelected(new Set())
@@ -3497,6 +3537,7 @@ export function Home() {
               onClick={() => {
                 setCloudMode(true)
                 setAskMode(false)
+                setMacroMode(false)
                 setSelectedFolder(null)
                 setSelected(new Set())
                 setRowMenu(null)
@@ -3541,6 +3582,8 @@ export function Home() {
       <div className="sidebar-resizer" onPointerDown={onSidebarResizeStart} />
       {selectedFolder && rootOf(selectedFolder, roots)?.readable ? (
         renderFolderContent()
+      ) : macroMode ? (
+        <MacroLibrary />
       ) : askMode ? (
         <KbAskPanel
           onOpenPath={(path) => void window.aiOffice.openPath(path)}

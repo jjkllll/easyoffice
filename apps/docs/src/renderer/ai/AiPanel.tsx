@@ -57,6 +57,12 @@ import {
 import type { AiPageSetupAccess } from './page-setup'
 import type { AiNotesAccess } from './note-ops'
 import { createDocsSkill } from './docs-skill'
+import '@easyoffice/ui/macro-bar.css'
+import { MacroBar } from '../macros/MacroBar'
+import { MacroEditor } from '../macros/MacroEditor'
+import { createMacroSkill } from '../macros/create-macro-skill'
+import { runDocsMacro } from '../macros/host'
+import { parseMacro } from '../../../../../packages/macros/src'
 import { MindMapCard } from './MindMapCard'
 import { insertPictureAtSelection } from '../editor/insert-picture'
 import {
@@ -558,6 +564,12 @@ export function AiPanel({
   // latest props for the loop's closures (the loop instance outlives renders)
   const editorRef = useRef(editor)
   editorRef.current = editor
+  const [macroEditor, setMacroEditor] = useState<{ open: boolean; draft: string | null }>({
+    open: false,
+    draft: null,
+  })
+  const openMacroEditorRef = useRef<(text: string) => void>(() => undefined)
+  openMacroEditorRef.current = (text: string) => setMacroEditor({ open: true, draft: text })
   const settingsRef = useRef(settings)
   settingsRef.current = settings
   /** gsk login state for the generate_image gate (refreshed on mount and window focus) */
@@ -876,6 +888,31 @@ export function AiPanel({
         ),
         createFilesSkill(availableAttachments),
         createSkillsSkill(),
+        createMacroSkill({
+          open: (text) => openMacroEditorRef.current(text),
+          listExisting: async () => {
+            const bridge = window.macroApi
+            if (!bridge) return []
+            const result = await bridge.list()
+            return result.macros.map(
+              (entry) =>
+                `${entry.macro.id} | ${entry.macro.app} | ${entry.macro.name} | ${entry.macro.steps
+                  .map((step) => step.kind)
+                  .join('+')}${entry.builtin ? ' | builtin' : ''}`,
+            )
+          },
+          preview: async (text) => {
+            const parsed = parseMacro(text)
+            if (!parsed.ok) return [parsed.error]
+            // a macro with inputs/forEach cannot be dry-run without them: its
+            // structure was already validated, and the editor's run asks for them
+            if ((parsed.parsed.macro.inputs?.length ?? 0) > 0) return []
+            const report = await runDocsMacro(editorRef.current, parsed.parsed.macro, {
+              dryRun: true,
+            })
+            return report.ok ? [] : [report.stop?.message ?? 'dry run failed']
+          },
+        }),
       ]),
       captureSnapshot: () => editorRef.current.getJSON() as PmNode,
       events: {
@@ -1703,6 +1740,19 @@ export function AiPanel({
       </div>
 
       <div className="ai-composer">
+        <MacroBar
+          editor={editor}
+          lang={lang}
+          app="docs"
+          onOpenEditor={() => setMacroEditor({ open: true, draft: null })}
+        />
+        <MacroEditor
+          open={macroEditor.open}
+          draft={macroEditor.draft}
+          editor={editor}
+          lang={lang}
+          onClose={() => setMacroEditor({ open: false, draft: null })}
+        />
         {attachNotice && <div className="ai-attach-notice">{attachNotice}</div>}
         {activePartial && (
           <div className="ai-queue ai-partial-card" role="group" aria-label={t('aiPartialTitle')}>

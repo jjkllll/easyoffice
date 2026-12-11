@@ -2991,3 +2991,237 @@ button.kb-ask-card-name:hover {
   background: var(--hover);
   color: var(--text);
 }
+
+/* Macro library tab (Home sidebar → 宏): list, run headless macros, edit files. */
+.macro-lib {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 24px 32px 48px;
+}
+
+.macro-lib-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.macro-lib-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.macro-lib-count {
+  min-width: 20px;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: var(--surface-subtle);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  text-align: center;
+}
+
+.macro-lib-btn {
+  padding: 5px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-8);
+  background: var(--surface);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.macro-lib-btn:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.macro-lib-btn.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--color-bg-page);
+}
+
+.macro-lib-btn.danger {
+  color: var(--danger);
+}
+
+.macro-lib-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.macro-lib-status {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.macro-lib-status.error {
+  color: var(--danger);
+}
+
+.macro-lib-hint {
+  margin: 0 0 18px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.macro-lib-group {
+  margin-bottom: 22px;
+}
+
+.macro-lib-group-title {
+  margin: 0 0 8px;
+  color: var(--color-text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.macro-lib-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.macro-lib-row {
+  display: grid;
+  grid-template-areas:
+    'main actions'
+    'desc actions';
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-8);
+  background: var(--surface);
+}
+
+.macro-lib-row-main {
+  grid-area: main;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.macro-lib-name {
+  overflow: hidden;
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.macro-lib-badge {
+  padding: 0 6px;
+  border-radius: 99px;
+  background: var(--surface-subtle);
+  color: var(--color-text-secondary);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+
+.macro-lib-badge.danger {
+  color: var(--danger);
+}
+
+.macro-lib-row-desc {
+  grid-area: desc;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.macro-lib-row-actions {
+  grid-area: actions;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.macro-lib-empty {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.macro-lib-errors {
+  margin-top: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-8);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.macro-lib-errors h3 {
+  margin: 0 0 6px;
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.macro-lib-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--color-text-primary) 24%, transparent);
+}
+
+.macro-lib-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(380px, 90vw);
+  padding: 16px;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-12);
+  background: var(--color-bg-page);
+}
+
+.macro-lib-dialog h3 {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 14px;
+}
+
+.macro-lib-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.macro-lib-field input {
+  padding: 6px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-6);
+  background: var(--surface);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 12px;
+}
+
+.macro-lib-dialog-foot {
+  display: flex;
+  gap: 8px;
+}

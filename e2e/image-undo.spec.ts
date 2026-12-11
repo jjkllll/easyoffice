@@ -73,7 +73,7 @@ test('undo takes back a slider, a filter and a stroke — not only the ops', asy
     const original = await meanLuma(page)
 
     // 1. a slider change is one undo step
-    await page.locator('.ribbon-tab', { hasText: '调整' }).click()
+    await page.locator('.ribbon-tab', { hasText: '开始' }).click()
     await page.getByRole('button', { name: '调整…' }).click()
     await setSlider(page, '亮度', 80)
     await page.getByRole('slider', { name: '亮度' }).dispatchEvent('pointerup')
@@ -91,7 +91,7 @@ test('undo takes back a slider, a filter and a stroke — not only the ops', asy
     // toward the pixel's own luma), so the signal is colour, not luma.
     const chromaBefore = await meanChroma(page)
     expect(chromaBefore).toBeGreaterThan(1)
-    await page.locator('.ribbon-tab', { hasText: '滤镜' }).click()
+    await page.locator('.ribbon-tab', { hasText: '开始' }).click()
     await page.getByRole('button', { name: '滤镜…' }).click()
     await page.locator('.image-filter-card', { hasText: '黑白' }).click()
     await expect.poll(() => meanChroma(page), { timeout: 15_000 }).toBeLessThan(chromaBefore / 2)
@@ -102,8 +102,8 @@ test('undo takes back a slider, a filter and a stroke — not only the ops', asy
 
     // 3. a brush stroke is one undo step
     const clean = await meanLuma(page)
-    await page.locator('.ribbon-tab', { hasText: '标记' }).click()
-    await page.getByRole('button', { name: '标记…' }).click()
+    await page.locator('.ribbon-tab', { hasText: '开始' }).click()
+    await page.getByRole('button', { name: '操作…' }).click()
     const layer = page.locator('.image-mark-layer')
     const box = (await layer.boundingBox())!
     await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.3)

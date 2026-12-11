@@ -1,6 +1,7 @@
 import type { AiPanelPrefs } from '@easyoffice/ui'
 import { MEASUREMENT_UNIT_CHANNELS } from '@easyoffice/ui/measurement'
 import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron'
+import { createMacroBridge } from '../../../../packages/macros/src/preload'
 
 import type {
   AiChatResponse,
@@ -1076,6 +1077,7 @@ const aiNamingApi = {
 
 contextBridge.exposeInMainWorld('desktopApi', desktopApi)
 contextBridge.exposeInMainWorld('aiNamingApi', aiNamingApi)
+contextBridge.exposeInMainWorld('macroApi', createMacroBridge(ipcRenderer))
 
 // The frame's own spell engine (Chromium Hunspell / the OS dictionary): the
 // same checker docs' squiggles run on, batch-driven over sheet cell texts so

@@ -56,8 +56,8 @@ test('placed text can be dragged and the move is one undo step', async () => {
     const page = await waitForPageWithUrl(launched.app, '://image/')
     await page.locator('.image-canvas').waitFor({ timeout: 30_000 })
 
-    await page.locator('.ribbon-tab', { hasText: '标记' }).click()
-    await page.getByRole('button', { name: '标记…' }).click()
+    await page.locator('.ribbon-tab', { hasText: '开始' }).click()
+    await page.getByRole('button', { name: '操作…' }).click()
     await page.locator('.image-mark-tool', { hasText: '文字' }).click()
     await page.locator('.image-mark-text').fill('看这里')
 

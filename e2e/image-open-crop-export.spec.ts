@@ -56,10 +56,9 @@ test('open a picture, crop it to 1:1 and export WebP', async () => {
     // 1. opened at its own size
     await expect.poll(() => status(page), { timeout: 15_000 }).toContain('400 × 300')
 
-    // 2. crop to 1:1 through the crop dialog
-    await page.locator('.ribbon-tab', { hasText: '裁剪' }).click()
-    await page.getByRole('button', { name: '裁剪…' }).click()
-    await page.locator('.image-crop-dialog').waitFor({ timeout: 10_000 })
+    // 2. crop to 1:1 on the canvas (the 图像 page + the frame over the picture)
+    await page.locator('.image-side-tab', { hasText: '图像' }).click()
+    await page.getByRole('button', { name: '开始裁剪' }).click()
     await page.locator('.image-crop-ratio', { hasText: '1:1' }).click()
     await page.getByRole('button', { name: '应用裁剪' }).click()
     await expect.poll(() => status(page), { timeout: 15_000 }).toMatch(/300 × 300/)
@@ -71,6 +70,8 @@ test('open a picture, crop it to 1:1 and export WebP', async () => {
     await page.locator('.image-dialog select').selectOption('webp')
     await page.getByRole('button', { name: '保存…' }).click()
     // the panel records what was written, so wait for that before touching disk
+    // (cropping left the side panel on 操作: go back to the history page)
+    await page.locator('.image-side-tab', { hasText: '历史' }).click()
     await expect(page.locator('.image-history')).toContainText('导出 WEBP', { timeout: 20_000 })
 
     await expect.poll(() => readFileSync(target).byteLength, { timeout: 20_000 }).toBeGreaterThan(0)

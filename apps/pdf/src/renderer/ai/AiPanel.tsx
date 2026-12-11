@@ -33,6 +33,9 @@ import { createFileNav, Markdown } from '@easyoffice/ui'
 import sendEnterOn from '../assets/send-enter-on.png'
 import sendEnterOff from '../assets/send-enter-off.png'
 import sendStop from '../assets/send-stop.png'
+import '@easyoffice/ui/macro-bar.css'
+import { PdfMacroBar } from '../macros/PdfMacroBar'
+import { PdfMacroEditor } from '../macros/PdfMacroEditor'
 import { createPdfSkill } from './pdf-skill'
 import { createElectronTransport } from './transport'
 import { PDF_NAV_SCHEME, parsePdfNavHref } from './pdf-nav'
@@ -110,6 +113,10 @@ export function AiPanel({
   onClearSelection?: () => void
 }): ReactElement {
   const { lang, t } = useI18n()
+  const [macroEditor, setMacroEditor] = useState<{ open: boolean; draft: string | null }>({
+    open: false,
+    draft: null,
+  })
   const [chat, setChat] = useState<ChatEntry[]>([])
   const [prompt, setPrompt] = useState('')
   const [attachedSkills, setAttachedSkills] = useState<string[]>([])
@@ -857,6 +864,17 @@ export function AiPanel({
       </div>
 
       <div className="ai-composer">
+        <PdfMacroBar
+          lang={lang}
+          app="pdf"
+          onOpenEditor={() => setMacroEditor({ open: true, draft: null })}
+        />
+        <PdfMacroEditor
+          open={macroEditor.open}
+          lang={lang}
+          draft={macroEditor.draft}
+          onClose={() => setMacroEditor({ open: false, draft: null })}
+        />
         <AiComposer
           queueStrip={
             <AiQueueStrip
@@ -1161,6 +1179,5 @@ export function GensparkMark({ size = 18 }: { size?: number }): React.JSX.Elemen
         strokeLinecap="square"
       />
     </svg>
-
   )
 }

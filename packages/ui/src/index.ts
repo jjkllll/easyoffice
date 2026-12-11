@@ -9,6 +9,7 @@ export { AI_SKILLS_LABELS, type AiSkillsLabels } from './strings-ai-skills'
 export { AiSkillsMenu, AiSkillChips, type AiSkillsMenuEntry } from './AiSkillsMenu'
 export { AiUsageChip, addTokenUsage, formatTokenCount, type AiTokenUsageView } from './AiUsageChip'
 export { AI_USAGE_LABELS, type AiUsageLabels } from './strings-ai-usage'
+export { macroLabels, macroFill, type MacroLabels } from './strings-macros'
 export { AiScopeQuote, type AiScopeQuoteData } from './AiScopeQuote'
 export {
   AI_CUSTOM_FONT_MAX_PX,

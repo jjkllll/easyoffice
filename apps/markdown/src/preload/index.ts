@@ -1,5 +1,6 @@
 import type { AiPanelPrefs } from '@easyoffice/ui'
 import { contextBridge, ipcRenderer } from 'electron'
+import { createMacroBridge } from '../../../../packages/macros/src/preload'
 import type { Lang } from '@easyoffice/i18n'
 import type { AiStreamChunk } from '@easyoffice/ai-provider'
 import type { ProjectApi } from '@easyoffice/project-store'
@@ -205,6 +206,7 @@ const aiNamingApi = {
 
 contextBridge.exposeInMainWorld('markdownApi', api)
 contextBridge.exposeInMainWorld('aiNamingApi', aiNamingApi)
+contextBridge.exposeInMainWorld('macroApi', createMacroBridge(ipcRenderer))
 contextBridge.exposeInMainWorld('projectApi', projectApi)
 
 // open documents dragged from the OS onto this tab as a new shell tab

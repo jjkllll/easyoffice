@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AiComposer } from '@easyoffice/ui'
 import { AgentLoop, createIpcTransport } from '@easyoffice/agent-core'
 import type { AiSettings } from '@easyoffice/ai-provider'
+import '@easyoffice/ui/macro-bar.css'
 import { createImageSkill, type ImageSkillHost } from './ai-skill'
+import { ImageMacroBar } from './macros/ImageMacroBar'
+import { ImageMacroEditor } from './macros/ImageMacroEditor'
 
 interface Bubble {
   id: string
@@ -34,6 +37,10 @@ export function ImageAiPanel({
 }): React.JSX.Element {
   const [draft, setDraft] = useState('')
   const [messages, setMessages] = useState<Bubble[]>([])
+  const [macroEditor, setMacroEditor] = useState<{ open: boolean; draft: string | null }>({
+    open: false,
+    draft: null,
+  })
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
   const loopRef = useRef<AgentLoop | null>(null)
@@ -155,14 +162,30 @@ export function ImageAiPanel({
         <span className="ai-panel-title">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <rect x="2" y="2" width="20" height="20" rx="5" fill="currentColor" />
-            <path d="M8 7.5h8M8 12h6M8 16.5h8" stroke="var(--surface)" strokeWidth="1.8" strokeLinecap="round" />
+            <path
+              d="M8 7.5h8M8 12h6M8 16.5h8"
+              stroke="var(--surface)"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+            />
           </svg>
           EasyOffice
         </span>
         <div className="ai-panel-header-actions">
-          <button type="button" className="ai-header-btn" aria-label="关闭 AI 面板" data-tip="关闭" onClick={onClose}>
+          <button
+            type="button"
+            className="ai-header-btn"
+            aria-label="关闭 AI 面板"
+            data-tip="关闭"
+            onClick={onClose}
+          >
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              <path
+                d="m4 4 8 8M12 4l-8 8"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              />
             </svg>
           </button>
         </div>
@@ -185,6 +208,18 @@ export function ImageAiPanel({
       </div>
 
       <div className="ai-composer">
+        <ImageMacroBar
+          app="image"
+          host={host}
+          onOpenEditor={() => setMacroEditor({ open: true, draft: null })}
+        />
+        <ImageMacroEditor
+          open={macroEditor.open}
+          lang={document.documentElement.lang || 'en'}
+          host={host}
+          draft={macroEditor.draft}
+          onClose={() => setMacroEditor({ open: false, draft: null })}
+        />
         <AiComposer
           value={draft}
           busy={busy}

@@ -1,5 +1,15 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { formatBytes, describeOp, sizeAfter, type Op, type Rect, type Size } from './document'
+import {
+  MIN_CROP_SIDE,
+  applyRatio,
+  clampCrop,
+  describeOp,
+  formatBytes,
+  sizeAfter,
+  type Op,
+  type Rect,
+  type Size,
+} from './document'
 import { autoEnhance, isNeutral, NEUTRAL, type AdjustParams } from './adjust'
 import { AdjustPanel } from './AdjustPanel'
 import { FilterPanel } from './FilterPanel'
@@ -24,7 +34,7 @@ import {
 } from './mark'
 import { renderOps } from './render'
 import { ExportDialog, SizeDialog, type ExportChoice } from './dialogs'
-import { CropDialog } from './CropDialog'
+import { CROP_CURSOR, paintCropBox, pickCropHandle, resizeCrop, type CropHandle } from './crop-frame'
 import { Icon } from './icons'
 import { TABS, ribbonGroups, type RibbonContext, type TabName } from './ribbon'
 import { clampZoom, fitScale, zoomPercent, zoomStep } from './viewport'
@@ -98,10 +108,18 @@ export function App(): React.JSX.Element {
   const preFilterRef = useRef<{ preset: string; strength: number } | null>(null)
   const [zoom, setZoom] = useState(1)
   const [dialog, setDialog] = useState<
-    'export' | 'size' | 'crop' | 'batch' | 'shortcuts' | 'signature' | null
+    'export' | 'size' | 'batch' | 'shortcuts' | 'signature' | null
   >(null)
   /** the live slider values; merged into the render as one op */
   const [adjust, setAdjust] = useState<AdjustParams>({ ...NEUTRAL })
+  /**
+   * The crop frame, in document pixels; null = not cropping. Cropping happens on
+   * the picture itself (drag the frame), not in a dialog: the outside is dimmed
+   * and 应用裁剪 commits the rectangle as one crop op.
+   */
+  const [cropRect, setCropRect] = useState<Rect | null>(null)
+  /** the ratio the crop frame is locked to, if any */
+  const [cropRatio, setCropRatio] = useState<number | null>(null)
   /** which side-panel page is showing */
   const [sideTab, setSideTab] = useState<
     'history' | 'info' | 'adjust' | 'filters' | 'mark' | 'image'
@@ -119,6 +137,8 @@ export function App(): React.JSX.Element {
   const [strokes, setStrokes] = useState<Stroke[]>([])
   /** the stroke being drawn right now (preview layer only) */
   const [draftStroke, setDraftStroke] = useState<Stroke | null>(null)
+  /** the crop handle being dragged, the frame it started from, and the press */
+  const cropDragRef = useRef<{ handle: CropHandle; start: Rect; from: MarkPoint } | null>(null)
   /**
    * The same draft in a ref: the pointer moves that build a stroke arrive faster
    * than React re-renders, and a move handler reading state would append to the
@@ -205,6 +225,19 @@ export function App(): React.JSX.Element {
     [source, sourceSize, ops, effectiveOps, comparing, displayScale],
   )
 
+  /** the crop frame in overlay-canvas pixels (the overlay is the preview size) */
+  const cropBox = useMemo(() => {
+    if (!cropRect || !processed) return null
+    const sx = processed.width / Math.max(1, docSize.width)
+    const sy = processed.height / Math.max(1, docSize.height)
+    return {
+      x: cropRect.x * sx,
+      y: cropRect.y * sy,
+      width: cropRect.width * sx,
+      height: cropRect.height * sy,
+    }
+  }, [cropRect, docSize, processed])
+
   const [history, setHistory] = useState<HistoryRow[]>([])
 
   const pushHistory = useCallback((label: string) => {
@@ -215,15 +248,20 @@ export function App(): React.JSX.Element {
   }, [])
 
   // The preview layer shows the stroke in flight; committed strokes arrive
-  // through the op stack on the main canvas.
+  // through the op stack on the main canvas. While a crop frame is up it paints
+  // the crop chrome instead (dimmed outside, frame, handles).
   useEffect(() => {
     const layer = markLayerRef.current
     if (!layer || !processed) return
     const ctx = layer.getContext('2d')
     if (!ctx) return
     ctx.clearRect(0, 0, layer.width, layer.height)
+    if (cropBox) {
+      paintCropBox(ctx, layer, cropBox, processed, docSize)
+      return
+    }
     if (draftStroke) drawStroke(ctx, draftStroke, processed)
-  }, [draftStroke, processed])
+  }, [cropBox, draftStroke, docSize, processed])
 
   // Test hook: the e2e probes read the mark stack to tell "placed twice" from
   // "moved"; it exposes no editing path the UI does not already have.
@@ -501,9 +539,79 @@ export function App(): React.JSX.Element {
     [processed],
   )
 
+  /** pointer position in document pixels */
+  const cropPoint = useCallback(
+    (event: React.PointerEvent<HTMLCanvasElement>) => {
+      const layer = markLayerRef.current
+      if (!layer) return { x: 0, y: 0 }
+      const box = layer.getBoundingClientRect()
+      return {
+        x: ((event.clientX - box.left) / box.width) * docSize.width,
+        y: ((event.clientY - box.top) / box.height) * docSize.height,
+      }
+    },
+    [docSize],
+  )
+
+  /** 图像 panel → 裁剪: open the frame over the whole picture */
+  const startCrop = useCallback(() => {
+    if (!source) return
+    setSideTab('image')
+    setCropRatio(null)
+    setCropRect({ x: 0, y: 0, width: docSize.width, height: docSize.height })
+  }, [docSize, source])
+
+  const cancelCrop = useCallback(() => {
+    setCropRect(null)
+    cropDragRef.current = null
+  }, [])
+
+  const applyCrop = useCallback(() => {
+    const rect = cropRect
+    setCropRect(null)
+    cropDragRef.current = null
+    if (!rect) return
+    const clamped = clampCrop(docSize, rect)
+    // a full-frame crop would be an empty edit
+    if (
+      Math.round(clamped.width) >= Math.round(docSize.width) &&
+      Math.round(clamped.height) >= Math.round(docSize.height)
+    ) {
+      return
+    }
+    applyOp({ kind: 'crop', rect: clamped }, '裁剪')
+  }, [applyOp, cropRect, docSize])
+
+  const pickCropRatio = useCallback(
+    (value: number | null) => {
+      const resolved = value === 0 ? docSize.width / docSize.height : value
+      setCropRatio(resolved)
+      setCropRect((current) => (current ? applyRatio(current, resolved, docSize) : current))
+    },
+    [docSize],
+  )
+
   const onMarkDown = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>) => {
       if (!source) return
+      if (cropRect) {
+        // cropping: the press grabs a handle, the inside (move), or starts a box
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId)
+        } catch {
+          // synthetic pointers cannot be captured; the layer still gets the moves
+        }
+        const point = cropPoint(event)
+        const handle = pickCropHandle(cropRect, point, docSize, processed)
+        if (handle === 'new') {
+          const fresh = { x: point.x, y: point.y, width: MIN_CROP_SIDE, height: MIN_CROP_SIDE }
+          setCropRect(clampCrop(docSize, fresh))
+          cropDragRef.current = { handle: 'se', start: fresh, from: point }
+          return
+        }
+        cropDragRef.current = { handle, start: cropRect, from: point }
+        return
+      }
       try {
         event.currentTarget.setPointerCapture(event.pointerId)
       } catch {
@@ -534,12 +642,48 @@ export function App(): React.JSX.Element {
     },
     // `strokes` and `measureText` belong here: without them the memoized handler
     // keeps the strokes from the first render, so every press missed the text it
-    // was aimed at and placed a second copy instead of moving it.
-    [commitStroke, markPoint, markText, markTool, measureText, newStroke, source, strokes],
+    // was aimed at and placed a second copy instead of moving it. The crop
+    // entries are there for the same reason — a stale null `cropRect` sent every
+    // crop press down the drawing path.
+    [
+      commitStroke,
+      cropPoint,
+      cropRect,
+      docSize,
+      markPoint,
+      markText,
+      markTool,
+      measureText,
+      newStroke,
+      processed,
+      source,
+      strokes,
+    ],
   )
 
   const onMarkMove = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>) => {
+      if (cropRect) {
+        const point = cropPoint(event)
+        const drag = cropDragRef.current
+        if (!drag) {
+          // hover only: show what a press here would do
+          const handle = pickCropHandle(cropRect, point, docSize, processed)
+          event.currentTarget.style.cursor = CROP_CURSOR[handle] ?? 'crosshair'
+          return
+        }
+        setCropRect(
+          resizeCrop(
+            drag.handle,
+            drag.start,
+            point.x - drag.from.x,
+            point.y - drag.from.y,
+            docSize,
+            cropRatio,
+          ),
+        )
+        return
+      }
       const moving = movingTextRef.current
       if (moving) {
         const point = markPoint(event)
@@ -563,10 +707,14 @@ export function App(): React.JSX.Element {
       draftRef.current = next
       setDraftStroke(next)
     },
-    [markPoint],
+    [cropPoint, cropRatio, cropRect, docSize, markPoint, processed],
   )
 
   const onMarkUp = useCallback(() => {
+    if (cropRect) {
+      cropDragRef.current = null
+      return
+    }
     const moving = movingTextRef.current
     if (moving) {
       movingTextRef.current = null
@@ -593,7 +741,7 @@ export function App(): React.JSX.Element {
     draftRef.current = null
     if (stroke) commitStroke(stroke)
     else setDraftStroke(null)
-  }, [commitStroke, pushHistory, pushUndo, strokes])
+  }, [commitStroke, cropRect, pushHistory, pushUndo, strokes])
 
   const undoStroke = useCallback(() => {
     if (strokes.length === 0) return
@@ -866,7 +1014,7 @@ export function App(): React.JSX.Element {
     redo,
     canUndo: undoStack.length > 0,
     canRedo: redoStack.length > 0,
-    crop: () => setDialog('crop'),
+    crop: startCrop,
     rotate,
     flip,
     imageSize: () => setDialog('size'),
@@ -876,8 +1024,12 @@ export function App(): React.JSX.Element {
     zoomOut: () => setZoom((current) => zoomStep(current, -1)),
   }
 
-  /** the drawing layer only takes the pointer while the marking tab is open */
-  const markLayerActive = tab === '标记' && Boolean(source)
+  /**
+   * The overlay layer takes the pointer while the 操作 panel is open (drawing)
+   * or a crop frame is up. Tying it to a ribbon tab name meant opening the panel
+   * from anywhere else left the picture undrawable.
+   */
+  const markLayerActive = Boolean(source) && (sideTab === 'mark' || cropRect !== null)
   const groups = ribbonGroups(tab, context)
 
   return (
@@ -1073,7 +1225,7 @@ export function App(): React.JSX.Element {
                     : page === 'filters'
                       ? '滤镜'
                       : page === 'mark'
-                        ? '标记'
+                        ? '操作'
                         : page === 'image'
                           ? '图像'
                           : '信息'}
@@ -1086,11 +1238,21 @@ export function App(): React.JSX.Element {
               onChange={changeAdjust}
               onCommit={commitAdjust}
               onReset={resetAdjust}
+              onAutoEnhance={runAutoEnhance}
             />
           )}
           {sideTab === 'image' && (
             <ImagePanel
               size={docSize}
+              crop={cropRect}
+              cropRatio={cropRatio}
+              onCropStart={startCrop}
+              onCropApply={applyCrop}
+              onCropCancel={cancelCrop}
+              onCropRatio={pickCropRatio}
+              onCropSelectAll={() =>
+                setCropRect({ x: 0, y: 0, width: docSize.width, height: docSize.height })
+              }
               onCanvas={(next) => {
                 applyOp({ kind: 'canvas', ...next })
               }}
@@ -1256,27 +1418,7 @@ export function App(): React.JSX.Element {
         />
       )}
 
-      {dialog === 'crop' && processed && (
-        <CropDialog
-          source={processed}
-          size={{ width: processed.width, height: processed.height }}
-          onCancel={() => setDialog(null)}
-          onApply={(rect: Rect) => {
-            setDialog(null)
-            // The preview may be downscaled: convert back to document pixels.
-            const factor = 1 / displayScale
-            applyOp({
-              kind: 'crop',
-              rect: {
-                x: Math.round(rect.x * factor),
-                y: Math.round(rect.y * factor),
-                width: Math.round(rect.width * factor),
-                height: Math.round(rect.height * factor),
-              },
-            })
-          }}
-        />
-      )}
+
     </div>
   )
 }

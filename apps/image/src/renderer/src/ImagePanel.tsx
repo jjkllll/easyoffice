@@ -1,5 +1,17 @@
 import { useState } from 'react'
-import type { Size } from './document'
+import { applyRatio, type Rect, type Size } from './document'
+
+/** Crop ratios offered here; `0` means "the picture's own ratio". */
+const CROP_RATIOS: ReadonlyArray<{ label: string; value: number | null }> = [
+  { label: '自由', value: null },
+  { label: '原图', value: 0 },
+  { label: '1:1', value: 1 },
+  { label: '4:3', value: 4 / 3 },
+  { label: '3:4', value: 3 / 4 },
+  { label: '16:9', value: 16 / 9 },
+  { label: '9:16', value: 9 / 16 },
+  { label: '3:2', value: 3 / 2 },
+]
 
 /**
  * The image page: canvas size, an arbitrary rotation (straighten) and
@@ -11,8 +23,23 @@ export function ImagePanel({
   onCanvas,
   onStraighten,
   onCutout,
+  crop,
+  cropRatio,
+  onCropStart,
+  onCropApply,
+  onCropCancel,
+  onCropRatio,
+  onCropSelectAll,
 }: {
   size: Size
+  /** the crop frame currently on the canvas, or null */
+  crop: Rect | null
+  cropRatio: number | null
+  onCropStart: () => void
+  onCropApply: () => void
+  onCropCancel: () => void
+  onCropRatio: (value: number | null) => void
+  onCropSelectAll: () => void
   onCanvas: (next: {
     width: number
     height: number
@@ -40,6 +67,50 @@ export function ImagePanel({
           {size.width} × {size.height}
         </span>
       </div>
+
+      <section className="image-image-section">
+        <h3>裁剪</h3>
+        {crop ? (
+          <>
+            <p className="image-mark-hint">
+              在图上拖动选框：拖角改大小、拖框内移动、框外重新拉一个。框外内容会被删掉。
+            </p>
+            <div className="image-crop-ratios">
+              {CROP_RATIOS.map((preset) => {
+                const resolved = preset.value === 0 ? size.width / size.height : preset.value
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    className={`image-crop-ratio${cropRatio === resolved ? ' on' : ''}`}
+                    onClick={() => onCropRatio(preset.value)}
+                  >
+                    {preset.label}
+                  </button>
+                )
+              })}
+            </div>
+            <p className="image-mark-hint">
+              选区 {Math.round(crop.width)} × {Math.round(crop.height)} px
+            </p>
+            <div className="image-crop-actions">
+              <button type="button" className="image-dialog-btn" onClick={onCropCancel}>
+                取消
+              </button>
+              <button type="button" className="image-dialog-btn" onClick={onCropSelectAll}>
+                全选
+              </button>
+              <button type="button" className="image-dialog-btn primary" onClick={onCropApply}>
+                应用裁剪
+              </button>
+            </div>
+          </>
+        ) : (
+          <button type="button" className="image-crop-start" onClick={onCropStart}>
+            开始裁剪
+          </button>
+        )}
+      </section>
 
       <section className="image-image-section">
         <h3>画布大小</h3>

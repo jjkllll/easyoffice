@@ -47,7 +47,7 @@ test('a signature drawn in the pad lands on the picture and can be undone', asyn
     await page.locator('.image-canvas').waitFor({ timeout: 30_000 })
     await expect.poll(() => ink(page), { timeout: 15_000 }).toBe(0)
 
-    await page.locator('.ribbon-tab', { hasText: '标记' }).click()
+    await page.locator('.ribbon-tab', { hasText: '开始' }).click()
     await page.getByRole('button', { name: '签名…' }).click()
     const dialog = page.getByRole('dialog', { name: '签名' })
     await expect(dialog).toBeVisible({ timeout: 10_000 })

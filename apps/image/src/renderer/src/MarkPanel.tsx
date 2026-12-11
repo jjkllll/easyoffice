@@ -8,6 +8,7 @@ import {
   type Stroke,
 } from './mark'
 
+
 /**
  * The marking page: pick a tool, a colour, a width and an opacity; the drawing
  * itself happens on the canvas overlay. Shapes and text use the same controls,
@@ -138,7 +139,7 @@ export function MarkPanel({
 
       <div className="image-mark-actions">
         <button type="button" className="image-dialog-btn" disabled={drawn === 0} onClick={onUndoStroke}>
-          撤销最后一笔
+          撤销一笔
         </button>
       </div>
 

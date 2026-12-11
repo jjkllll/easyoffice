@@ -17,6 +17,9 @@ import {
   useChatRunQueue,
 } from '@easyoffice/ui'
 import { GensparkMark } from '../ribbon-icons'
+import '@easyoffice/ui/macro-bar.css'
+import { SheetsMacroBar } from '../macros/SheetsMacroBar'
+import { SheetsMacroEditor } from '../macros/SheetsMacroEditor'
 import type { ChangePlan } from '@easyoffice/xlsx-gateway/domain/workbook.types'
 import { ATTACHMENT_IMAGE_EXTS, type AttachmentMeta } from '../../shared/desktop-api'
 import {
@@ -201,6 +204,10 @@ export function AiChatPanel({
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   const stickToBottomRef = useRef(true)
   const [dragOver, setDragOver] = useState(false)
+  const [macroEditor, setMacroEditor] = useState<{ open: boolean; draft: string | null }>({
+    open: false,
+    draft: null,
+  })
   const asideRef = useRef<HTMLElement | null>(null)
   const [resizing, setResizing] = useState(false)
   /** data-URL previews for image attachments, keyed by path (Genspark composer thumbnails) */
@@ -446,7 +453,9 @@ export function AiChatPanel({
       />
       <header className="ai-panel-header">
         <span className="ai-panel-title">
-          <GensparkMark size={22} />EasyOffice</span>
+          <GensparkMark size={22} />
+          EasyOffice
+        </span>
         <div className="ai-panel-header-actions">
           <AiPanelSideButton
             lang={lang}
@@ -640,6 +649,17 @@ export function AiChatPanel({
       </div>
 
       <div className="ai-composer">
+        <SheetsMacroBar
+          lang={lang}
+          app="sheets"
+          onOpenEditor={() => setMacroEditor({ open: true, draft: null })}
+        />
+        <SheetsMacroEditor
+          open={macroEditor.open}
+          lang={lang}
+          draft={macroEditor.draft}
+          onClose={() => setMacroEditor({ open: false, draft: null })}
+        />
         {attachNotice && <div className="ai-attach-notice">{attachNotice}</div>}
         <AiComposer
           queueStrip={

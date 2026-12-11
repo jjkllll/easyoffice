@@ -3,6 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { Lang } from '@easyoffice/i18n'
 import type { AiStreamChunk } from '@easyoffice/ai-provider'
 import { installDropOpenBridge } from '@easyoffice/electron-utils/drop-open'
+import { createMacroBridge } from '../../../../packages/macros/src/preload'
 import { AI_CHANNELS, PDF_CHANNELS } from '../shared/ipc'
 import type { PdfApi, UiTheme } from '../shared/ipc'
 
@@ -169,6 +170,7 @@ const projectApi = {
 
 contextBridge.exposeInMainWorld('pdfApi', api)
 contextBridge.exposeInMainWorld('projectApi', projectApi)
+contextBridge.exposeInMainWorld('macroApi', createMacroBridge(ipcRenderer))
 
 // open documents dragged from the OS onto this tab as a new shell tab
 installDropOpenBridge()

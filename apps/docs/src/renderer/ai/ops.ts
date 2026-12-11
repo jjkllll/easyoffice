@@ -92,8 +92,8 @@ export interface OpContext {
    * partial selection character-precise; without them the block range is used.
    */
   selection?: { startIndex: number; endIndex: number; from?: number; to?: number } | null
-  /** who issues the batch: the model (default) or the app's own UI (ribbon, shortcuts, dialogs) */
-  source?: 'ai' | 'ui'
+  /** who issues the batch: the model (default), the app's own UI (ribbon, shortcuts, dialogs), or a user-defined macro */
+  source?: 'ai' | 'ui' | 'macro'
   /** flag changed blocks with the yellow AI highlight (default: only for source 'ai') */
   markAi?: boolean
   /** validate and plan only; nothing is dispatched */
@@ -103,7 +103,8 @@ export interface OpContext {
 }
 
 /** the changed-block highlight belongs to AI edits only */
-const wantsAiMark = (ctx: OpContext): boolean => ctx.markAi ?? ctx.source !== 'ui'
+const wantsAiMark = (ctx: OpContext): boolean =>
+  ctx.markAi ?? (ctx.source !== 'ui' && ctx.source !== 'macro')
 
 export interface OpResult {
   op: string

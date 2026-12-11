@@ -24,6 +24,7 @@ import type {
 } from '../shared/ipc'
 import type { ProjectApi } from '@easyoffice/project-store'
 import { installDropOpenBridge } from '@easyoffice/electron-utils/drop-open'
+import { createMacroBridge } from '../../../../packages/macros/src/preload'
 
 const api: DesktopApi = {
   getLanguage: () => ipcRenderer.invoke('app:get-language'),
@@ -398,6 +399,7 @@ const aiNamingApi = {
 contextBridge.exposeInMainWorld('desktop', api)
 contextBridge.exposeInMainWorld('aiNamingApi', aiNamingApi)
 contextBridge.exposeInMainWorld('projectApi', projectApi)
+contextBridge.exposeInMainWorld('macroApi', createMacroBridge(ipcRenderer))
 
 // open documents dragged from the OS onto this tab as a new shell tab
 installDropOpenBridge()

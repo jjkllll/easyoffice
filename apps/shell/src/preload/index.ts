@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { IpcRendererEvent } from 'electron'
+import { createMacroBridge } from '../../../../packages/macros/src/preload'
 import {
   MEASUREMENT_UNIT_CHANNELS,
   isMeasurementUnit,
@@ -736,6 +737,7 @@ function asCloudProjectsSnapshot(result: unknown): CloudProjectsSnapshot | null 
 }
 
 contextBridge.exposeInMainWorld('aiOffice', homeApi)
+contextBridge.exposeInMainWorld('macroApi', createMacroBridge(ipcRenderer))
 
 /**
  * Model file naming.

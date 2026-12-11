@@ -45,8 +45,8 @@ test('a sticker lands on the picture and can be undone', async () => {
     const page = await waitForPageWithUrl(launched.app, '://image/')
     await page.locator('.image-canvas').waitFor({ timeout: 30_000 })
 
-    await page.locator('.ribbon-tab', { hasText: '标记' }).click()
-    await page.getByRole('button', { name: '标记…' }).click()
+    await page.locator('.ribbon-tab', { hasText: '开始' }).click()
+    await page.getByRole('button', { name: '操作…' }).click()
     await page.locator('.image-mark-tool', { hasText: '贴纸' }).click()
     const palette = page.locator('.image-mark-sticker')
     await expect(palette).toHaveCount(8)

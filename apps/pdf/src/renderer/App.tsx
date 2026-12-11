@@ -7,6 +7,7 @@ import { GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import { AiPanel, GensparkMark } from './ai/AiPanel'
+import { setPdfMacroRuntime } from './macros/registry'
 import { AiAskPopover, type AskAnchorRect } from './AiAskPopover'
 import {
   createSavedAnnotCountsLoader,
@@ -492,6 +493,29 @@ export default function App() {
     return b ? { width: b.input.width, height: b.input.height } : undefined
   }
   const pageCountNow = () => sizes.length + blankPagesRef.current.length
+
+  // The macro bar lives in the AI panel, which cannot reach the edit-ops refs:
+  // register the same executor the AI apply_ops tool uses for this app's life.
+  useEffect(() => {
+    setPdfMacroRuntime({
+      applyOps: (ops) => {
+        const result = applyEditOpsRef.current(ops as never)
+        return {
+          ok: result.failures.length === 0,
+          ...(result.failures[0] ? { reason: result.failures[0].error } : {}),
+        }
+      },
+      dryRun: (ops) => {
+        const plan = planEditOps(ops as never, editOpContext(), newId)
+        return {
+          ok: plan.failures.length === 0,
+          ...(plan.failures[0] ? { reason: plan.failures[0].error } : {}),
+        }
+      },
+      pageCount: () => pageCountNow(),
+    })
+    return () => setPdfMacroRuntime(null)
+  }, [])
   const [pageOrigins, setPageOrigins] = useState<[number, number][]>([])
   const [pageUserUnits, setPageUserUnits] = useState<number[]>([])
   const [baseRots, setBaseRots] = useState<number[]>([])

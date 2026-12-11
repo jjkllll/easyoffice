@@ -49,8 +49,8 @@ async function draw(
   from: { x: number; y: number },
   to: { x: number; y: number },
 ): Promise<void> {
-  await page.locator('.ribbon-tab', { hasText: '标记' }).click()
-  await page.getByRole('button', { name: '标记…' }).click()
+  await page.locator('.ribbon-tab', { hasText: '开始' }).click()
+  await page.getByRole('button', { name: '操作…' }).click()
   await page.locator('.image-mark-tool', { hasText: tool }).click()
   const layer = page.locator('.image-mark-layer')
   const box = (await layer.boundingBox())!
@@ -81,7 +81,7 @@ test('a stroke reaches the picture, undo removes one, clear removes all', async 
     await draw(page, '矩形', { x: 0.3, y: 0.7 }, { x: 0.8, y: 0.9 })
     await expect.poll(() => inkedPixels(page), { timeout: 15_000 }).toBeGreaterThan(afterFirst)
     const afterSecond = await inkedPixels(page)
-    await page.getByRole('button', { name: '撤销一笔' }).click()
+    await page.locator('.image-mark-actions').getByRole('button', { name: '撤销一笔' }).click()
     await expect.poll(() => inkedPixels(page), { timeout: 15_000 }).toBeLessThan(afterSecond)
 
     // 3. clearing takes them all away

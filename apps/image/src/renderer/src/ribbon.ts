@@ -92,7 +92,11 @@ export interface RibbonContext {
   zoomOut: () => void
 }
 
-export const TABS = ['开始', '调整', '滤镜', '标记', '图像', '裁剪', '视图'] as const
+/**
+ * Only the ribbon's own tabs: 调整/滤镜/操作/裁剪 live in the side panel, so a
+ * ribbon tab for each of them was a second door to the same room.
+ */
+export const TABS = ['开始', '图像', '视图'] as const
 export type TabName = (typeof TABS)[number]
 
 export function ribbonGroups(tab: TabName, ctx: RibbonContext): RibbonGroup[] {
@@ -138,86 +142,22 @@ export function ribbonGroups(tab: TabName, ctx: RibbonContext): RibbonGroup[] {
     ],
   }
 
+  /** the side-panel doors: one per editing page */
+  const toolGroup: RibbonGroup = {
+    label: '编辑面板',
+    items: [
+      { label: '调整…', icon: 'adjust', run: ctx.adjust, disabled: !ctx.hasImage, tip: '右侧面板逐项微调' },
+      { label: '滤镜…', icon: 'magic', run: ctx.showFilters, disabled: !ctx.hasImage, tip: '右侧面板选预设与强度' },
+      { label: '操作…', icon: 'brush', run: ctx.showMark, disabled: !ctx.hasImage, tip: '标记、贴纸与签名' },
+      { label: '签名…', icon: 'brush', run: ctx.signature, disabled: !ctx.hasImage, tip: '在白板上签名后放到图上' },
+    ],
+  }
+
   switch (tab) {
     case '开始':
-      return [aiGroup, fileGroup, editGroup, viewGroup]
-    case '标记':
-      return [
-        fileGroup,
-        {
-          label: '标记',
-          items: [
-            {
-              label: '标记…',
-              icon: 'brush',
-              run: () => ctx.showMark(),
-              disabled: !ctx.hasImage,
-              tip: '右侧面板选工具、颜色与粗细',
-            },
-            {
-              label: '签名…',
-              icon: 'brush',
-              run: ctx.signature,
-              disabled: !ctx.hasImage,
-              tip: '在白板上签名后放到图上',
-            },
-            { label: '撤销一笔', icon: 'undo', run: ctx.undoStroke, disabled: !ctx.hasStrokes },
-            { label: '清除标记', icon: 'trash', run: ctx.clearStrokes, disabled: !ctx.hasStrokes },
-          ],
-        },
-        viewGroup,
-      ]
-    case '滤镜':
-      return [
-        fileGroup,
-        {
-          label: '滤镜',
-          items: [
-            {
-              label: '滤镜…',
-              icon: 'magic',
-              run: () => ctx.showFilters(),
-              disabled: !ctx.hasImage,
-              tip: '右侧面板选择预设与强度',
-            },
-            { label: '取消滤镜', icon: 'undo', run: ctx.resetFilter, disabled: !ctx.hasFilter },
-          ],
-        },
-        viewGroup,
-      ]
-    case '调整':
-      return [
-        fileGroup,
-        {
-          label: '自动',
-          items: [
-            { label: '自动增强', icon: 'magic', run: ctx.autoEnhance, disabled: !ctx.hasImage },
-            { label: '重置调整', icon: 'undo', run: ctx.resetAdjust, disabled: !ctx.hasAdjust },
-          ],
-        },
-        {
-          label: '面板',
-          items: [
-            { label: '调整…', icon: 'adjust', run: ctx.adjust, disabled: !ctx.hasImage, tip: '右侧面板逐项微调' },
-          ],
-        },
-        {
-          label: '对比',
-          items: [
-            {
-              label: '按住对比',
-              icon: 'view',
-              run: () => ctx.compare(true),
-              disabled: !ctx.hasImage,
-              tip: '按住看原图；也可按住 \\ 键',
-            },
-          ],
-        },
-        viewGroup,
-      ]
+      return [aiGroup, fileGroup, editGroup, toolGroup, viewGroup]
     case '图像':
       return [
-        fileGroup,
         {
           label: '旋转',
           items: [
@@ -256,14 +196,6 @@ export function ribbonGroups(tab: TabName, ctx: RibbonContext): RibbonGroup[] {
               disabled: !ctx.hasImage,
             },
           ],
-        },
-        viewGroup,
-      ]
-    case '裁剪':
-      return [
-        {
-          label: '裁剪',
-          items: [{ label: '裁剪…', icon: 'crop', run: ctx.crop, disabled: !ctx.hasImage, tip: '输入比例或拖动边框' }],
         },
         viewGroup,
       ]

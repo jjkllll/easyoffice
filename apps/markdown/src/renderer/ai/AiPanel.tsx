@@ -41,6 +41,9 @@ import { aiLangDirective, t as tGlobal, useI18n } from '../i18n/locale'
 import sendEnterOn from '../assets/send-enter-on.png'
 import sendEnterOff from '../assets/send-enter-off.png'
 import sendStop from '../assets/send-stop.png'
+import '@easyoffice/ui/macro-bar.css'
+import { MarkdownMacroBar } from '../macros/MarkdownMacroBar'
+import { MarkdownMacroEditor } from '../macros/MarkdownMacroEditor'
 import { clearAiHighlights } from '../editor/aiHighlight'
 import { setInactiveSelectionShown } from '../editor/inactiveSelection'
 import { uiOp } from '../editor/ops'
@@ -181,6 +184,10 @@ export function AiPanel({
   onQueueConsume?: (qids: string[]) => void
 }): ReactElement {
   const { lang, t } = useI18n()
+  const [macroEditor, setMacroEditor] = useState<{ open: boolean; draft: string | null }>({
+    open: false,
+    draft: null,
+  })
   const [attachedSkills, setAttachedSkills] = useState<string[]>([])
   const attachedSkillsRef = useRef(attachedSkills)
   attachedSkillsRef.current = attachedSkills
@@ -1103,6 +1110,19 @@ export function AiPanel({
       )}
 
       <div className="ai-composer">
+        <MarkdownMacroBar
+          lang={lang}
+          app="markdown"
+          deps={deps}
+          onOpenEditor={() => setMacroEditor({ open: true, draft: null })}
+        />
+        <MarkdownMacroEditor
+          open={macroEditor.open}
+          lang={lang}
+          deps={deps}
+          draft={macroEditor.draft}
+          onClose={() => setMacroEditor({ open: false, draft: null })}
+        />
         {activePartial && (
           <div className="ai-queue ai-partial-card" role="group" aria-label={t('aiPartialTitle')}>
             <div className="ai-queue-head">
@@ -1448,6 +1468,5 @@ export function GensparkMark({ size = 18 }: { size?: number }): React.JSX.Elemen
         strokeLinecap="square"
       />
     </svg>
-
   )
 }

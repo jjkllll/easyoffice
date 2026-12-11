@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import { createMacroBridge } from '../../../../packages/macros/src/preload'
 
 export interface OpenedImage {
   path: string
@@ -50,3 +51,5 @@ contextBridge.exposeInMainWorld('imageApi', {
     return () => ipcRenderer.removeListener('ai:stream-chunk', listener)
   },
 })
+
+contextBridge.exposeInMainWorld('macroApi', createMacroBridge(ipcRenderer))

@@ -302,8 +302,9 @@
   font-family: Calibri;
   font-style: italic;
   src:
-    local('Calibri Italic'), local('Carlito Italic'), url('@easyoffice/ui/fonts/Carlito-Italic.ttf'),
-    local('Helvetica Neue Italic'), local('Arial Italic');
+    local('Calibri Italic'), local('Carlito Italic'),
+    url('@easyoffice/ui/fonts/Carlito-Italic.ttf'), local('Helvetica Neue Italic'),
+    local('Arial Italic');
   font-display: block;
 }
 
@@ -5392,6 +5393,7 @@ textarea:focus {
 }
 
 /* Composer floats over the chat scroll area — no top border (agent-shell §4.6) */
+
 .ai-composer {
   border-top: none;
   padding: 8px 12px 12px;

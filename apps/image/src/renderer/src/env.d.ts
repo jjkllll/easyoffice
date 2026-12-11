@@ -1,4 +1,5 @@
 import type { OpenedImage } from '../../preload'
+import type { MacroBridge } from '../../../../../packages/macros/src'
 
 declare global {
   interface Window {
@@ -25,6 +26,8 @@ declare global {
       aiStreamCancel: (requestId: string) => Promise<void>
       onAiStream: (listener: (chunk: unknown) => void) => () => void
     }
+    /** absent outside the desktop shell */
+    macroApi?: MacroBridge
   }
 }
 

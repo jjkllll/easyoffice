@@ -29,7 +29,10 @@
     "./image-viewer.css": "./src/image-viewer.css",
     "./fonts/*": "./src/fonts/*",
     "./ai-model-picker.css": "./src/ai-model-picker.css",
-    "./ai-skills.css": "./src/ai-skills.css"
+    "./ai-skills.css": "./src/ai-skills.css",
+    "./macro-bar": "./src/macro-bar.tsx",
+    "./macro-editor": "./src/macro-editor.tsx",
+    "./macro-bar.css": "./src/macro-bar.css"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

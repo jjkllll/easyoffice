@@ -228,6 +228,7 @@ import {
   type SheetsSkillDeps,
 } from './ai/tools'
 import { scopeLabel, type AiChatMessage } from './ai/AiChatPanel'
+import { setSheetsMacroRuntime } from './macros/registry'
 import { pruneFailedExchange } from './ai/retry-prune'
 import { parseSheetNavHref } from './ai/sheet-nav'
 import {
@@ -4661,6 +4662,17 @@ export function App({
     }
     return outcome
   }
+
+  // The macro bar lives in the AI panel, which cannot reach the Univer refs:
+  // register the same executor the ribbon uses for the duration of this app.
+  useEffect(() => {
+    setSheetsMacroRuntime({
+      applyOps: (ops) => runUiOps(ops as WorkbookOperation[]),
+      activeSheetId: () =>
+        univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()?.getSheetId(),
+    })
+    return () => setSheetsMacroRuntime(null)
+  }, [])
 
   /** Ribbon/dialog edits run the same executor as AI proposals (op-executor.ts). */
   function runUiOps(

@@ -73,7 +73,7 @@ test('a slider repaints the picture and auto enhance produces tunable values', a
     const before = await canvasMean(page)
 
     // 1. the 调整 tab opens the panel
-    await page.locator('.ribbon-tab', { hasText: '调整' }).click()
+    await page.locator('.ribbon-tab', { hasText: '开始' }).click()
     await page.getByRole('button', { name: '调整…' }).click()
     await expect(page.locator('.image-adjust')).toBeVisible()
 
@@ -86,11 +86,11 @@ test('a slider repaints the picture and auto enhance produces tunable values', a
     await page.locator('.image-side-tab', { hasText: '调整' }).click()
 
     // 3. resetting puts the pixels back
-    await page.locator('.image-adjust-reset').click()
+    await page.locator('.image-adjust').getByRole('button', { name: '全部重置' }).click()
     await expect.poll(async () => Math.abs((await canvasMean(page)) - before), { timeout: 15_000 }).toBeLessThan(1.5)
 
     // 4. auto enhance fills the sliders in instead of hiding what it did
-    await page.getByRole('button', { name: '自动增强' }).click()
+    await page.locator('.image-adjust').getByRole('button', { name: '自动增强' }).click()
     await expect(page.locator('.image-adjust')).toBeVisible()
     const values = await page.locator('.image-adjust-row em').allInnerTexts()
     expect(values.some((text) => text.trim() !== '0')).toBe(true)

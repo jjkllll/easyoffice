@@ -1,0 +1,337 @@
+/* Shared macro bar (packages/macros): tokens only, themed by the app shell. */
+.macro-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.macro-chip {
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-subtle);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 4px 11px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.macro-chip:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--hover);
+}
+
+.macro-chip:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.macro-status {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.macro-status.error {
+  color: var(--danger);
+}
+
+.macro-prompt-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--text) 24%, transparent);
+}
+
+.macro-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(460px, 100%);
+  padding: 16px;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-12);
+  background: var(--color-bg-page);
+  box-shadow: var(--shadow-composer);
+}
+
+.macro-prompt-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.macro-prompt-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.macro-prompt-note.warning {
+  color: var(--danger);
+}
+
+.macro-prompt-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.macro-prompt-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.macro-prompt-input,
+.macro-prompt-select {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-6);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.macro-prompt-dir {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.macro-prompt-foot {
+  display: flex;
+  gap: 8px;
+}
+
+.macro-prompt-btn {
+  padding: 5px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-6);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.macro-prompt-btn.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--color-bg-page);
+}
+
+.macro-prompt-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Macro editor: the file is the interface (packages/macros) */
+.macro-editor-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--text) 24%, transparent);
+}
+
+.macro-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(1080px, 100%);
+  max-height: 100%;
+  padding: 16px;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-16);
+  background: var(--color-bg-page);
+  box-shadow: var(--shadow-composer);
+}
+
+.macro-editor-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.macro-editor-head h2 {
+  margin: 0 auto 0 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.macro-editor-select {
+  max-width: 280px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-8);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.macro-editor-body {
+  display: flex;
+  gap: 12px;
+  min-height: 0;
+  flex: 1;
+}
+
+.macro-editor-code {
+  display: flex;
+  flex: 1 1 62%;
+  min-height: 360px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-8);
+  background: var(--surface-subtle);
+  overflow: hidden;
+}
+
+.macro-editor-gutter {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 6px 10px 10px;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font:
+    12px/18px ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+  text-align: right;
+  user-select: none;
+}
+
+.macro-editor-text {
+  flex: 1;
+  padding: 10px 12px;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--text);
+  font:
+    12px/18px ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+  tab-size: 2;
+}
+
+.macro-editor-side {
+  flex: 1 1 38%;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-8);
+  background: var(--surface);
+}
+
+.macro-editor-side h3 {
+  margin: 0 0 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.macro-editor-reference {
+  margin: 0 0 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text);
+  font:
+    11px/16px ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+}
+
+.macro-editor-versions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.macro-editor-link {
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.macro-editor-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.macro-editor-btn {
+  padding: 5px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-8);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.macro-editor-btn.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--color-bg-page);
+}
+
+.macro-editor-btn.danger {
+  color: var(--danger);
+}
+
+.macro-editor-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.macro-editor-status {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.macro-editor-status.error {
+  color: var(--danger);
+}
+
+.macro-editor-lines {
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
