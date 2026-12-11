@@ -1141,3 +1141,25 @@ html.easyoffice-popover-open .ribbon-tabs {
   align-items: center;
   gap: 6px;
 }
+.image-size-percent input[type='range'] {
+  flex: 1;
+  min-width: 120px;
+}
+.image-cutout-methods {
+  display: flex;
+  gap: 8px;
+}
+
+.image-cutout-methods .image-dialog-btn {
+  flex: 1;
+}
+
+.image-cutout-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  vertical-align: -2px;
+}

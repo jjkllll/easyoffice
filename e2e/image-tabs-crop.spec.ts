@@ -81,8 +81,8 @@ test('the ribbon has three tabs, no duplicate file buttons, and crops on the can
     // the stroke stays on the picture after the pointer is released
     await expect.poll(() => ink(page), { timeout: 15_000 }).toBeGreaterThan(200)
 
-    // 4. crop lives on the 图像 page and runs on the canvas: start, drag, apply
-    await page.locator('.image-side-tab', { hasText: '图像' }).click()
+    // 4. crop lives on the 操作 page and runs on the canvas: start, drag, apply
+    await page.getByRole('button', { name: '操作…' }).click()
     await page.getByRole('button', { name: '开始裁剪' }).click()
     const hint = page.locator('.image-mark-hint').filter({ hasText: '选区' })
     await expect(hint).toContainText('600 × 400')

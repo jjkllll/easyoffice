@@ -118,6 +118,9 @@ function applyOp(current: HTMLCanvasElement, op: Op, scale: number): HTMLCanvasE
       const result = removeBackground(
         { data: image.data, width: current.width, height: current.height },
         op.tolerance,
+        // an eyedropper pick removes that colour everywhere it is connected to
+        // the edge, instead of the auto-sampled border colours
+        op.color ? [op.color] : undefined,
       )
       ctx.putImageData(
         new ImageData(new Uint8ClampedArray(result.data), current.width, current.height),

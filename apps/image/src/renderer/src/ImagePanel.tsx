@@ -1,17 +1,5 @@
 import { useState } from 'react'
-import { applyRatio, type Rect, type Size } from './document'
-
-/** Crop ratios offered here; `0` means "the picture's own ratio". */
-const CROP_RATIOS: ReadonlyArray<{ label: string; value: number | null }> = [
-  { label: '自由', value: null },
-  { label: '原图', value: 0 },
-  { label: '1:1', value: 1 },
-  { label: '4:3', value: 4 / 3 },
-  { label: '3:4', value: 3 / 4 },
-  { label: '16:9', value: 16 / 9 },
-  { label: '9:16', value: 9 / 16 },
-  { label: '3:2', value: 3 / 2 },
-]
+import type { Size } from './document'
 
 /**
  * The image page: canvas size, an arbitrary rotation (straighten) and
@@ -23,23 +11,15 @@ export function ImagePanel({
   onCanvas,
   onStraighten,
   onCutout,
-  crop,
-  cropRatio,
-  onCropStart,
-  onCropApply,
-  onCropCancel,
-  onCropRatio,
-  onCropSelectAll,
+  onCutoutColor,
+  pickedColor,
+  picking,
 }: {
   size: Size
-  /** the crop frame currently on the canvas, or null */
-  crop: Rect | null
-  cropRatio: number | null
-  onCropStart: () => void
-  onCropApply: () => void
-  onCropCancel: () => void
-  onCropRatio: (value: number | null) => void
-  onCropSelectAll: () => void
+  /** remove the colour under the eyedropper instead of the sampled background */
+  onCutoutColor: (tolerance: number) => void
+  pickedColor: [number, number, number] | null
+  picking: boolean
   onCanvas: (next: {
     width: number
     height: number
@@ -67,50 +47,6 @@ export function ImagePanel({
           {size.width} × {size.height}
         </span>
       </div>
-
-      <section className="image-image-section">
-        <h3>裁剪</h3>
-        {crop ? (
-          <>
-            <p className="image-mark-hint">
-              在图上拖动选框：拖角改大小、拖框内移动、框外重新拉一个。框外内容会被删掉。
-            </p>
-            <div className="image-crop-ratios">
-              {CROP_RATIOS.map((preset) => {
-                const resolved = preset.value === 0 ? size.width / size.height : preset.value
-                return (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    className={`image-crop-ratio${cropRatio === resolved ? ' on' : ''}`}
-                    onClick={() => onCropRatio(preset.value)}
-                  >
-                    {preset.label}
-                  </button>
-                )
-              })}
-            </div>
-            <p className="image-mark-hint">
-              选区 {Math.round(crop.width)} × {Math.round(crop.height)} px
-            </p>
-            <div className="image-crop-actions">
-              <button type="button" className="image-dialog-btn" onClick={onCropCancel}>
-                取消
-              </button>
-              <button type="button" className="image-dialog-btn" onClick={onCropSelectAll}>
-                全选
-              </button>
-              <button type="button" className="image-dialog-btn primary" onClick={onCropApply}>
-                应用裁剪
-              </button>
-            </div>
-          </>
-        ) : (
-          <button type="button" className="image-crop-start" onClick={onCropStart}>
-            开始裁剪
-          </button>
-        )}
-      </section>
 
       <section className="image-image-section">
         <h3>画布大小</h3>
@@ -211,11 +147,34 @@ export function ImagePanel({
           />
           <em>{tolerance}</em>
         </label>
-        <button type="button" className="image-dialog-btn" onClick={() => onCutout(tolerance)}>
-          从边缘去背景
-        </button>
+        <div className="image-cutout-methods">
+          <button type="button" className="image-dialog-btn" onClick={() => onCutout(tolerance)}>
+            自动（边缘取色）
+          </button>
+          <button
+            type="button"
+            className={`image-dialog-btn${picking ? ' primary' : ''}`}
+            // no colour picked yet: this arms the eyedropper; after a pick it
+            // applies the removal at the current tolerance
+            onClick={() => onCutoutColor(tolerance)}
+          >
+            {picking ? '点图片取色…' : '取色去背景'}
+          </button>
+        </div>
+        {pickedColor ? (
+          <p className="image-adjust-hint">
+            已取色
+            <span
+              className="image-cutout-swatch"
+              style={{ background: `rgb(${pickedColor.join(' ')})` }}
+              aria-hidden="true"
+            />
+            ，按上面的容差把它去掉。
+          </p>
+        ) : null}
         <p className="image-adjust-hint">
-          与四角颜色接近、且与边缘连通的区域会变透明；容差越大去掉越多。导出 PNG 保留透明。
+          自动：与四角颜色接近、且与边缘连通的区域变透明。取色：先点「取色去背景」，再点图上要去掉的
+          颜色，然后按容差去除。容差越大去掉越多；导出 PNG 保留透明。
         </p>
       </section>
     </div>

@@ -190,6 +190,29 @@ export function SizeDialog({
   const [width, setWidth] = useState(String(size.width))
   const [height, setHeight] = useState(String(size.height))
   const valid = Number(width) > 0 && Number(height) > 0
+  /**
+   * The same edit as a percentage of the current size. A slider is how people
+   * actually shrink a photo ("80%"), while the two boxes stay for exact pixels;
+   * either one drives the other.
+   */
+  const percent = Math.round((Number(width) / Math.max(1, size.width)) * 100)
+  const setPercent = (value: number) => {
+    const ratio = value / 100
+    setWidth(String(Math.max(1, Math.round(size.width * ratio))))
+    setHeight(String(Math.max(1, Math.round(size.height * ratio))))
+  }
+  /** keep the aspect ratio: typing one side fills the other */
+  const setSide = (side: 'width' | 'height', raw: string) => {
+    if (side === 'width') setWidth(raw)
+    else setHeight(raw)
+    const value = Number(raw)
+    if (!(value > 0)) return
+    if (side === 'width') {
+      setHeight(String(Math.max(1, Math.round((value * size.height) / Math.max(1, size.width)))))
+    } else {
+      setWidth(String(Math.max(1, Math.round((value * size.width) / Math.max(1, size.height)))))
+    }
+  }
   return (
     <div className="image-dialog-backdrop" role="presentation" onMouseDown={onCancel}>
       <div
@@ -202,10 +225,43 @@ export function SizeDialog({
         <h2>{title}</h2>
         <div className="image-dialog-row">
           <span>宽度</span>
-          <input value={width} inputMode="numeric" onChange={(event) => setWidth(event.target.value)} />
+          <input
+            value={width}
+            inputMode="numeric"
+            aria-label="宽度"
+            onChange={(event) => setSide('width', event.target.value)}
+          />
           <span>高度</span>
-          <input value={height} inputMode="numeric" onChange={(event) => setHeight(event.target.value)} />
+          <input
+            value={height}
+            inputMode="numeric"
+            aria-label="高度"
+            onChange={(event) => setSide('height', event.target.value)}
+          />
           <em>px</em>
+        </div>
+        <div className="image-dialog-row image-size-percent">
+          <span>百分比</span>
+          <input
+            type="range"
+            min={5}
+            max={200}
+            step={1}
+            value={Number.isFinite(percent) ? Math.min(200, Math.max(5, percent)) : 100}
+            aria-label="缩放百分比"
+            onChange={(event) => setPercent(Number(event.target.value))}
+          />
+          <em>{Number.isFinite(percent) ? percent : 100}%</em>
+          {[25, 50, 75, 100].map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              className="image-crop-ratio"
+              onClick={() => setPercent(preset)}
+            >
+              {preset}%
+            </button>
+          ))}
         </div>
         <div className="image-dialog-actions">
           <button type="button" className="image-dialog-btn" onClick={onCancel}>

@@ -139,6 +139,10 @@ export function App(): React.JSX.Element {
   const [draftStroke, setDraftStroke] = useState<Stroke | null>(null)
   /** the crop handle being dragged, the frame it started from, and the press */
   const cropDragRef = useRef<{ handle: CropHandle; start: Rect; from: MarkPoint } | null>(null)
+  /** the eyedropper is armed: the next press on the picture picks a colour */
+  const [picking, setPicking] = useState(false)
+  /** the colour the eyedropper took, shown in the 去背景 section */
+  const [pickedColor, setPickedColor] = useState<[number, number, number] | null>(null)
   /**
    * The same draft in a ref: the pointer moves that build a stroke arrive faster
    * than React re-renders, and a move handler reading state would append to the
@@ -556,7 +560,7 @@ export function App(): React.JSX.Element {
   /** 图像 panel → 裁剪: open the frame over the whole picture */
   const startCrop = useCallback(() => {
     if (!source) return
-    setSideTab('image')
+    setSideTab('mark')
     setCropRatio(null)
     setCropRect({ x: 0, y: 0, width: docSize.width, height: docSize.height })
   }, [docSize, source])
@@ -582,6 +586,35 @@ export function App(): React.JSX.Element {
     applyOp({ kind: 'crop', rect: clamped }, '裁剪')
   }, [applyOp, cropRect, docSize])
 
+  /** the eyedropper took a press: keep the colour that is under it */
+  const pickColorAt = useCallback(
+    (event: React.PointerEvent<HTMLCanvasElement>) => {
+      const canvas = canvasRef.current
+      const ctx = canvas?.getContext('2d')
+      if (!canvas || !ctx) return
+      const box = canvas.getBoundingClientRect()
+      const x = Math.round(((event.clientX - box.left) / box.width) * canvas.width)
+      const y = Math.round(((event.clientY - box.top) / box.height) * canvas.height)
+      if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return
+      const [r, g, b] = ctx.getImageData(x, y, 1, 1).data
+      setPickedColor([r ?? 0, g ?? 0, b ?? 0])
+      setPicking(false)
+    },
+    [],
+  )
+
+  /** 去背景 by the picked colour; with none picked yet it arms the eyedropper */
+  const cutoutByColor = useCallback(
+    (tolerance: number) => {
+      if (!pickedColor) {
+        setPicking(true)
+        return
+      }
+      applyOp({ kind: 'cutout', tolerance, color: pickedColor }, '取色去背景')
+    },
+    [applyOp, pickedColor],
+  )
+
   const pickCropRatio = useCallback(
     (value: number | null) => {
       const resolved = value === 0 ? docSize.width / docSize.height : value
@@ -594,6 +627,10 @@ export function App(): React.JSX.Element {
   const onMarkDown = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>) => {
       if (!source) return
+      if (picking) {
+        pickColorAt(event)
+        return
+      }
       if (cropRect) {
         // cropping: the press grabs a handle, the inside (move), or starts a box
         try {
@@ -655,6 +692,8 @@ export function App(): React.JSX.Element {
       markTool,
       measureText,
       newStroke,
+      pickColorAt,
+      picking,
       processed,
       source,
       strokes,
@@ -1029,7 +1068,7 @@ export function App(): React.JSX.Element {
    * or a crop frame is up. Tying it to a ribbon tab name meant opening the panel
    * from anywhere else left the picture undrawable.
    */
-  const markLayerActive = Boolean(source) && (sideTab === 'mark' || cropRect !== null)
+  const markLayerActive = Boolean(source) && (sideTab === 'mark' || cropRect !== null || picking)
   const groups = ribbonGroups(tab, context)
 
   return (
@@ -1244,15 +1283,9 @@ export function App(): React.JSX.Element {
           {sideTab === 'image' && (
             <ImagePanel
               size={docSize}
-              crop={cropRect}
-              cropRatio={cropRatio}
-              onCropStart={startCrop}
-              onCropApply={applyCrop}
-              onCropCancel={cancelCrop}
-              onCropRatio={pickCropRatio}
-              onCropSelectAll={() =>
-                setCropRect({ x: 0, y: 0, width: docSize.width, height: docSize.height })
-              }
+              pickedColor={pickedColor}
+              picking={picking}
+              onCutoutColor={cutoutByColor}
               onCanvas={(next) => {
                 applyOp({ kind: 'canvas', ...next })
               }}
@@ -1281,6 +1314,16 @@ export function App(): React.JSX.Element {
               onText={setMarkText}
               onClear={clearStrokes}
               onUndoStroke={undoStroke}
+              crop={cropRect}
+              docSize={docSize}
+              cropRatio={cropRatio}
+              onCropStart={startCrop}
+              onCropApply={applyCrop}
+              onCropCancel={cancelCrop}
+              onCropRatio={pickCropRatio}
+              onCropSelectAll={() =>
+                setCropRect({ x: 0, y: 0, width: docSize.width, height: docSize.height })
+              }
             />
           )}
           {sideTab === 'filters' && (

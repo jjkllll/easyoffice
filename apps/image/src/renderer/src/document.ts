@@ -48,7 +48,12 @@ export type Op =
   /** rotate by any angle, growing the canvas so nothing is cropped */
   | { kind: 'straighten'; degrees: number; fill: string }
   /** flood-fill the background away from the edges */
-  | { kind: 'cutout'; tolerance: number }
+  /**
+   * Background removal. `color` is the colour the eyedropper picked; without it
+   * the background is sampled from the picture's border. `ai` is a BiRefNet mask
+   * produced by the AI path (same op, different source of pixels).
+   */
+  | { kind: 'cutout'; tolerance: number; color?: [number, number, number] }
 
 /** Smallest crop side we accept, so a stray drag cannot produce a 0-pixel image. */
 export const MIN_CROP_SIDE = 8
@@ -171,7 +176,7 @@ export function describeOp(op: Op): string {
     case 'straighten':
       return `旋转 ${op.degrees.toFixed(1)}°`
     case 'cutout':
-      return '去背景'
+      return op.color ? '取色去背景' : '去背景'
   }
 }
 

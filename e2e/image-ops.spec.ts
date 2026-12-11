@@ -95,7 +95,7 @@ test('canvas size, arbitrary rotation and background removal reach the picture',
 
     // 3. background removal clears the white corners but keeps the blue subject
     const before = await transparentPixels(page)
-    await page.getByRole('button', { name: '从边缘去背景' }).click()
+    await page.getByRole('button', { name: '自动（边缘取色）' }).click()
     await expect
       .poll(() => transparentPixels(page), { timeout: 20_000 })
       .toBeGreaterThan(before + 1000)

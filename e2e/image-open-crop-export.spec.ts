@@ -56,8 +56,8 @@ test('open a picture, crop it to 1:1 and export WebP', async () => {
     // 1. opened at its own size
     await expect.poll(() => status(page), { timeout: 15_000 }).toContain('400 × 300')
 
-    // 2. crop to 1:1 on the canvas (the 图像 page + the frame over the picture)
-    await page.locator('.image-side-tab', { hasText: '图像' }).click()
+    // 2. crop to 1:1 on the canvas (the 操作 page + the frame over the picture)
+    await page.getByRole('button', { name: '操作…' }).click()
     await page.getByRole('button', { name: '开始裁剪' }).click()
     await page.locator('.image-crop-ratio', { hasText: '1:1' }).click()
     await page.getByRole('button', { name: '应用裁剪' }).click()
