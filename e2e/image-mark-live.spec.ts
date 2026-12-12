@@ -77,6 +77,22 @@ test('colour and eraser render while the pointer is still down', async () => {
     )
     expect(new Set(lefts).size).toBe(1)
 
+    // the tool groups are mutually exclusive: exactly one shows 使用中
+    const activeTitles = page.locator('.image-panel-section.active .image-panel-section-title')
+    const section = (title: string) =>
+      page.locator('.image-panel-section').filter({ has: page.locator('.image-panel-section-title', { hasText: title }) })
+    await section('贴纸').getByRole('button', { name: '用贴纸' }).click()
+    await expect(activeTitles).toHaveCount(1)
+    await expect(activeTitles).toHaveText('贴纸')
+    // choosing a path moves the active group back to 标记 and drops 贴纸
+    await section('标记').getByRole('button', { name: '方框' }).click()
+    await expect(activeTitles).toHaveCount(1)
+    await expect(activeTitles).toHaveText('标记')
+    await expect(section('贴纸').getByRole('button', { name: '用贴纸' })).toHaveAttribute('aria-pressed', 'false')
+    // and 文字 is exclusive too
+    await section('文字').getByRole('button', { name: '用文字' }).click()
+    await expect(activeTitles).toHaveText('文字')
+
     // and they collapse: closing 标记 takes its tools out of the panel
     await page
       .locator('.image-panel-section', { hasText: '标记' })

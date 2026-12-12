@@ -1421,3 +1421,23 @@ html.easyoffice-popover-open .ribbon-tabs {
 .image-panel-section-body .image-mark-group {
   padding: 0;
 }
+/* exactly one tool group is active: the canvas acts on that one */
+.image-panel-section.active .image-panel-section-title {
+  color: var(--accent);
+}
+
+.image-panel-section-active {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.image-panel-section:not(.active) .image-panel-section-body {
+  /* readable, but clearly not the group the canvas is painting with */
+  opacity: 0.75;
+}

@@ -164,6 +164,7 @@ export function MarkPanel({
       </PanelSection>
       <PanelSection
         title="标记"
+        active={tool === 'paint'}
         action={
           <button
             type="button"
@@ -257,6 +258,7 @@ export function MarkPanel({
 
       <PanelSection
         title="文字"
+        active={tool === 'text'}
         action={
           <button
             type="button"
@@ -264,7 +266,7 @@ export function MarkPanel({
             aria-pressed={tool === 'text'}
             onClick={() => onTool('text')}
           >
-            {tool === 'text' ? '放置中…' : '用文字'}
+            用文字
           </button>
         }
       >
@@ -325,6 +327,7 @@ export function MarkPanel({
       {/* 贴纸: also a placed object, with its own styling */}
       <PanelSection
         title="贴纸"
+        active={tool === 'sticker'}
         action={
           <button
             type="button"
@@ -332,7 +335,7 @@ export function MarkPanel({
             aria-pressed={tool === 'sticker'}
             onClick={() => onTool('sticker')}
           >
-            {tool === 'sticker' ? '放置中…' : '用贴纸'}
+            用贴纸
           </button>
         }
       >
