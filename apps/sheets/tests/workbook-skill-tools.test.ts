@@ -1301,3 +1301,83 @@ describe('executeWorkbookTool: unknown tool', () => {
     expect(result.isError).toBe(true)
   })
 })
+
+
+describe('executeWorkbookTool: formula auto-fill (one sentence)', () => {
+  it('sends set_formula + fill_range straight through, so one call fills a column', async () => {
+    const proposeOperations = vi.fn(() => ({ ok: true as const, plan: EMPTY_PLAN }))
+    const deps = fakeDeps({ proposeOperations })
+    await executeWorkbookTool(
+      call('propose_operations', {
+        summary: 'fill the tax column',
+        operations: [
+          { op: 'set_formula', sheetId: 'sheet-1', address: 'C2', formula: '=B2*0.13' },
+          { op: 'fill_range', sheetId: 'sheet-1', source: 'C2', target: 'C2:C20' },
+        ],
+      }),
+      deps,
+    )
+    expect(proposeOperations).toHaveBeenCalledTimes(1)
+    const [operations] = proposeOperations.mock.calls[0] as unknown as [
+      { op: string; formula?: string; target?: string }[],
+    ]
+    expect(operations.map((o) => o.op)).toEqual(['set_formula', 'fill_range'])
+    expect(operations[0]?.formula).toBe('=B2*0.13')
+    // the relative reference shifts when the fill runs (see tests/fill-range.test.ts)
+    expect(operations[1]?.target).toBe('C2:C20')
+  })
+})
+describe('executeWorkbookTool: print and find & replace (one sentence, finished)', () => {
+  it('print_document passes the sheet scope, copies and duplex to the host', async () => {
+    const printDocument = vi.fn(async (_request: unknown) => ({ ok: true, pages: 3 }))
+    const deps = fakeDeps({ printDocument })
+    const result = await executeWorkbookTool(
+      call('print_document', { scope: 'workbook', copies: 2, duplex: 'longEdge', from: 1, to: 3 }),
+      deps,
+    )
+    expect(printDocument).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scope: 'workbook',
+        copies: 2,
+        duplex: 'longEdge',
+        pages: { from: 1, to: 3 },
+      }),
+    )
+    expect(result.output).toContain('已提交打印')
+  })
+
+  it('print_document says the person must choose when there is no printer', async () => {
+    const deps = fakeDeps({
+      printDocument: vi.fn(async (_request: unknown) => ({ ok: false, noPrinter: true })),
+    })
+    const result = await executeWorkbookTool(call('print_document', {}), deps)
+    expect(result.output).toContain('没有可用的打印机')
+    expect(result.isError).toBeFalsy()
+  })
+
+  it('find_replace reports the changed cell count', async () => {
+    const findReplace = vi.fn(async (_request: unknown) => ({ ok: true, changed: 7 }))
+    const deps = fakeDeps({ findReplace })
+    const result = await executeWorkbookTool(
+      call('find_replace', { find: 'Aid', replace: 'AID', lookIn: 'values' }),
+      deps,
+    )
+    expect(findReplace).toHaveBeenCalledWith(
+      expect.objectContaining({ find: 'Aid', replace: 'AID', lookIn: 'values' }),
+    )
+    expect(result.mutated).toBe(true)
+    expect(result.summary).toContain('7')
+  })
+
+  it('find_replace says nothing matched instead of claiming a change', async () => {
+    const deps = fakeDeps({
+      findReplace: vi.fn(async (_request: unknown) => ({ ok: true, changed: 0 })),
+    })
+    const result = await executeWorkbookTool(
+      call('find_replace', { find: 'absent', replace: 'x' }),
+      deps,
+    )
+    expect(result.mutated).toBe(false)
+    expect(result.output).toContain('没有找到')
+  })
+})

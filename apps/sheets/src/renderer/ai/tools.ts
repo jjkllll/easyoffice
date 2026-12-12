@@ -255,6 +255,34 @@ export interface SheetsSkillDeps {
    * worksheet; docx/pdf/md from content) into the default save folder and
    * open it in a new tab (ai/create-document.ts). */
   createDocument?(request: CreateDocumentToolRequest): Promise<CreateDocumentToolOutcome>
+  /**
+   * print_document: lays the sheet out as printed pages and spools them, the
+   * same job the Print dialog runs. No printer installed returns noPrinter so
+   * the host can open the dialog and let the person choose.
+   */
+  printDocument?(request: {
+    scope?: 'active' | 'workbook'
+    copies?: number
+    duplex?: 'simplex' | 'longEdge' | 'shortEdge'
+    printer?: string
+    /** 1-based inclusive page range of the built job */
+    pages?: { from: number; to: number }
+    collate?: boolean
+  }): Promise<{ ok: boolean; error?: string; noPrinter?: boolean; pages?: number }>
+  /**
+   * find_replace over the workbook's cell text and formulas: what the Find &
+   * Replace dialog does for "look in: values/formulas", one call, with the
+   * number of cells it changed.
+   */
+  findReplace?(request: {
+    find: string
+    replace: string
+    /** values (default) or formulas */
+    lookIn?: 'values' | 'formulas'
+    matchCase?: boolean
+    wholeCell?: boolean
+    sheetId?: string
+  }): Promise<{ ok: boolean; changed: number; error?: string }>
 }
 
 const MAX_READ_ADDRESSES = 100
@@ -494,6 +522,45 @@ export const WORKBOOK_TOOLS: AgentToolDef[] = [
         },
       },
       required: ['address'],
+    },
+  },
+  {
+    name: 'print_document',
+    description:
+      'Print the workbook (the same layout the Print dialog produces) in one sentence: ' +
+      'scope "active" (default) or "workbook"; copies 1..99; duplex "simplex" | "longEdge" | "shortEdge"; ' +
+      'printer by name (omit = system default); pages {from,to} (1-based, inclusive). ' +
+      'When the machine has no printer the print dialog opens so the person chooses — say that, never claim a printout.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        scope: { type: 'string', enum: ['active', 'workbook'] },
+        copies: { type: 'integer' },
+        duplex: { type: 'string', enum: ['simplex', 'longEdge', 'shortEdge'] },
+        printer: { type: 'string' },
+        from: { type: 'integer', description: 'first page (1-based)' },
+        to: { type: 'integer', description: 'last page (1-based)' },
+      },
+    },
+  },
+  {
+    name: 'find_replace',
+    description:
+      'Find and replace over the workbook in one call and report how many cells changed. ' +
+      'lookIn "values" (default) matches displayed values; "formulas" matches the formula text. ' +
+      'wholeCell true matches the entire cell only. Use it for "把所有的 Aid 改成 AID" style requests; ' +
+      'the change is one undo step and the workbook is saved with the rest of the turn.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        find: { type: 'string' },
+        replace: { type: 'string' },
+        lookIn: { type: 'string', enum: ['values', 'formulas'] },
+        matchCase: { type: 'boolean' },
+        wholeCell: { type: 'boolean' },
+        sheetId: { type: 'string', description: 'limit to one sheet (default: all sheets)' },
+      },
+      required: ['find', 'replace'],
     },
   },
   {
@@ -1327,6 +1394,73 @@ export function executeWorkbookTool(
       }
       const outcome = deps.traceDependents(parsed.sheetId, parsed.address)
       return outcome instanceof Promise ? outcome.then(finish) : finish(outcome)
+    }
+
+    case 'print_document': {
+      if (!deps.printDocument) return fail('打印', '当前界面没有接上打印通道')
+      // the async work goes through a promise: this switch stays synchronous
+      return (async (): Promise<ToolExecution> => {
+        const from = Number(call.input.from ?? 0)
+        const to = Number(call.input.to ?? 0)
+        const pages =
+          Number.isInteger(from) && Number.isInteger(to) && from > 0 && to >= from
+            ? { from, to }
+            : undefined
+        const outcome = await deps.printDocument!({
+          scope: call.input.scope === 'workbook' ? 'workbook' : 'active',
+          copies: Number(call.input.copies ?? 1),
+          duplex:
+            call.input.duplex === 'longEdge'
+              ? 'longEdge'
+              : call.input.duplex === 'shortEdge'
+                ? 'shortEdge'
+                : 'simplex',
+          ...(typeof call.input.printer === 'string' ? { printer: call.input.printer } : {}),
+          ...(pages ? { pages } : {}),
+        })
+        if (outcome.noPrinter) {
+          return {
+            output: '没有可用的打印机：已打开打印对话框，请让用户选择打印机 / 导出 PDF / 取消。',
+            mutated: false,
+            summary: '无打印机，已打开对话框',
+          }
+        }
+        if (!outcome.ok) return fail('打印', outcome.error ?? '打印失败')
+        return {
+          output: `已提交打印${outcome.pages ? `（${outcome.pages} 页）` : ''}，任务已进入打印队列。`,
+          mutated: false,
+          summary: '打印',
+        }
+      })()
+    }
+
+    case 'find_replace': {
+      if (!deps.findReplace) return fail('查找替换', '当前界面没有接上查找替换通道')
+      const find = String(call.input.find ?? '')
+      if (!find) return fail('查找替换', 'find must not be empty')
+      return (async (): Promise<ToolExecution> => {
+        const outcome = await deps.findReplace!({
+          find,
+          replace: String(call.input.replace ?? ''),
+          lookIn: call.input.lookIn === 'formulas' ? 'formulas' : 'values',
+          matchCase: call.input.matchCase === true,
+          wholeCell: call.input.wholeCell === true,
+          ...(typeof call.input.sheetId === 'string' ? { sheetId: call.input.sheetId } : {}),
+        })
+        if (!outcome.ok) return fail('查找替换', outcome.error ?? '查找替换失败')
+        if (outcome.changed === 0) {
+          return {
+            output: `没有找到「${find}」，工作簿未改动。`,
+            mutated: false,
+            summary: '查找替换：0 处',
+          }
+        }
+        return {
+          output: `已替换 ${outcome.changed} 个单元格（"${find}" → "${String(call.input.replace ?? '')}"），可撤销。`,
+          mutated: true,
+          summary: `查找替换 ${outcome.changed} 处`,
+        }
+      })()
     }
 
     case 'propose_operations': {

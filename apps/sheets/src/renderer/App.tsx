@@ -122,7 +122,7 @@ import {
   type Workbook,
 } from '@univerjs/core'
 import { FormulaExecutedStateType } from '@univerjs/engine-formula'
-import { FindReplaceController, IFindReplaceService } from '@univerjs/find-replace'
+import { FindBy, FindReplaceController, IFindReplaceService } from '@univerjs/find-replace'
 import { ILayoutService } from '@univerjs/ui'
 import { UniverSheetsConditionalFormattingPreset } from '@univerjs/preset-sheets-conditional-formatting'
 import UniverPresetSheetsConditionalFormattingEnUS from '@univerjs/preset-sheets-conditional-formatting/locales/en-US'
@@ -2310,6 +2310,80 @@ export function App({
       redactions: () => redactionIndexRef.current ?? NO_REDACTIONS,
       proposeOperations,
       createDocument: (request) => createAiDocument({ univerRef, lazyWorkbookRef }, request),
+      /**
+       * print_document: the Print dialog's own job (page setup included), run
+       * without the dialog. No printer installed opens the dialog instead, so
+       * the person chooses a printer / exports a PDF.
+       */
+      printDocument: async (request) => {
+        const host = await openPrintPreviewHost(pageLayoutContext())
+        if (!host) return { ok: false, error: t('appPageLayoutUnavailable') }
+        const printers = await host.listPrinters().catch(() => [])
+        if (printers.length === 0) {
+          setPrintHost(host)
+          return { ok: false, noPrinter: true }
+        }
+        let device: string | null = null
+        if (request.printer) {
+          const wanted = request.printer.trim().toLowerCase()
+          const hit =
+            printers.find((p) => p.name.toLowerCase() === wanted) ??
+            printers.find((p) => p.displayName.toLowerCase() === wanted) ??
+            printers.find(
+              (p) =>
+                p.name.toLowerCase().includes(wanted) ||
+                p.displayName.toLowerCase().includes(wanted),
+            )
+          // a named printer that is not installed is the person's decision too
+          if (!hit) {
+            setPrintHost(host)
+            return { ok: false, noPrinter: true }
+          }
+          device = hit.name
+        }
+        try {
+          const job = await host.buildJob(request.scope === 'workbook' ? 'workbook' : 'active', {})
+          const result = await host.printRaw(job, {
+            deviceName: device,
+            copies: Math.max(1, Math.min(99, Number(request.copies ?? 1))),
+            collate: request.collate ?? true,
+            duplex: request.duplex ?? null,
+            pages: request.pages ?? null,
+          })
+          if (!result.ok) return { ok: false, error: result.error ?? t('appPrintCanceled') }
+          return { ok: true, pages: job.pageCount }
+        } catch (error) {
+          return {
+            ok: false,
+            error: error instanceof PrintError ? error.message : String(error),
+          }
+        }
+      },
+      /**
+       * find_replace: Univer's own find & replace session, run headlessly —
+       * same matching, same undo granularity as the dialog.
+       */
+      findReplace: async (request) => {
+        const service = univerRef.current?.univer.__getInjector().get(IFindReplaceService)
+        if (!service) return { ok: false, changed: 0, error: t('appWorkbookNotReady') }
+        try {
+          service.changeFindString(request.find)
+          service.changeInputtingFindString(request.find)
+          if (request.matchCase !== undefined) service.changeCaseSensitive(request.matchCase)
+          if (request.wholeCell !== undefined) service.changeMatchesTheWholeCell(request.wholeCell)
+          service.changeFindBy(
+            request.lookIn === 'formulas' ? FindBy.FORMULA : FindBy.VALUE,
+          )
+          service.start(true)
+          service.find()
+          service.changeReplaceString(request.replace)
+          const result = await service.replaceAll()
+          service.terminate()
+          return { ok: true, changed: result?.success ?? 0 }
+        } catch (error) {
+          return { ok: false, changed: 0, error: String(error) }
+        }
+      },
     }
   }
 

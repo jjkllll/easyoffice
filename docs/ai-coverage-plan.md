@@ -266,3 +266,43 @@ P1 起，`tools/check-ai-coverage.mjs` 增加每个 app 的**命令→工具映�
 - `tests/ai-tools.test.ts` 新增 6 条：打印参数传递、无打印机、越界页码、替换 2 处（含计数）、无匹配、save_as 路径校验 → **161 通过**
 - PDF typecheck / build 通过
 - 已知与本轮无关的既有失败（改动前后同样失败）：`auto-rename-copy.test.ts`（Windows 无硬链接的移动）、`save-pdf.test.ts` 的 AcroForm 签名关联
+## P3 完成：表格（打印、查找替换、公式填充验收）
+
+### 打印
+
+- `PrintPreviewHost` 新增 `printRaw(job, output)`：返回原始结果（`{ok, error}`），`print()` 在它之上给状态消息。AI 需要的是结果而不是提示语。
+- 工具 `print_document({scope, copies, duplex, printer, from, to})`：
+  - `openPrintPreviewHost` → `buildJob('active'|'workbook')` → `printRaw`，**与打印对话框同一套版式**（页面设置、打印区域、标题行全部生效）
+  - 无打印机（或指定打印机不存在）→ 回 `noPrinter` 并**打开打印对话框**
+  - 返回实际页数（如「已提交打印（3 页）」）
+
+### 查找替换
+
+- 工具 `find_replace({find, replace, lookIn, matchCase, wholeCell, sheetId})`：走 Univer 的 `IFindReplaceService`（`changeFindString` → `start` → `find` → `changeReplaceString` → `replaceAll` → `terminate`），**与对话框同语义、同撤销粒度**；回 `replaceAll()` 的 `success` 计数；0 处明说「没有找到」。
+- `lookIn` 映射 `FindBy.VALUE / FindBy.FORMULA`；`wholeCell` → `changeMatchesTheWholeCell`。
+
+### 公式/内容自动填充：本来就具备，本轮补验收
+
+- 现有能力：`set_formula`、`fill_range`（把公式/序列向下填充整列，相对引用自动平移，`$` 锚定不动）、`copy_range`、`add_table`、`pivot`、`set_data_validation`、`format_range` …
+- 参考平移到位的证明：`tests/fill-range.test.ts` 断言 `A2:=B2*2` 向下填充到 A2:A4 后为 `=B2*2 / =B3*2 / =B4*2`
+- 本轮新增 AI 路径验收：一句话「C 列 =B×0.13 税额填到第 20 行」→ `propose_operations` 收到 `set_formula` + `fill_range C2:C20` 原样透传
+
+### 提示词
+
+- `prompts/base.md` 增加：打印与查找替换是工具不是 op；参数从句子取；无打印机要如实说；替换涉及格式时改用 `propose_operations`。
+
+### 验证
+
+- `tests/workbook-skill-tools.test.ts` 新增 5 条（打印参数/无打印机/替换计数/无匹配/公式填充透传）→ **87 通过**
+- sheets typecheck / build 通过
+
+## 进度
+
+| 阶段 | 状态 |
+|---|---|
+| P1a/b（文档：命令总线、查找替换、打印、自动保存、参数层） | ✅ |
+| P1c 文档表格 op | ⏸ 暂缓 |
+| P2 PDF（打印、替换、另存为） | ✅ |
+| **P3 表格（打印、替换、公式填充验收）** | ✅ |
+| P4 演示（打印/导出、替换、验收） | 待做 |
+| P5 每界面 10 条一句话 e2e + 覆盖率门禁 | 待做 |

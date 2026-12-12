@@ -447,6 +447,9 @@ export interface PrintPreviewHost {
   listPrinters(): Promise<PrinterInfo[]>
   /// Resolve with the status message to show.
   print(job: PrintJob, output: PrintOutputSettings): Promise<string>
+  /// The raw result behind print(), for callers that must report success/failure
+  /// themselves (the agent's print_document): no status message is set.
+  printRaw(job: PrintJob, output: PrintOutputSettings): Promise<{ ok: boolean; error?: string }>
   exportPdf(job: PrintJob, pages: PrintOutputSettings['pages']): Promise<string>
   /// Persists one dialog setting as a Page Layout command (`orientation:landscape`).
   applySetting(rest: string): void
@@ -532,7 +535,7 @@ export function createPrintPreviewHost(ctx: PageLayoutContext): PrintPreviewHost
       return { documents, fileName: `${baseName}.pdf`, pageCount }
     },
     listPrinters: () => window.desktopApi.listPrinters(),
-    async print(job, output) {
+    async printRaw(job, output) {
       const request = printRequest(job.documents, job.fileName, include(output.pages))
       const result = await window.desktopApi.printWorkbook({
         ...request,
@@ -541,6 +544,10 @@ export function createPrintPreviewHost(ctx: PageLayoutContext): PrintPreviewHost
         collate: output.collate,
         ...(output.duplex === null ? {} : { duplex: output.duplex }),
       })
+      return result.ok ? { ok: true } : { ok: false, ...(result.error ? { error: result.error } : {}) }
+    },
+    async print(job, output) {
+      const result = await this.printRaw(job, output)
       if (result.ok) return t('appPrintSent')
       return result.error === undefined ? t('appPrintCanceled') : t('appPrintFailed')
     },
