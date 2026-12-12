@@ -1,7 +1,17 @@
 import type { AiPanelPrefs } from '@easyoffice/ui'
 import type { Lang } from '@easyoffice/i18n'
-import type { AiSettings, AiStreamChunk, AiStreamRequest } from '@easyoffice/ai-provider'
-import type { PrintDuplex, PrintJobOptions, PrinterInfo } from '@easyoffice/electron-utils/print-job'
+import type {
+  AiSettings,
+  AiStreamChunk,
+  AiStreamRequest,
+  VoiceTranscribeAudio,
+  VoiceTranscribeResult,
+} from '@easyoffice/ai-provider'
+import type {
+  PrintDuplex,
+  PrintJobOptions,
+  PrinterInfo,
+} from '@easyoffice/electron-utils/print-job'
 import type { PrinterOption } from '@easyoffice/electron-utils/printer-options'
 import type { PrintLayout } from './print-layout'
 export type { PrintDuplex, PrintJobOptions, PrinterInfo }
@@ -1060,6 +1070,7 @@ export interface UserSkillEntry {
 
 export const AI_CHANNELS = {
   getSettings: 'ai:get-settings',
+  voiceTranscribe: 'home:voice-transcribe',
   setSettings: 'ai:set-settings',
   settingsChanged: 'ai:settings-changed',
   openModelSettings: 'ai:open-model-settings',
@@ -1318,6 +1329,8 @@ export interface PdfApi {
    *  clicks produce no DOM event here) — dismiss open popovers */
   onChromePressed(handler: () => void): () => void
   getAiSettings(): Promise<AiSettings>
+  /** one recorded take through the configured engine (composer microphone) */
+  voiceTranscribe(audio: VoiceTranscribeAudio): Promise<VoiceTranscribeResult>
   setAiSettings(settings: AiSettings): Promise<void>
   /** ai-settings.json was rewritten by any renderer; re-read it */
   onAiSettingsChanged(handler: () => void): () => void

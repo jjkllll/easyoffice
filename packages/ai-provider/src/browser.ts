@@ -37,6 +37,18 @@ export {
 } from './custom-profile'
 export type { ResolvedCustomProfile } from './custom-profile'
 export { endpointSupportsVision, getProviderAdapter, modelLacksVision } from './registry'
+export { pcmToWav } from './voice-transcribe'
+export { chunkHasSpeech, hasSpeechEnergy } from './speech-energy'
+export type { SpeechEnergyOptions } from './speech-energy'
+export type {
+  VoiceStreamErrorCode,
+  VoiceStreamPushResult,
+  VoiceStreamStartResult,
+  VoiceStreamStopResult,
+  VoiceTranscribeAudio,
+  VoiceTranscribeErrorCode,
+  VoiceTranscribeResult,
+} from './voice-transcribe'
 export { thinkingShapeFor, type ThinkingEffort, type ThinkingShape } from './thinking-effort'
 export {
   AI_MEDIA_PROVIDERS,
@@ -45,3 +57,38 @@ export {
   mediaAnalysisAvailable,
 } from './media'
 export { AI_SEARCH_PROVIDERS } from './search-settings'
+export {
+  DEFAULT_VOICE_MODEL_ID,
+  VOICE_CLOUD_MODELS,
+  VOICE_DOWNLOAD_SOURCES,
+  VOICE_ENGINES,
+  VOICE_MODEL_CATALOG,
+  VOICE_MODES,
+  VOICE_RUNTIMES,
+  defaultAiVoiceSettings,
+  findVoiceModel,
+  normalizeAiVoiceSettings,
+  voiceModelArchiveUrl,
+  voiceModelDownloadBytes,
+  voiceModelFileNames,
+  voiceModelFileUrl,
+  voiceModelLooksInstalled,
+  voiceModelRuntimeLabel,
+  voiceModelSelectable,
+} from './voice-settings'
+export type {
+  AiVoiceCloudSettings,
+  AiVoiceEngine,
+  VoiceDownloadSource,
+  AiVoiceInputSettings,
+  AiVoiceLocalSettings,
+  AiVoiceMode,
+  AiVoiceRuntime,
+  AiVoiceSettings,
+  VoiceModelFamily,
+  VoiceModelMeta,
+  VoiceModelRelease,
+  VoiceModelRole,
+  VoiceModelRuntime,
+  VoiceModelSource,
+} from './voice-settings'

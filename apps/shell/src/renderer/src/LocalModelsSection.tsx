@@ -1,12 +1,14 @@
 import { useI18n } from './locale'
+import { VoiceModelTable } from './VoiceModelTable'
 
 /**
  * Local model management: one row per kind of model the suite can run on this
  * machine, with the weight it needs and the runtime that executes it.
  *
- * This version is the management surface only — nothing is installed or
- * configured yet, and the actions say so instead of pretending. When the
- * installers land, this is where they attach.
+ * Speech input is the first kind with a real manager attached: its weights are
+ * downloaded, verified and deleted by VoiceModelTable (backed by the shell main
+ * process). The remaining kinds are still a management surface only and say so
+ * instead of pretending.
  */
 interface ModelKind {
   id: string
@@ -22,11 +24,8 @@ const KINDS: readonly ModelKind[] = [
     id: 'cutout',
     labelKey: 'lmKindCutout',
     runtime: 'onnxruntime-web (WASM)',
-    weights: [
-      { name: 'BiRefNet lite (ONNX)', size: '214 MB', note: 'lmCutoutNote' },
-    ],
+    weights: [{ name: 'BiRefNet lite (ONNX)', size: '214 MB', note: 'lmCutoutNote' }],
   },
-  { id: 'speech', labelKey: 'lmKindSpeech', runtime: null, weights: [] },
   { id: 'decision', labelKey: 'lmKindDecision', runtime: null, weights: [] },
   { id: 'language', labelKey: 'lmKindLanguage', runtime: null, weights: [] },
   { id: 'image', labelKey: 'lmKindImage', runtime: null, weights: [] },
@@ -39,6 +38,9 @@ export function LocalModelsSection(): React.JSX.Element {
     <div className="set-local-models">
       <h3 className="set-h">{t('lmTitle')}</h3>
       <p className="set-hint">{t('lmIntro')}</p>
+
+      <h4 className="set-voice-head">{t('lmKindSpeech')}</h4>
+      <VoiceModelTable />
 
       <div className="lm-table" role="table" aria-label={t('lmTitle')}>
         <div className="lm-head" role="row">

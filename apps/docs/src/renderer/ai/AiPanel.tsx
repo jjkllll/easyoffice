@@ -95,7 +95,14 @@ import { boundChatHistory } from './chat-retention'
 import { createElectronTransport } from './transport'
 import { useI18n, t as tModule, aiLangDirective, type StringKey } from '../i18n/locale'
 import { createFileNav, Markdown } from '@easyoffice/ui'
-import { AiComposer, AiScopeQuote, AiTypingIndicator, type AiScopeQuoteData } from '@easyoffice/ui'
+import {
+  AI_VOICE_LABELS,
+  AiComposer,
+  AiScopeQuote,
+  AiTypingIndicator,
+  useVoiceSettings,
+  type AiScopeQuoteData,
+} from '@easyoffice/ui'
 import { GensparkMark } from '../components/icons'
 import sendEnterOn from '../assets/send-enter-on.png'
 import sendEnterOff from '../assets/send-enter-off.png'
@@ -386,7 +393,6 @@ export function AiPanel({
   onRevisions,
   reviewEntries = EMPTY_REVIEW,
   onOpenMacroEditor,
-  onOpenMacroManager,
   activeReviewIndex = -1,
   onRevisionSelect,
   onRevisionRange,
@@ -396,6 +402,8 @@ export function AiPanel({
   const isRtl = lang === 'ar' || lang === 'he'
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
+  /** Settings › Voice input: microphone on/off and sentence auto-send */
+  const voiceSettings = useVoiceSettings(window.desktop)
   /** messages queued while a reply runs; the pump re-runs them through runWith on settle */
   const msgQueue = useChatRunQueue<{
     attachments: AttachmentMeta[]
@@ -2001,6 +2009,30 @@ export function AiPanel({
           onSend={run}
           onStop={cancel}
           onPasteFiles={(files) => void onPasteFiles(files)}
+          voice={
+            voiceSettings.enabled
+              ? {
+                  labels: AI_VOICE_LABELS[lang],
+                  transcribe: (take) => window.desktop.voiceTranscribe(take),
+                  onText: (text) => setInput((prev) => (prev ? `${prev} ${text}` : text)),
+                  ...(voiceSettings.autoCommit
+                    ? { sendAfterText: (text: string) => void runWith(text) }
+                    : {}),
+                  ...(voiceSettings.engine === 'local' && voiceSettings.mode === 'streaming'
+                    ? {
+                        stream: {
+                          start: () => window.desktop.voiceStreamStart(),
+                          push: (sessionId: string, pcm: Float32Array, sampleRate: number) =>
+                            window.desktop.voiceStreamPush(sessionId, pcm, sampleRate),
+                          stop: (sessionId: string) => window.desktop.voiceStreamStop(sessionId),
+                          cancel: (sessionId: string) =>
+                            void window.desktop.voiceStreamCancel(sessionId),
+                        },
+                      }
+                    : {}),
+                }
+              : undefined
+          }
           footerStart={
             <>
               <AiModelPicker bridge={MODEL_BRIDGE} lang={lang} />

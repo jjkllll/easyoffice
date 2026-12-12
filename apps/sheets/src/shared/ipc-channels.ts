@@ -132,6 +132,12 @@ export const IPC_CHANNELS = {
   aiOpenModelSettings: 'ai:open-model-settings',
   aiChat: 'ai:chat',
   aiStream: 'ai:stream',
+  /// speech input: the shared handlers docs-main registers for every window type
+  voiceTranscribe: 'home:voice-transcribe',
+  voiceStreamStart: 'home:voice-stream-start',
+  voiceStreamPush: 'home:voice-stream-push',
+  voiceStreamStop: 'home:voice-stream-stop',
+  voiceStreamCancel: 'home:voice-stream-cancel',
   aiStreamCancel: 'ai:stream-cancel',
   aiStreamChunk: 'ai:stream-chunk',
   aiGskStatus: 'ai:gsk-status',

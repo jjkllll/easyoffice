@@ -23,17 +23,17 @@
     "@easyoffice/agent-core": "*",
     "@easyoffice/ai-provider": "*",
     "@easyoffice/ai-search": "*",
+    "@easyoffice/cli": "*",
     "@easyoffice/docs": "*",
     "@easyoffice/docx-engine": "*",
     "@easyoffice/electron-utils": "*",
-    "@easyoffice/cli": "*",
     "@easyoffice/i18n": "*",
     "@easyoffice/pipelines": "*",
     "@easyoffice/pptx-engine": "*",
     "@easyoffice/pptx-render": "*",
+    "@easyoffice/project-store": "*",
     "@easyoffice/sheets": "*",
     "@easyoffice/slides": "*",
-    "@easyoffice/project-store": "*",
     "@easyoffice/ui": "*",
     "@easyoffice/xlsx-gateway": "*",
     "@modelcontextprotocol/sdk": "^1.32.1",
@@ -52,5 +52,10 @@
     "vite": "^7.3.7",
     "vitest": "^4.1.12"
   },
-  "author": "EasyOffice"
+  "author": "EasyOffice",
+  "dependencies": {
+    "sherpa-onnx-node": "^2.0.4",
+    "tar-stream": "^3.3.0",
+    "unbzip2-stream": "^1.4.3"
+  }
 }

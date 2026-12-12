@@ -30,6 +30,9 @@ declare global {
       pathForFile: (file: File) => string
       onOpenPath: (listener: (path: string) => void) => () => void
       getAiSettings: () => Promise<unknown>
+      onAiSettingsChanged: (handler: () => void) => () => void
+      /** one recorded take through the configured speech engine */
+      voiceTranscribe: (audio: unknown) => Promise<unknown>
       aiStream: (request: unknown) => Promise<void>
       aiStreamCancel: (requestId: string) => Promise<void>
       onAiStream: (listener: (chunk: unknown) => void) => () => void

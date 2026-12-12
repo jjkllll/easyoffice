@@ -6,6 +6,8 @@ import type {
   AiStreamChunk,
   AiStreamRequest,
   GenSparkAccountStatus,
+  VoiceTranscribeAudio,
+  VoiceTranscribeResult,
 } from '@easyoffice/ai-provider'
 
 export const HTML_CHANNELS = {
@@ -130,6 +132,7 @@ export type SaveHtmlResult =
 /** AI channels are app-wide shared ipcMain handlers (shell registers via docs-main registerAiIpc); pass-through only */
 export const AI_CHANNELS = {
   getSettings: 'ai:get-settings',
+  voiceTranscribe: 'home:voice-transcribe',
   setSettings: 'ai:set-settings',
   settingsChanged: 'ai:settings-changed',
   openModelSettings: 'ai:open-model-settings',
@@ -305,6 +308,8 @@ export interface HtmlApi {
    *  clicks produce no DOM event here) — dismiss open popovers */
   onChromePressed(handler: () => void): () => void
   getAiSettings(): Promise<AiSettings>
+  /** one recorded take through the configured engine (composer microphone) */
+  voiceTranscribe(audio: VoiceTranscribeAudio): Promise<VoiceTranscribeResult>
   setAiSettings(settings: AiSettings): Promise<void>
   /** ai-settings.json was rewritten by any renderer; re-read it */
   onAiSettingsChanged(handler: () => void): () => void

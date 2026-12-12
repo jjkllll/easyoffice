@@ -9,9 +9,11 @@ import {
   AiComposer,
   AiQueueStrip,
   AI_QUEUE_LABELS,
+  AI_VOICE_LABELS,
   AiScopeQuote,
   AiTypingIndicator,
   AiUsageChip,
+  useVoiceSettings,
   type AiScopeQuoteData,
   type AiTokenUsageView,
   useChatRunQueue,
@@ -206,6 +208,8 @@ export function AiChatPanel({
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   const stickToBottomRef = useRef(true)
   const [dragOver, setDragOver] = useState(false)
+  /** Settings › Voice input: microphone on/off and sentence auto-send */
+  const voiceSettings = useVoiceSettings(window.desktopApi)
   const [macroEditor, setMacroEditor] = useState<{ open: boolean; draft: string | null }>({
     open: false,
     draft: null,
@@ -801,6 +805,35 @@ export function AiChatPanel({
             </>
           }
           value={prompt}
+          voice={
+            voiceSettings.enabled
+              ? {
+                  labels: AI_VOICE_LABELS[lang],
+                  transcribe: (take) => window.desktopApi.voiceTranscribe(take),
+                  onText: (text) => onPromptChange(prompt ? `${prompt} ${text}` : text),
+                  ...(voiceSettings.autoCommit
+                    ? {
+                        sendAfterText: (text: string) => {
+                          onPromptChange(text)
+                          onSend(text)
+                        },
+                      }
+                    : {}),
+                  ...(voiceSettings.engine === 'local' && voiceSettings.mode === 'streaming'
+                    ? {
+                        stream: {
+                          start: () => window.desktopApi.voiceStreamStart(),
+                          push: (sessionId: string, pcm: Float32Array, sampleRate: number) =>
+                            window.desktopApi.voiceStreamPush(sessionId, pcm, sampleRate),
+                          stop: (sessionId: string) => window.desktopApi.voiceStreamStop(sessionId),
+                          cancel: (sessionId: string) =>
+                            void window.desktopApi.voiceStreamCancel(sessionId),
+                        },
+                      }
+                    : {}),
+                }
+              : undefined
+          }
           busy={aiBusy}
           placeholder={t(hasContent ? 'aiComposerPlaceholder' : 'aiComposerPlaceholderBuild')}
           hintIdle={t('aiHintIdle')}

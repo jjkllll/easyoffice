@@ -2,6 +2,7 @@ import { normalizeCustomProfile } from './custom-profile'
 import { resolveCustomEndpoints } from './custom-endpoints'
 import { defaultAiMediaSettings, resolveAiMediaSettings } from './media'
 import { defaultAiSearchSettings, resolveAiSearchSettings } from './search-settings'
+import { defaultAiVoiceSettings, normalizeAiVoiceSettings } from './voice-settings'
 import type { AiProviderId, AiProviderMeta, AiSettings, LegacyAiSettings } from './types'
 
 /**
@@ -567,6 +568,7 @@ export function defaultAiSettings(
     gskToolsEnabled: true,
     media: defaultAiMediaSettings(),
     search: defaultAiSearchSettings(),
+    voice: defaultAiVoiceSettings(),
   }
 }
 
@@ -717,6 +719,9 @@ function migrateRetiredModels(providers: AiSettings['providers']): AiSettings['p
  */
 export function resolveAiSettings(stored: unknown, defaults: AiSettings): AiSettings {
   const settings = (isRecord(stored) ? stored : {}) as Partial<AiSettings> & LegacyAiSettings
+  // the voice block is self-contained: normalize it here so both return paths
+  // below carry it (a legacy file has no voice and keeps the defaults)
+  const voice = normalizeAiVoiceSettings(settings.voice ?? defaults.voice)
   const storedProviders = isRecord(settings.providers) ? settings.providers : undefined
   if (!storedProviders) {
     if (settings.apiKey) {
@@ -726,7 +731,7 @@ export function resolveAiSettings(stored: unknown, defaults: AiSettings): AiSett
         baseUrl: str(settings.baseUrl) || 'https://api.openai.com/v1',
       }
     }
-    return resolveCustomEndpoints(defaults)
+    return resolveCustomEndpoints({ ...defaults, voice })
   }
   return resolveCustomEndpoints({
     provider: settings.provider ?? defaults.provider,
@@ -740,6 +745,7 @@ export function resolveAiSettings(stored: unknown, defaults: AiSettings): AiSett
     gskToolsEnabled: settings.gskToolsEnabled ?? defaults.gskToolsEnabled ?? true,
     media: resolveAiMediaSettings(settings.media ?? defaults.media),
     search: resolveAiSearchSettings(settings.search ?? defaults.search),
+    voice,
     // clamped on read: a hand-edited settings file with an absurd cap must not be
     // forwarded to the endpoint verbatim
     ...(settings.maxOutputTokens !== undefined || defaults.maxOutputTokens !== undefined

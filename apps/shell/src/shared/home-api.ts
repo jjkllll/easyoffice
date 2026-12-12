@@ -11,6 +11,11 @@ import type {
   AiStreamChunk,
   AiStreamRequest,
   CodexModelCatalog,
+  VoiceStreamPushResult,
+  VoiceStreamStartResult,
+  VoiceStreamStopResult,
+  VoiceTranscribeAudio,
+  VoiceTranscribeResult,
 } from '@easyoffice/ai-provider'
 import type { UpdateChannel, UpdateUiState } from './update-api'
 import type {
@@ -268,6 +273,47 @@ export interface UserSkillEntry {
   description: string
   relevant: boolean
 }
+
+// ── Speech input (Settings › Voice) ─────────────────────────────────
+// The pane reads the catalog state from disk on every open; downloads push
+// progress over one broadcast channel instead of a per-request reply.
+
+export interface VoiceModelState {
+  id: string
+  installed: boolean
+  /** files exist but do not form a usable model (failed extraction, half delete) */
+  broken: boolean
+  bytes: number
+  /** bytes kept from an interrupted download; the next attempt resumes them */
+  partialBytes: number
+}
+
+export interface VoiceCatalogSnapshot {
+  /** userData/voice-models */
+  root: string
+  totalBytes: number
+  /** available bytes on the model volume; 0 when the platform cannot report it */
+  freeBytes: number
+  models: VoiceModelState[]
+  /** route the last probe picked, null while nothing has been downloaded yet */
+  downloadRoute: 'github' | 'cn' | null
+}
+
+export type VoiceProgress =
+  | { modelId: string; phase: 'download'; received: number; total: number }
+  | { modelId: string; phase: 'extract' }
+  | { modelId: string; phase: 'done' }
+  | { modelId: string; phase: 'cancelled' }
+  | { modelId: string; phase: 'error'; error: string }
+
+export type {
+  VoiceStreamPushResult,
+  VoiceStreamStartResult,
+  VoiceStreamStopResult,
+  VoiceTranscribeAudio,
+  VoiceTranscribeErrorCode,
+  VoiceTranscribeResult,
+} from '@easyoffice/ai-provider'
 
 export interface HomeApi {
   /** unified recents across document types, newest first (paged) */
@@ -537,6 +583,35 @@ export interface HomeApi {
   testAiSettings(settings: AiSettings): Promise<AiChatResponse>
   /** image generation / media analysis provider catalog */
   getAiMediaProviders(): AiMediaProviderMeta[]
+  /** speech-input model catalog with each row's on-disk state */
+  getVoiceCatalog(): Promise<VoiceCatalogSnapshot>
+  /** download one catalog model (archive + extract + prune); resolves with its state */
+  voiceDownload(modelId: string, source?: 'auto' | 'github' | 'cn'): Promise<VoiceModelState>
+  /** abort an in-flight download for one model */
+  voiceCancel(modelId: string): Promise<void>
+  /** re-check one model's files on disk */
+  voiceVerifyModel(modelId: string): Promise<VoiceModelState | null>
+  /** remove one model from disk (clears the saved selection when it was current) */
+  voiceDeleteModel(modelId: string): Promise<VoiceModelState>
+  /** copy a folder the user already has into the model directory; null when cancelled */
+  voiceImportModel(modelId: string): Promise<VoiceModelState | null>
+  /** open the model directory in the file manager */
+  openVoiceModelDir(): Promise<void>
+  /** run one recorded take through the configured engine (mic button + settings test) */
+  voiceTranscribe(audio: VoiceTranscribeAudio): Promise<VoiceTranscribeResult>
+  /** start a live dictation session on the local streaming model */
+  voiceStreamStart(settings?: AiSettings): Promise<VoiceStreamStartResult>
+  /** push 16 kHz samples; returns the partial text and/or a finished sentence */
+  voiceStreamPush(
+    sessionId: string,
+    pcm: Float32Array,
+    sampleRate: number,
+  ): Promise<VoiceStreamPushResult>
+  /** flush the last sentence and close the session */
+  voiceStreamStop(sessionId: string): Promise<VoiceStreamStopResult>
+  voiceStreamCancel(sessionId: string): Promise<void>
+  /** download / extract progress for every open settings window */
+  onVoiceProgress(handler: (progress: VoiceProgress) => void): () => void
   /** credential check for a (possibly unsaved) media provider; genspark reports the gsk login state */
   testAiMediaSettings(input: {
     provider: AiMediaProviderId
@@ -760,6 +835,19 @@ export const HOME_CHANNELS = {
   setAuthorName: 'home:set-author-name',
   getAiPanelPrefs: 'home:get-ai-panel-prefs',
   setAiPanelPrefs: 'home:set-ai-panel-prefs',
+  voiceCatalog: 'home:voice-catalog',
+  voiceDownload: 'home:voice-download',
+  voiceCancel: 'home:voice-cancel',
+  voiceVerify: 'home:voice-verify',
+  voiceDelete: 'home:voice-delete',
+  voiceImport: 'home:voice-import',
+  voiceOpenDir: 'home:voice-open-dir',
+  voiceTranscribe: 'home:voice-transcribe',
+  voiceProgress: 'home:voice-progress',
+  voiceStreamStart: 'home:voice-stream-start',
+  voiceStreamPush: 'home:voice-stream-push',
+  voiceStreamStop: 'home:voice-stream-stop',
+  voiceStreamCancel: 'home:voice-stream-cancel',
   getDefaultSaveDir: 'home:get-default-save-dir',
   getDefaultAppStatus: 'home:get-default-app-status',
   setDefaultApp: 'home:set-default-app',

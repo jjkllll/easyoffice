@@ -178,6 +178,11 @@ import type {
   AiStreamChunk,
   AiStreamRequest,
   GenSparkAccountStatus,
+  VoiceStreamPushResult,
+  VoiceStreamStartResult,
+  VoiceStreamStopResult,
+  VoiceTranscribeAudio,
+  VoiceTranscribeResult,
 } from '@easyoffice/ai-provider'
 import type { HeadlessExportTarget } from '@easyoffice/electron-utils/headless-export'
 import type { FaceVerticalMetrics } from '@easyoffice/font-metrics'
@@ -196,6 +201,11 @@ export type {
   AiStreamChunk,
   AiStreamRequest,
   GenSparkAccountStatus,
+  VoiceStreamPushResult,
+  VoiceStreamStartResult,
+  VoiceStreamStopResult,
+  VoiceTranscribeAudio,
+  VoiceTranscribeResult,
 } from '@easyoffice/ai-provider'
 export { AI_PROVIDERS } from '@easyoffice/ai-provider/browser'
 
@@ -692,6 +702,17 @@ export interface DesktopApi {
   fontAliases(names: readonly string[]): Promise<Record<string, readonly string[]>>
   getAiSettings(): Promise<AiSettings>
   setAiSettings(settings: AiSettings): Promise<void>
+  /** one recorded take through the configured engine (composer microphone) */
+  voiceTranscribe(audio: VoiceTranscribeAudio): Promise<VoiceTranscribeResult>
+  /** live dictation on the local streaming model */
+  voiceStreamStart(settings?: AiSettings): Promise<VoiceStreamStartResult>
+  voiceStreamPush(
+    sessionId: string,
+    pcm: Float32Array,
+    sampleRate: number,
+  ): Promise<VoiceStreamPushResult>
+  voiceStreamStop(sessionId: string): Promise<VoiceStreamStopResult>
+  voiceStreamCancel(sessionId: string): Promise<void>
   /** ai-settings.json was rewritten by any renderer; re-read it */
   onAiSettingsChanged(handler: () => void): () => void
   /** shell only: switch to Home and open Settings › AI Model (rejects in standalone) */

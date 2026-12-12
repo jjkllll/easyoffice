@@ -21158,3 +21158,40 @@ span[data-ea-brackets='curly']::after {
 .table-border-painting th {
   cursor: crosshair;
 }
+
+/* voice input: the microphone lives beside send and turns red while live */
+.ai-send-btn.ai-voice-btn {
+  color: inherit;
+}
+
+.ai-send-btn.ai-voice-btn.is-recording {
+  color: var(--danger);
+  animation: ai-voice-pulse 1.4s ease-in-out infinite;
+}
+
+.ai-send-btn.ai-voice-btn:disabled {
+  opacity: 0.6;
+}
+
+@keyframes ai-voice-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.ai-voice-error {
+  color: var(--danger);
+  padding: 0 12px 4px;
+}
+
+/* live dictation: the running hypothesis, revised as the model catches up */
+.ai-voice-partial {
+  padding: 0 12px 2px;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  font-style: italic;
+}

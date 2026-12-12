@@ -16,6 +16,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 import { normalizeCustomProfile } from './custom-profile'
+import { normalizeAiVoiceSettings } from './voice-settings'
 import { isThinkingEffort } from './thinking-effort'
 import { AI_PROVIDER_ADAPTERS, normalizeBaseUrl } from './registry'
 import type {
@@ -244,5 +245,8 @@ export function sanitizeAiSettings(input: unknown): AiSettings | null {
   if (typeof raw.search === 'object' && raw.search !== null && !Array.isArray(raw.search)) {
     settings.search = raw.search as AiSettings['search']
   }
+  // speech input: the normalizer owns the enums, the clamps, the URL scheme and
+  // the API key length, so a hand-crafted payload cannot widen any of them
+  if (raw.voice !== undefined) settings.voice = normalizeAiVoiceSettings(raw.voice)
   return settings
 }

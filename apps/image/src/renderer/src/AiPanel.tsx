@@ -1,11 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AiComposer } from '@easyoffice/ui'
+import { AI_VOICE_LABELS, AiComposer, useVoiceSettings } from '@easyoffice/ui'
+import type { VoiceTranscribeResult } from '@easyoffice/ai-provider/browser'
 import { AgentLoop, createIpcTransport } from '@easyoffice/agent-core'
 import type { AiSettings } from '@easyoffice/ai-provider'
 import '@easyoffice/ui/macro-bar.css'
 import { createImageSkill, type ImageSkillHost } from './ai-skill'
 import { ImageMacroBar } from './macros/ImageMacroBar'
 import { ImageMacroEditor } from './macros/ImageMacroEditor'
+
+/** The image app has no i18n table of its own: it only needs the master switch. */
+const VOICE_BRIDGE = {
+  getAiSettings: async () =>
+    ((await window.imageApi?.getAiSettings?.()) ?? null) as {
+      voice?: { enabled?: boolean }
+    } | null,
+  onAiSettingsChanged: (handler: () => void) =>
+    window.imageApi?.onAiSettingsChanged?.(handler) ?? (() => {}),
+}
 
 interface Bubble {
   id: string
@@ -36,6 +47,7 @@ export function ImageAiPanel({
   onPresetConsumed?: () => void
 }): React.JSX.Element {
   const [draft, setDraft] = useState('')
+  const voiceSettings = useVoiceSettings(VOICE_BRIDGE)
   const [messages, setMessages] = useState<Bubble[]>([])
   const [macroEditor, setMacroEditor] = useState<{ open: boolean; draft: string | null }>({
     open: false,
@@ -119,29 +131,36 @@ export function ImageAiPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const send = useCallback(() => {
-    const text = draft.trim()
-    const loop = loopRef.current
-    if (!text || !loop || loop.busy) return
-    if (!settingsRef.current) {
+  const send = useCallback(
+    (textOverride?: string) => {
+      const text = (textOverride ?? draft).trim()
+      const loop = loopRef.current
+      if (!text || !loop || loop.busy) return
+      if (!settingsRef.current) {
+        setMessages((list) => [
+          ...list,
+          {
+            id: crypto.randomUUID(),
+            role: 'assistant',
+            text: '请先在设置里配置 AI 模型（BYOK）。',
+          },
+        ])
+        return
+      }
+      const assistantId = crypto.randomUUID()
+      runRef.current = { assistantId, answer: '' }
+      setDraft('')
+      setBusy(true)
+      setStatus('')
       setMessages((list) => [
         ...list,
-        { id: crypto.randomUUID(), role: 'assistant', text: '请先在设置里配置 AI 模型（BYOK）。' },
+        { id: crypto.randomUUID(), role: 'user', text },
+        { id: assistantId, role: 'assistant', text: '' },
       ])
-      return
-    }
-    const assistantId = crypto.randomUUID()
-    runRef.current = { assistantId, answer: '' }
-    setDraft('')
-    setBusy(true)
-    setStatus('')
-    setMessages((list) => [
-      ...list,
-      { id: crypto.randomUUID(), role: 'user', text },
-      { id: assistantId, role: 'assistant', text: '' },
-    ])
-    loop.run(text)
-  }, [draft])
+      loop.run(text)
+    },
+    [draft],
+  )
 
   // a preset from the ribbon lands in the composer and is sent right away
   useEffect(() => {
@@ -221,6 +240,19 @@ export function ImageAiPanel({
           onClose={() => setMacroEditor({ open: false, draft: null })}
         />
         <AiComposer
+          voice={
+            voiceSettings.enabled
+              ? {
+                  labels: AI_VOICE_LABELS.zh,
+                  transcribe: async (take) =>
+                    (await window.imageApi?.voiceTranscribe?.(take)) as VoiceTranscribeResult,
+                  onText: (text) => setDraft((prev) => (prev ? `${prev} ${text}` : text)),
+                  ...(voiceSettings.autoCommit
+                    ? { sendAfterText: (text: string) => send(text) }
+                    : {}),
+                }
+              : undefined
+          }
           value={draft}
           busy={busy}
           placeholder="描述想要的修改，或询问这张图"

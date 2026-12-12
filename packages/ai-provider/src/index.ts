@@ -118,6 +118,56 @@ export { isAiNetworkError } from './network-error'
 export { isAiOverloadedError } from './overload-error'
 export { isAiRegionBlockedError } from './region-error'
 export { parseOutputCapRejection } from './output-cap'
+export {
+  DEFAULT_VOICE_MODEL_ID,
+  VOICE_CLOUD_MODELS,
+  VOICE_DOWNLOAD_SOURCES,
+  VOICE_ENGINES,
+  VOICE_MODEL_CATALOG,
+  VOICE_MODES,
+  VOICE_RUNTIMES,
+  defaultAiVoiceSettings,
+  findVoiceModel,
+  normalizeAiVoiceSettings,
+  voiceModelArchiveUrl,
+  voiceModelDownloadBytes,
+  voiceModelFileNames,
+  voiceModelFileUrl,
+  voiceModelLooksInstalled,
+  voiceModelRuntimeLabel,
+  voiceModelSelectable,
+} from './voice-settings'
+export { pruneVoiceModelTree, voiceModelExtractRoot } from './voice-model-files'
+export { pcmToWav } from './voice-transcribe'
+export { chunkHasSpeech, hasSpeechEnergy } from './speech-energy'
+export type { SpeechEnergyOptions } from './speech-energy'
+export type {
+  VoiceStreamErrorCode,
+  VoiceStreamPushResult,
+  VoiceStreamStartResult,
+  VoiceStreamStopResult,
+  VoiceTranscribeAudio,
+  VoiceTranscribeErrorCode,
+  VoiceTranscribeResult,
+} from './voice-transcribe'
+export { voiceModelRecognizerSetup, voiceModelSetupFor } from './voice-model-setup'
+export type { VoiceRecognizerSetup } from './voice-model-setup'
+export type {
+  AiVoiceCloudSettings,
+  AiVoiceEngine,
+  VoiceDownloadSource,
+  AiVoiceInputSettings,
+  AiVoiceLocalSettings,
+  AiVoiceMode,
+  AiVoiceRuntime,
+  AiVoiceSettings,
+  VoiceModelFamily,
+  VoiceModelMeta,
+  VoiceModelRelease,
+  VoiceModelRole,
+  VoiceModelRuntime,
+  VoiceModelSource,
+} from './voice-settings'
 export { AiCreditsError, sseLines, streamForProvider } from './stream'
 export type { StreamCallbacks } from './stream'
 export {

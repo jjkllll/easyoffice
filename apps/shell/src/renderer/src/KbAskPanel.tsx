@@ -18,8 +18,10 @@ import {
   type KbFileInfo,
 } from '@easyoffice/agent-core'
 import {
+  AI_VOICE_LABELS,
   AiComposer,
   AiModelPicker,
+  useVoiceSettings,
   type AiModelPickerBridge,
   AiSkillChips,
   AiSkillsMenu,
@@ -192,6 +194,7 @@ export function KbAskPanel({
   onOpenModelSettings: () => void
 }): React.JSX.Element {
   const { t, lang } = useI18n()
+  const voiceSettings = useVoiceSettings(window.aiOffice)
   const [messages, setMessages] = useState<AskMessage[]>([])
   const [draft, setDraft] = useState('')
   /** highlighted row in the @ mention list */
@@ -1085,6 +1088,35 @@ export function KbAskPanel({
             </div>
           ))}
         <AiComposer
+          voice={
+            voiceSettings.enabled
+              ? {
+                  labels: AI_VOICE_LABELS[lang],
+                  transcribe: (take) => window.aiOffice.voiceTranscribe(take),
+                  onText: (text) => setDraft((prev) => (prev ? `${prev} ${text}` : text)),
+                  ...(voiceSettings.autoCommit
+                    ? {
+                        sendAfterText: (text: string) => {
+                          setDraft('')
+                          void askWith(text)
+                        },
+                      }
+                    : {}),
+                  ...(voiceSettings.engine === 'local' && voiceSettings.mode === 'streaming'
+                    ? {
+                        stream: {
+                          start: () => window.aiOffice.voiceStreamStart(),
+                          push: (sessionId: string, pcm: Float32Array, sampleRate: number) =>
+                            window.aiOffice.voiceStreamPush(sessionId, pcm, sampleRate),
+                          stop: (sessionId: string) => window.aiOffice.voiceStreamStop(sessionId),
+                          cancel: (sessionId: string) =>
+                            void window.aiOffice.voiceStreamCancel(sessionId),
+                        },
+                      }
+                    : {}),
+                }
+              : undefined
+          }
           value={draft}
           busy={busy}
           placeholder={t('askPlaceholder')}

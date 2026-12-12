@@ -8,6 +8,10 @@ import type {
   AiSettings,
   AiStreamChunk,
   GenSparkAccountStatus,
+  VoiceStreamPushResult,
+  VoiceStreamStartResult,
+  VoiceStreamStopResult,
+  VoiceTranscribeResult,
 } from '@easyoffice/ai-provider'
 import type { ProjectApi } from '@easyoffice/project-store'
 import type {
@@ -736,6 +740,42 @@ const desktopApi: DesktopApi = {
   },
   async setAiSettings(settings) {
     await ipcRenderer.invoke(IPC_CHANNELS.aiSetSettings, settings)
+  },
+  async voiceTranscribe(audio) {
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.voiceTranscribe, audio)
+    if (!isRecord(result) || typeof result.ok !== 'boolean') {
+      throw new Error('Invalid transcription response.')
+    }
+    return result as unknown as VoiceTranscribeResult
+  },
+  async voiceStreamStart(settings) {
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.voiceStreamStart, settings)
+    if (!isRecord(result) || typeof result.ok !== 'boolean') {
+      throw new Error('Invalid dictation response.')
+    }
+    return result as unknown as VoiceStreamStartResult
+  },
+  async voiceStreamPush(sessionId, pcm, sampleRate) {
+    const result: unknown = await ipcRenderer.invoke(
+      IPC_CHANNELS.voiceStreamPush,
+      sessionId,
+      pcm,
+      sampleRate,
+    )
+    if (!isRecord(result) || typeof result.ok !== 'boolean') {
+      throw new Error('Invalid dictation response.')
+    }
+    return result as unknown as VoiceStreamPushResult
+  },
+  async voiceStreamStop(sessionId) {
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.voiceStreamStop, sessionId)
+    if (!isRecord(result) || typeof result.ok !== 'boolean') {
+      throw new Error('Invalid dictation response.')
+    }
+    return result as unknown as VoiceStreamStopResult
+  },
+  async voiceStreamCancel(sessionId) {
+    await ipcRenderer.invoke(IPC_CHANNELS.voiceStreamCancel, sessionId)
   },
   onAiSettingsChanged(handler) {
     const listener = () => handler()

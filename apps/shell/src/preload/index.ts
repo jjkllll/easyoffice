@@ -33,6 +33,13 @@ import type {
   FileSearchPage,
   FileSearchRerank,
   FileSearchSettings,
+  VoiceCatalogSnapshot,
+  VoiceStreamPushResult,
+  VoiceStreamStartResult,
+  VoiceStreamStopResult,
+  VoiceModelState,
+  VoiceProgress,
+  VoiceTranscribeResult,
 } from '../shared/home-api'
 import type { ProjectApi } from '@easyoffice/project-store'
 import { HOME_CHANNELS } from '../shared/home-api'
@@ -585,6 +592,43 @@ const homeApi: HomeApi = {
   async setAiPanelPrefs(patch) {
     return normalizeAiPanelPrefs(await ipcRenderer.invoke(HOME_CHANNELS.setAiPanelPrefs, patch))
   },
+  // speech input: the catalog lives on disk in the main process, downloads push
+  // progress over one broadcast channel
+  async getVoiceCatalog() {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.voiceCatalog)) as VoiceCatalogSnapshot
+  },
+  async voiceDownload(modelId, source) {
+    return (await ipcRenderer.invoke(
+      HOME_CHANNELS.voiceDownload,
+      modelId,
+      source,
+    )) as VoiceModelState
+  },
+  async voiceCancel(modelId) {
+    await ipcRenderer.invoke(HOME_CHANNELS.voiceCancel, modelId)
+  },
+  async voiceVerifyModel(modelId) {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.voiceVerify, modelId)) as VoiceModelState | null
+  },
+  async voiceDeleteModel(modelId) {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.voiceDelete, modelId)) as VoiceModelState
+  },
+  async voiceImportModel(modelId) {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.voiceImport, modelId)) as VoiceModelState | null
+  },
+  async openVoiceModelDir() {
+    await ipcRenderer.invoke(HOME_CHANNELS.voiceOpenDir)
+  },
+  async voiceTranscribe(audio) {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.voiceTranscribe, audio)) as VoiceTranscribeResult
+  },
+  onVoiceProgress(handler) {
+    const listener = (_event: IpcRendererEvent, progress: unknown) => {
+      if (progress && typeof progress === 'object') handler(progress as VoiceProgress)
+    }
+    ipcRenderer.on(HOME_CHANNELS.voiceProgress, listener)
+    return () => ipcRenderer.removeListener(HOME_CHANNELS.voiceProgress, listener)
+  },
   async getDefaultSaveDir() {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.getDefaultSaveDir)
     return typeof result === 'string' ? result : ''
@@ -658,6 +702,29 @@ const homeApi: HomeApi = {
     const listener = () => handler()
     ipcRenderer.on('ai:settings-changed', listener)
     return () => ipcRenderer.removeListener('ai:settings-changed', listener)
+  },
+  async voiceStreamStart(settings) {
+    return (await ipcRenderer.invoke(
+      HOME_CHANNELS.voiceStreamStart,
+      settings,
+    )) as VoiceStreamStartResult
+  },
+  async voiceStreamPush(sessionId, pcm, sampleRate) {
+    return (await ipcRenderer.invoke(
+      HOME_CHANNELS.voiceStreamPush,
+      sessionId,
+      pcm,
+      sampleRate,
+    )) as VoiceStreamPushResult
+  },
+  async voiceStreamStop(sessionId) {
+    return (await ipcRenderer.invoke(
+      HOME_CHANNELS.voiceStreamStop,
+      sessionId,
+    )) as VoiceStreamStopResult
+  },
+  async voiceStreamCancel(sessionId) {
+    await ipcRenderer.invoke(HOME_CHANNELS.voiceStreamCancel, sessionId)
   },
   async getAiSettings() {
     return (await ipcRenderer.invoke('ai:get-settings')) as AiSettings

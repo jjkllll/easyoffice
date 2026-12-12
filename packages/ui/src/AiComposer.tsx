@@ -1,10 +1,48 @@
-import React, { useEffect, useRef } from 'react'
-import { IconEnter, IconSend, IconStop } from './icons'
+import React, { useEffect, useRef, useState } from 'react'
+import { IconEnter, IconMic, IconSend, IconStop } from './icons'
 import { useAiPanelPrefs } from './ai-panel-prefs-store'
 import { useImeEnterGuard } from './ime-enter'
+import type { AiVoiceLabels } from './strings-ai-voice'
+import { useLiveCapture } from './use-live-capture'
+import { useVoiceRecorder, type VoiceTake } from './use-voice-recorder'
+import { VOICE_SAMPLE_RATE } from './voice-pcm'
+import { chunkHasSpeech, hasSpeechEnergy } from '@easyoffice/ai-provider/browser'
 
 // Keep in sync with the CSS `max-height` on `.ai-input-box textarea` (7 lines à 24px)
 const MAX_TEXTAREA_HEIGHT = 168
+
+/** What the composer needs to offer the microphone; absent = no button. */
+export interface AiComposerVoiceStream {
+  start(): Promise<{ ok: true; sessionId: string } | { ok: false; code: string; error: string }>
+  push(
+    sessionId: string,
+    pcm: Float32Array,
+    sampleRate: number,
+  ): Promise<
+    { ok: true; text: string; endpoint: string | null } | { ok: false; code: string; error: string }
+  >
+  stop(
+    sessionId: string,
+  ): Promise<{ ok: true; text: string } | { ok: false; code: string; error: string }>
+  cancel(sessionId: string): void
+}
+
+export interface AiComposerVoice {
+  readonly labels: AiVoiceLabels
+  /** hands the take to the configured engine; the composer inserts the text */
+  readonly transcribe: (
+    take: VoiceTake,
+  ) => Promise<{ ok: true; text: string } | { ok: false; code: string; error: string }>
+  /** called with the recognised text once the engine answers */
+  readonly onText: (text: string) => void
+  /**
+   * Settings › "send each sentence automatically": present only while that
+   * switch is on. Without it the transcript waits in the composer for Enter.
+   */
+  readonly sendAfterText?: (text: string) => void
+  /** live dictation; absent = one-shot transcription of the whole take */
+  readonly stream?: AiComposerVoiceStream
+}
 
 /**
  * The AI panel input box shared by docs and sheets: auto-growing textarea
@@ -38,6 +76,7 @@ export function AiComposer({
   onStop,
   onPasteFiles,
   onPasteText,
+  voice,
 }: {
   readonly value: string
   readonly busy: boolean
@@ -74,12 +113,156 @@ export function AiComposer({
   readonly onPasteFiles?: ((files: File[]) => void) | undefined
   /** first look at pasted text; return true to consume it (e.g. a base64 image turned into an attachment) */
   readonly onPasteText?: ((text: string) => boolean) | undefined
+  /** microphone button; omitted when voice input is disabled in Settings */
+  readonly voice?: AiComposerVoice | undefined
 }): React.JSX.Element {
   const innerRef = useRef<HTMLTextAreaElement | null>(null)
   const ref = textareaRef ?? innerRef
   const canSend = value.trim().length > 0 && !busy
   const ime = useImeEnterGuard()
   const { spellcheck } = useAiPanelPrefs()
+  const recorder = useVoiceRecorder()
+  const [voiceBusy, setVoiceBusy] = useState(false)
+  const [voiceError, setVoiceError] = useState<string | null>(null)
+  /** live partial text while a streaming take is in flight */
+  const [partial, setPartial] = useState('')
+  const sessionRef = useRef<string | null>(null)
+  /** did any pushed chunk carry speech-level audio? */
+  const spokeRef = useRef(false)
+  /** did this take produce any usable sentence (endpoint or final text)? */
+  const committedRef = useRef(false)
+  const pushChain = useRef<Promise<void>>(Promise.resolve())
+  const voiceRef = useRef(voice)
+  voiceRef.current = voice
+
+  const live = useLiveCapture((pcm) => {
+    const bridge = voiceRef.current?.stream
+    const sessionId = sessionRef.current
+    if (!bridge || !sessionId) return
+    if (chunkHasSpeech(pcm)) spokeRef.current = true
+    // the IPC round trips stay ordered: one push at a time
+    pushChain.current = pushChain.current
+      .then(async () => {
+        const update = await bridge.push(sessionId, pcm, VOICE_SAMPLE_RATE)
+        if (!update.ok) {
+          setVoiceError(update.error)
+          return
+        }
+        if (update.text) setPartial(update.text)
+        if (update.endpoint) {
+          setPartial('')
+          committedRef.current = true
+          voiceRef.current?.onText(update.endpoint)
+          voiceRef.current?.sendAfterText?.(update.endpoint)
+        }
+      })
+      .catch(() => {})
+  })
+
+  const handleMic = async () => {
+    if (!voice) return
+    if (voice.stream) {
+      const bridge = voice.stream
+      if (live.capturing) {
+        // stop capturing, then let the engine flush the last sentence
+        live.stop()
+        const sessionId = sessionRef.current
+        sessionRef.current = null
+        setVoiceBusy(true)
+        await pushChain.current
+        try {
+          if (sessionId) {
+            const result = await bridge.stop(sessionId)
+            if (result.ok) {
+              if (result.text) {
+                committedRef.current = true
+                voice.onText(result.text)
+                voice.sendAfterText?.(result.text)
+              } else if (!spokeRef.current || !committedRef.current) {
+                // nothing usable came back: never leave the user guessing
+                setVoiceError(voice.labels.noSpeech)
+              }
+            } else {
+              setVoiceError(result.error)
+            }
+          }
+        } finally {
+          setPartial('')
+          setVoiceBusy(false)
+        }
+        return
+      }
+      setVoiceError(null)
+      setVoiceBusy(true)
+      committedRef.current = false
+      try {
+        spokeRef.current = false
+        const started = await bridge.start()
+        if (!started.ok) {
+          setVoiceError(
+            started.code === 'not-configured' ? voice.labels.setupNeeded : started.error,
+          )
+          return
+        }
+        sessionRef.current = started.sessionId
+        if (!(await live.start())) {
+          bridge.cancel(started.sessionId)
+          sessionRef.current = null
+          setVoiceError(voice.labels.noMic)
+        }
+      } finally {
+        setVoiceBusy(false)
+      }
+      return
+    }
+    if (recorder.recording) {
+      const take = await recorder.stop()
+      if (!take) {
+        setVoiceError(voice.labels.failed)
+        return
+      }
+      if (!hasSpeechEnergy(take.pcm, take.sampleRate)) {
+        // silence/room tone: models hallucinate text here, so bail out first
+        setVoiceError(voice.labels.noSpeech)
+        return
+      }
+      setVoiceBusy(true)
+      setVoiceError(null)
+      try {
+        const result = await voice.transcribe(take)
+        if (result.ok) {
+          const text = result.text.trim()
+          if (text) {
+            voice.onText(text)
+            // only when the user turned sentence auto-send on
+            voice.sendAfterText?.(text)
+          } else setVoiceError(voice.labels.failed)
+        } else {
+          // unconfigured gets the actionable hint; a broken runtime or a vendor
+          // rejection shows its own reason (hiding it would look like "not set up")
+          setVoiceError(
+            result.code === 'not-configured'
+              ? voice.labels.setupNeeded
+              : result.error || voice.labels.failed,
+          )
+        }
+      } catch (err) {
+        setVoiceError(err instanceof Error ? err.message : voice.labels.failed)
+      } finally {
+        setVoiceBusy(false)
+      }
+      return
+    }
+    setVoiceError(null)
+    if (!(await recorder.start())) setVoiceError(voice.labels.noMic)
+  }
+
+  useEffect(() => {
+    return () => {
+      const sessionId = sessionRef.current
+      if (sessionId) voiceRef.current?.stream?.cancel(sessionId)
+    }
+  }, [])
 
   // auto-grow up to ~6 lines; empty clears the inline height outright so the
   // CSS min-height governs (a hidden-at-measure pass can leave a stale value).
@@ -115,6 +298,18 @@ export function AiComposer({
             if (ime.isImeConfirm(e.nativeEvent)) return
             if (canSend) onSend()
             else if (busy && onQueue) onQueue()
+          } else if (e.key === 'Escape' && (recorder.recording || live.capturing)) {
+            // a live take is discarded before Esc reaches the running reply
+            e.preventDefault()
+            if (live.capturing) {
+              live.cancel()
+              const sessionId = sessionRef.current
+              sessionRef.current = null
+              if (sessionId) voice?.stream?.cancel(sessionId)
+              setPartial('')
+            } else {
+              recorder.cancel()
+            }
           } else if (e.key === 'Escape' && busy) {
             e.preventDefault()
             onStop()
@@ -132,12 +327,47 @@ export function AiComposer({
           if (text && onPasteText?.(text)) e.preventDefault()
         }}
       />
+      {partial && (
+        <div className="ai-input-hint ai-voice-partial" aria-live="polite">
+          {partial}
+        </div>
+      )}
+      {voiceError && (
+        <div className="ai-input-hint ai-voice-error" role="alert">
+          {voiceError}
+        </div>
+      )}
       <div className="ai-input-footer">
         {footerStart}
         {!iconOnly && (
           <span className="ai-input-hint" title={busy ? undefined : hintIdleTitle}>
             {busy ? hintBusy : hintIdle}
           </span>
+        )}
+        {voice && (
+          <button
+            type="button"
+            className={`ai-send-btn ai-voice-btn${recorder.recording || live.capturing ? ' is-recording' : ''}`}
+            onClick={() => void handleMic()}
+            disabled={voiceBusy}
+            aria-pressed={recorder.recording || live.capturing}
+            title={
+              voiceBusy
+                ? voice.labels.transcribing
+                : recorder.recording || live.capturing
+                  ? voice.labels.recording
+                  : voice.labels.start
+            }
+            aria-label={
+              voiceBusy
+                ? voice.labels.transcribing
+                : recorder.recording || live.capturing
+                  ? voice.labels.recording
+                  : voice.labels.start
+            }
+          >
+            <IconMic size={16} />
+          </button>
         )}
         {busy ? (
           <button

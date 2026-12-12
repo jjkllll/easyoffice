@@ -136,6 +136,7 @@ const api: PdfApi = {
     return () => ipcRenderer.removeListener('app:chrome-pressed', listener)
   },
   getAiSettings: () => ipcRenderer.invoke(AI_CHANNELS.getSettings),
+  voiceTranscribe: (audio) => ipcRenderer.invoke(AI_CHANNELS.voiceTranscribe, audio),
   setAiSettings: (settings) => ipcRenderer.invoke(AI_CHANNELS.setSettings, settings),
   onAiSettingsChanged: (handler) => {
     const listener = () => handler()

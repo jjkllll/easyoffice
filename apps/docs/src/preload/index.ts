@@ -263,6 +263,13 @@ const api: DesktopApi = {
   },
   getAiSettings: () => ipcRenderer.invoke('ai:get-settings'),
   setAiSettings: (settings: AiSettings) => ipcRenderer.invoke('ai:set-settings', settings),
+  // the speech-input handlers are registered once for every window type
+  voiceTranscribe: (audio) => ipcRenderer.invoke('home:voice-transcribe', audio),
+  voiceStreamStart: (settings) => ipcRenderer.invoke('home:voice-stream-start', settings),
+  voiceStreamPush: (sessionId, pcm, sampleRate) =>
+    ipcRenderer.invoke('home:voice-stream-push', sessionId, pcm, sampleRate),
+  voiceStreamStop: (sessionId) => ipcRenderer.invoke('home:voice-stream-stop', sessionId),
+  voiceStreamCancel: (sessionId) => ipcRenderer.invoke('home:voice-stream-cancel', sessionId),
   onAiSettingsChanged: (handler) => {
     const listener = () => handler()
     ipcRenderer.on('ai:settings-changed', listener)

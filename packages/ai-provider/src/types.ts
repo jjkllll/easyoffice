@@ -1,4 +1,5 @@
 import type { AgentMessage, AgentToolCall, AgentToolDef } from '@easyoffice/agent-core'
+import type { AiVoiceSettings } from './voice-settings'
 
 export type AiProviderId =
   | 'genspark'
@@ -283,6 +284,11 @@ export interface AiSettings {
   media?: AiMediaSettings | undefined
   /** web/image search backend; absent means Genspark (gsk when signed in, then the free chain) */
   search?: AiSearchSettings | undefined
+  /**
+   * Speech input: cloud transcription API or the local model catalog.
+   * Absent (pre-voice settings files) means disabled defaults.
+   */
+  voice?: AiVoiceSettings | undefined
   /**
    * Genspark cloud tools (web/image search via gsk, image generation, media
    * analysis). Default true; false makes tools skip the gsk backend entirely

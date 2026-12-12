@@ -23,6 +23,7 @@ import {
 } from '@easyoffice/agent-core'
 import { imageGenerationAvailable, type AiSettings } from '@easyoffice/ai-provider/browser'
 import {
+  AI_VOICE_LABELS,
   AiComposer,
   AiQueueStrip,
   AI_QUEUE_LABELS,
@@ -33,6 +34,7 @@ import {
   createFileNav,
   Markdown,
   useChatRunQueue,
+  useVoiceSettings,
   type AiScopeQuoteData,
   type AiTokenUsageView,
 } from '@easyoffice/ui'
@@ -184,6 +186,7 @@ export function AiPanel({
   onQueueConsume?: (qids: string[]) => void
 }): ReactElement {
   const { lang, t } = useI18n()
+  const voiceSettings = useVoiceSettings(window.markdownApi)
   const [macroEditor, setMacroEditor] = useState<{ open: boolean; draft: string | null }>({
     open: false,
     draft: null,
@@ -1172,6 +1175,18 @@ export function AiPanel({
           }
           onQueue={enqueueDraft}
           queuePlaceholder={AI_QUEUE_LABELS[lang].queuePlaceholder}
+          voice={
+            voiceSettings.enabled
+              ? {
+                  labels: AI_VOICE_LABELS[lang],
+                  transcribe: (take) => window.markdownApi.voiceTranscribe(take),
+                  onText: (text) => setPrompt((prev) => (prev ? `${prev} ${text}` : text)),
+                  ...(voiceSettings.autoCommit
+                    ? { sendAfterText: (text: string) => send(text, undefined, undefined, true) }
+                    : {}),
+                }
+              : undefined
+          }
           value={prompt}
           busy={busy}
           header={

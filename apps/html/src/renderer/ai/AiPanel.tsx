@@ -22,6 +22,7 @@ import { imageGenerationAvailable } from '@easyoffice/ai-provider/browser'
 import { ATTACHMENT_IMAGE_EXTS } from '../../shared/ipc'
 import type { AttachmentAddResult, AttachmentMeta } from '../../shared/ipc'
 import {
+  AI_VOICE_LABELS,
   AiComposer,
   AiQueueStrip,
   AI_QUEUE_LABELS,
@@ -32,6 +33,7 @@ import {
   createFileNav,
   Markdown,
   useChatRunQueue,
+  useVoiceSettings,
   type AiScopeQuoteData,
   type AiTokenUsageView,
 } from '@easyoffice/ui'
@@ -301,6 +303,7 @@ export function AiPanel({
   onCollapse: () => void
 }): ReactElement {
   const { lang, t } = useI18n()
+  const voiceSettings = useVoiceSettings(window.htmlApi)
   const [macroEditor, setMacroEditor] = useState<{ open: boolean; draft: string | null }>({
     open: false,
     draft: null,
@@ -1645,6 +1648,21 @@ export function AiPanel({
           }
           onQueue={enqueueDraft}
           queuePlaceholder={AI_QUEUE_LABELS[lang].queuePlaceholder}
+          voice={
+            voiceSettings.enabled
+              ? {
+                  labels: AI_VOICE_LABELS[lang],
+                  transcribe: (take) => window.htmlApi.voiceTranscribe(take),
+                  onText: (text) => setPrompt((prev) => (prev ? `${prev} ${text}` : text)),
+                  ...(voiceSettings.autoCommit
+                    ? {
+                        sendAfterText: (text: string) =>
+                          send(text, undefined, false, undefined, undefined, true),
+                      }
+                    : {}),
+                }
+              : undefined
+          }
           value={prompt}
           busy={busy}
           placeholder={t('aiComposerPlaceholder')}

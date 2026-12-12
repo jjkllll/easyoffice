@@ -59,9 +59,7 @@ contextBridge.exposeInMainWorld('imageApi', {
     id: string,
   ): Promise<{ ok: boolean; error?: string; downloaded?: boolean; size?: string }> =>
     ipcRenderer.invoke('image:ai-model-download', id),
-  onAiModelProgress: (
-    listener: (progress: AiModelProgress) => void,
-  ): (() => void) => {
+  onAiModelProgress: (listener: (progress: AiModelProgress) => void): (() => void) => {
     const handler = (_event: unknown, progress: AiModelProgress): void => listener(progress)
     ipcRenderer.on('image:ai-model-progress', handler)
     return () => ipcRenderer.removeListener('image:ai-model-progress', handler)
@@ -77,6 +75,13 @@ contextBridge.exposeInMainWorld('imageApi', {
 
   // ---- AI (the shell registers these channels once for every window type) ----
   getAiSettings: (): Promise<unknown> => ipcRenderer.invoke('ai:get-settings'),
+  onAiSettingsChanged: (handler: () => void) => {
+    const listener = () => handler()
+    ipcRenderer.on('ai:settings-changed', listener)
+    return () => ipcRenderer.removeListener('ai:settings-changed', listener)
+  },
+  voiceTranscribe: (audio: unknown): Promise<unknown> =>
+    ipcRenderer.invoke('home:voice-transcribe', audio),
   aiStream: (request: unknown): Promise<void> => ipcRenderer.invoke('ai:stream', request),
   aiStreamCancel: (requestId: string): Promise<void> =>
     ipcRenderer.invoke('ai:stream-cancel', requestId),

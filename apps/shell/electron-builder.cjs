@@ -621,6 +621,26 @@ const FILE_ASSOCIATIONS = [
   },
 ]
 
+// speech recognition: the sherpa-onnx addon + its prebuilt platform binary are
+// native modules, so they ride in Resources/voice-runtime and are required from
+// there at runtime (voice-engine.ts falls back to that path in a packaged app).
+// The platform package follows the build host's architecture.
+const VOICE_RUNTIME_ARCH = process.arch
+const VOICE_RUNTIME_PLATFORM =
+  process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'darwin' : 'linux'
+const voiceRuntimeResources = [
+  {
+    from: '../../node_modules/sherpa-onnx-node',
+    to: 'voice-runtime/node_modules/sherpa-onnx-node',
+    filter: ['**/*'],
+  },
+  {
+    from: `../../node_modules/sherpa-onnx-${VOICE_RUNTIME_PLATFORM}-${VOICE_RUNTIME_ARCH}`,
+    to: `voice-runtime/node_modules/sherpa-onnx-${VOICE_RUNTIME_PLATFORM}-${VOICE_RUNTIME_ARCH}`,
+    filter: ['**/*'],
+  },
+]
+
 const config = {
   appId: 'com.easyoffice.app',
   productName: 'EasyOffice',
@@ -778,6 +798,7 @@ const config = {
         from: '../sheets/native/xlsx-engine/target/release/xlsx-sidecar',
         to: 'native/xlsx-sidecar',
       },
+      ...voiceRuntimeResources,
     ],
   },
   win: {
@@ -802,6 +823,7 @@ const config = {
         to: 'shell-new',
         filter: ['*.docx', '*.xlsx', '*.pptx'],
       },
+      ...voiceRuntimeResources,
     ],
   },
   // Unlike win (which cross-compiles the sidecar to an explicit target
@@ -868,6 +890,7 @@ const config = {
         to: 'shell-new',
         filter: ['*.docx', '*.xlsx', '*.pptx'],
       },
+      ...voiceRuntimeResources,
     ],
   },
   // Same "@easyoffice/shell" problem as executableName above: the default deb

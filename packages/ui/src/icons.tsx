@@ -49,6 +49,15 @@ export function IconEnter(props: IconProps) {
 }
 
 /** pencil for the queued-message edit action */
+export function IconMic(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="6" y="1.8" width="4" height="7.6" rx="2" />
+      <path d="M3.6 7.4a4.4 4.4 0 0 0 8.8 0M8 11.8v2.4M5.8 14.4h4.4" />
+    </Svg>
+  )
+}
+
 export function IconPencil(props: IconProps) {
   return (
     <Svg {...props}>
