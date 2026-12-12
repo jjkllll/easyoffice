@@ -15,6 +15,7 @@ import {
 } from '@tiptap/pm/tables'
 import type { CellBorder, CellBorders, StyleInfo, TableLook } from '@easyoffice/docx-engine'
 import type { Op, OpDef, OpResult, RunEnv, Target, TopBlock } from './ops'
+import { isFormulaInstr, setCellFormula } from '../editor/table-formula'
 
 /**
  * Structural table ops: rows, columns, merges, cell formatting and the table
@@ -771,6 +772,48 @@ export function tableOpDefs(h: TableOpHelpers): OpDef[] {
         return null
       },
       apply: runSetCellFormat,
+    },
+    {
+      name: 'tableFormula',
+      signature:
+        '{ op: "tableFormula", target, cell: { row, col }, formula: "=SUM(LEFT)" }  // put a Word formula in that cell (0-based grid coordinates): SUM/AVERAGE/COUNT/MAX/MIN/IF/ROUND/PRODUCT… over ABOVE/BELOW/LEFT/RIGHT or an address range; the cell shows the computed result and is recomputed when the table changes',
+      keys: ['cell', 'formula'],
+      target: 'required',
+      validate(op, where) {
+        const shape = h.validateShape(op, this, where)
+        if (shape) return shape
+        const range = checkRange(op.cell, where, 'cell')
+        if (range) return range
+        const formula = op.formula
+        if (typeof formula !== 'string' || !formula.trim()) {
+          return `${where}: formula must be a non-empty string like "=SUM(LEFT)"`
+        }
+        if (!isFormulaInstr(formula.startsWith('=') ? formula : `=${formula}`)) {
+          return `${where}: "${formula}" is not a formula this editor evaluates; start it with = (e.g. =SUM(ABOVE))`
+        }
+        return null
+      },
+      apply(op, env) {
+        const hit = tableTarget(op, env)
+        if (!hit) return noMatch(op.op)
+        const cell = op.cell as CellRange
+        const formula = String(op.formula ?? '')
+        const instr = formula.startsWith('=') ? formula : `=${formula}`
+        if (cell.row >= hit.map.height || cell.col >= hit.map.width) {
+          throw new Error(
+            `${op.op}: cell ${cell.row},${cell.col} out of range (${hit.map.height} rows x ${hit.map.width} cols)`,
+          )
+        }
+        const outcome = setCellFormula(env.tr, hit.pos, cell.row, cell.col, instr)
+        if (outcome === 'no-cell') return noMatch(op.op)
+        if (outcome === 'unsupported') {
+          throw new Error(
+            `${op.op}: "${instr}" is not a formula this editor evaluates (it keeps what the file had); use the supported subset, e.g. =SUM(LEFT), =AVERAGE(ABOVE), =ROUND(B2*0.13,2)`,
+          )
+        }
+        h.markChanged(env.tr, hit.pos, env.ctx)
+        return { op: op.op, matched: 1, changed: 1, skippedProtected: 0 }
+      },
     },
     {
       name: 'setTableStyle',

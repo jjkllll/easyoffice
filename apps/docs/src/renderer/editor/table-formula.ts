@@ -765,6 +765,44 @@ export function insertTableFormula(editor: Editor, instr: string): FormulaRefusa
   return null
 }
 
+
+/**
+ * Put `instr` in the table cell at grid slot (row, col), computed from the
+ * table around it, on the caller's own transaction — the coordinate-addressed
+ * sibling of insertTableFormula, so the agent can fill a cell by position
+ * instead of by caret. Returns false when the slot holds no cell of its own.
+ */
+export function setCellFormula(
+  tr: Transaction,
+  tablePos: number,
+  row: number,
+  col: number,
+  instr: string,
+): 'ok' | 'no-cell' | 'unsupported' {
+  const table = tr.doc.nodeAt(tablePos)
+  if (!table) return 'no-cell'
+  const { grid, map } = gridOf(table)
+  if (row < 0 || col < 0 || row >= map.height || col >= map.width) return 'no-cell'
+  const offset = map.map[row * map.width + col]
+  if (offset === undefined) return 'no-cell'
+  const continued =
+    (col > 0 && map.map[row * map.width + col - 1] === offset) ||
+    (row > 0 && map.map[(row - 1) * map.width + col] === offset)
+  if (continued) return 'no-cell'
+  const cell = table.nodeAt(offset)
+  if (!cell || cell.attrs.gridGap || cell.attrs.mergeGap) return 'no-cell'
+  const markType = tr.doc.type.schema.marks.instrField
+  if (!markType) return 'unsupported'
+  const text = formulaResult(instr, grid, { row, col }, bookmarkContext(tr.doc))
+  if (text === null) return 'unsupported'
+  // the cell's own content is replaced by the field: one cell holds one formula
+  const from = tablePos + offset + 1
+  const to = from + cell.content.size
+  const mark = markType.create({ instr: instr.trim(), dirty: false })
+  tr.replaceWith(from, to, tr.doc.type.schema.text(text, [mark]))
+  refreshTableFormulas(tr, (pos) => pos === tablePos)
+  return 'ok'
+}
 const tableFormulaKey = new PluginKey('tableFormula')
 
 /** the tables an edit touched from the inside or replaced one at a time: loading a document is not one */
