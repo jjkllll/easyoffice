@@ -113,3 +113,61 @@ P1 起，`tools/check-ai-coverage.mjs` 增加每个 app 的**命令→工具映�
 | P1c（新增） | 文档表格：`table_formula` 工具 + `<table>` 建表带数据 | 1 轮 |
 | P3 | 表格验收增加「公式填充/表头合计/条件格式」用例 | +0.5 轮 |
 | P4 | 演示验收增加「建表 + 填数据」 | +0.5 轮 |
+## 表格：现有能力与「不能一步完成」的缺口（核查）
+
+| 能力 | 文档(Word) | 表格(xlsx) | 演示(ppt) | 结论 |
+|---|---|---|---|---|
+| 建表并带数据 | ✅ `insert_content` 支持 `<table>/<th>/<tr>/<td>`，一步可建带内容的表 | ✅ `add_table` + `set_range` | ✅ `addTable` 规范操作（rows/cols） | 可一步 |
+| 单元格内容/公式 | ⚠️ 有 Word 公式引擎，但**无工具** | ✅ `set_formula`（相对引用由 `offsetFormulaRefs` 正确平移） | ✅ `setTableCell` | 文档缺工具 |
+| 加/删行列 | ❌ 仅 `run_command`，且要求**光标/选区在表内** | ✅ `insert_rows/delete_rows/insert_cols/delete_cols` | ✅ `tableStructure` | 文档不能一步 |
+| 合并/拆分单元格 | ❌ 命令 + 选区 | ✅ `merge_cells/unmerge_cells` | ✅ `tableMerge` | 文档不能一步 |
+| 列宽/行高/自适应/等分 | ❌ 命令 + 选区 | ✅ `set_col_width/set_row_height` | ✅ 脚本 | 文档不能一步 |
+| 单元格边框/底纹/对齐 | ❌ 无对应 op | ✅ `format_range` | ✅ `setTableStyle` | 文档缺 |
+| 重复标题行 | ❌ 命令 + 选区 | —（打印标题另设） | ✅ 脚本 | 文档不能一步 |
+| 表格样式/预设 | ❌ 仅命令 | ✅ `add_table` + `format_range` | ✅ `setTableStyle` | 文档缺 |
+| 表格转文本 / 文本转表格 | ❌ 仅命令（需选区） | — | — | 文档不能一步 |
+| 排序 / 筛选 | —（Word 表格也支持，未接） | ✅ `sort_range/set_filter` | — | 文档可选 |
+
+**根因**：文档的表格命令（32 条）全都靠**光标/选区在表内**来定位，而 Agent 没有“把光标放进某个单元格”的能力，所以即使有了 `run_command`，也只能「打开对话框」或「什么都不发生」。
+
+### P1c：给文档补一套「按坐标寻址」的表格操作
+
+不依赖光标，直接用 `blockIndex + row + col` 定位，一步完成：
+
+| 新 op | 参数 | 覆盖的原命令 |
+|---|---|---|
+| `insertTable` | `blockIndex`, `rows`, `cols`, `data?: string[][]`, `header: bool` | insert-table / insert-table-grid |
+| `tableRow` | `blockIndex`, `op: add\|delete`, `index`, `count` | table-insert-rows-above/below, table-delete-rows |
+| `tableColumn` | `blockIndex`, `op: add\|delete`, `index`, `count` | table-insert-cols-left/right, table-delete-columns |
+| `tableMerge` / `tableSplit` | `blockIndex`, `from:{row,col}`, `to:{row,col}` / `rows,cols` | table-merge-cells / table-split-cells |
+| `setTableCell` | `blockIndex`, `row`, `col`, `text?`, `bold?`, `align?`, `fill?`, `borders?` | table-cell-align / 边框底纹 |
+| `tableLayout` | `blockIndex`, `widths?: number[]`, `rowHeight?`, `autofit?: 'contents'\|'window'\|'fixed'`, `repeatHeader?: bool`, `distribute?: 'rows'\|'cols'` | 对应 6 条命令 |
+| `tableFormula` | `blockIndex`, `row`, `col`, `expr`(如 `=SUM(LEFT)`), `format?` | table-formula（复用现成 `insertTableFormula` + `refreshTableFormulas`） |
+| `tableToText` | `blockIndex`, `separator` | table-convert-to-text |
+
+其余（表格样式预设 `table-style/table-look/table-preset`、边框画笔）保留 `run_command` + 打开对应对话框，列为**例外**并写明理由。
+
+### 电子表格 / 演示：只补验收，不缺功能
+
+- 表格：`set_formula` + `fill_range`（相对引用已正确平移）+ `add_table` + `sort_range/set_filter/add_pivot/format_range` 都在；补 4 条验收（整列公式填充、合计行、条件格式、冻结+打印标题）
+- 演示：`addTable / setTableCell / tableStructure / tableMerge / setTableStyle` 都是规范操作；补 2 条验收（建表填数据、合并单元格）
+- PDF：只读文档，不做表格
+
+### 新增验收（表格）
+
+| 界面 | 一句话 | 断言 |
+|---|---|---|
+| 文档 | 「把表格加一列合计，用 SUM(LEFT)」 | 列数 +1，公式指令与缓存值正确 |
+| 文档 | 「合并第 2 行到第 3 行的前两列」 | 合并后网格正确、内容保留 |
+| 文档 | 「表格首行设为标题行并重复」 | `repeatHeader` 生效（保存后 XML 可验） |
+| 表格 | 「C2 写 =B2*0.13，向下填充到 C20」 | 20 个公式，引用逐行平移 |
+| 表格 | 「按销售额降序排序并筛选大于 1000」 | 排序结果 + 筛选条件 |
+| 演示 | 「第 2 页插入 3×4 表格填季度数据」 | 表格元素 + 单元格文本 |
+
+## 阶段调整（表格并入）
+
+| 阶段 | 内容 | 预估 |
+|---|---|---|
+| P1c | 文档表格 op 家族（8 个）+ `tableFormula` 工具 | 1.5–2 轮 |
+| P3 | 表格验收 4 条（无新功能） | +0.5 轮 |
+| P4 | 演示验收 2 条（无新功能） | +0.5 轮 |
