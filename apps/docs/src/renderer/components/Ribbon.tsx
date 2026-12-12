@@ -769,7 +769,16 @@ function RibbonInner({
       },
       run: (macro) => runDocsMacro(editor, macro),
       onNew: () => onOpenMacroEditor?.(),
-      onEdit: () => onOpenMacroEditor?.(),
+      onEdit: async (macro) => {
+        if (!macro) {
+          onOpenMacroEditor?.()
+          return
+        }
+        const bridge = window.macroApi
+        const list = bridge ? await bridge.list().catch(() => null) : null
+        const text = list?.macros.find((entry) => entry.macro.id === macro.id)?.text
+        onOpenMacroEditor?.(text ?? undefined)
+      },
       ...(window.macroApi
         ? { openFolder: (which: 'macros' | 'logs') => void window.macroApi?.openFolder(which) }
         : {}),

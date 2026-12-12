@@ -29,7 +29,10 @@ import type { ImageSkillHost } from './ai-skill'
 import {
   drawStroke,
   hitsText,
+  isShapePath,
+  type MarkPaint,
   type MarkPoint,
+  type MarkShape,
   type MarkTool,
   type StickerId,
   type Stroke,
@@ -130,7 +133,10 @@ export function App(): React.JSX.Element {
   const [filterPreset, setFilterPreset] = useState('original')
   const [filterStrength, setFilterStrength] = useState(100)
   /** marking: the strokes live in the op stack, these are the pen settings */
-  const [markTool, setMarkTool] = useState<MarkTool>('brush')
+  const [markShape, setMarkShape] = useState<MarkShape>('free')
+  const [markPaint, setMarkPaint] = useState<MarkPaint>('color')
+  /** text and sticker are placed objects, not painted paths */
+  const [markTool, setMarkTool] = useState<MarkTool>('paint')
   const [markColor, setMarkColor] = useState('#e53935')
   const [markSize, setMarkSize] = useState(8)
   const [markOpacity, setMarkOpacity] = useState(0.9)
@@ -490,7 +496,7 @@ export function App(): React.JSX.Element {
     pushHistory('调整颜色')
   }, [adjust, pushHistory, pushUndo])
 
-  /** the current pen as a stroke starting at `point` */
+  /** the current pen as a stroke starting at `point`: shape × content */
   const newStroke = useCallback(
     (point: MarkPoint): Stroke => ({
       tool: markTool,
@@ -500,9 +506,12 @@ export function App(): React.JSX.Element {
       points: [point],
       ...(markTool === 'text' ? { text: markText } : {}),
       ...(markTool === 'sticker' ? { sticker: markSticker } : {}),
-      ...(markTool === 'mosaic' ? { cell: Math.max(6, markSize * 2) } : {}),
+      ...(markTool === 'paint' ? { shape: markShape, paint: markPaint } : {}),
+      ...(markPaint === 'mosaic' || markPaint === 'spread'
+        ? { cell: Math.max(6, markSize * 2) }
+        : {}),
     }),
-    [markColor, markOpacity, markSize, markSticker, markText, markTool],
+    [markColor, markOpacity, markPaint, markShape, markSize, markSticker, markText, markTool],
   )
 
   /** document pixel under the pointer (the layer is scaled by the zoom) */
@@ -814,15 +823,10 @@ export function App(): React.JSX.Element {
       const current = draftRef.current
       if (!current) return
       const point = markPoint(event)
-      // shapes keep their two ends; the brush accumulates every sample
-      const points =
-        current.tool === 'rect' ||
-        current.tool === 'ellipse' ||
-        current.tool === 'line' ||
-        current.tool === 'arrow' ||
-        current.tool === 'mosaic'
-          ? [current.points[0] as MarkPoint, point]
-          : [...current.points, point]
+      // a shape keeps its two ends; the free path accumulates every sample
+      const points = isShapePath(current.shape)
+        ? [current.points[0] as MarkPoint, point]
+        : [...current.points, point]
       const next = { ...current, points }
       draftRef.current = next
       setDraftStroke(next)
@@ -1390,6 +1394,16 @@ export function App(): React.JSX.Element {
           {sideTab === 'mark' && (
             <MarkPanel
               tool={markTool}
+              shape={markShape}
+              paint={markPaint}
+              onShape={(next) => {
+                setMarkShape(next)
+                setMarkTool('paint')
+              }}
+              onPaint={(next) => {
+                setMarkPaint(next)
+                setMarkTool('paint')
+              }}
               color={markColor}
               size={markSize}
               opacity={markOpacity}

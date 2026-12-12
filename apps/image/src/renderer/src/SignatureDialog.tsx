@@ -52,7 +52,9 @@ export function SignatureDialog({
   const onDown = (event: React.PointerEvent<HTMLCanvasElement>): void => {
     event.currentTarget.setPointerCapture(event.pointerId)
     draft.current = {
-      tool: 'brush',
+      tool: 'paint',
+      shape: 'free',
+      paint: 'color',
       color: '#111111',
       size: penWidth,
       opacity: 1,

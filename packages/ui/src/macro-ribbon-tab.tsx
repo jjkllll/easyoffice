@@ -8,7 +8,8 @@ export interface MacroRibbonAdapter {
   list(): Promise<MacroDoc[]>
   run(macro: MacroDoc): Promise<MacroRunReport>
   onNew(): void
-  onEdit(macro?: MacroDoc): void
+  /** open the editor, optionally on one macro (undefined = pick in the editor) */
+  onEdit(macro?: MacroDoc): void | Promise<void>
   /** reveal the macro folder / its logs in the OS file manager */
   openFolder?(which: 'macros' | 'logs'): void
   /** whether the AI panel's quick-run bar is shown for this app */
@@ -82,81 +83,108 @@ export function MacroRibbonTab({
 
   const shown = macros.slice(0, MAX_CHIPS)
   const more = macros.length - shown.length
+  // the ribbon lists and manages this app's macros; running them stays with the
+  // AI panel's quick-run bar (and the home library for file macros)
+  void run
 
   return (
-    <div className="macro-ribbon">
-      <div className="macro-ribbon-group">
-        <div className="macro-ribbon-body">
+    <div className="macro-rb" role="group" aria-label={labels.title}>
+      <div className="macro-rb-group">
+        <div className="macro-rb-items">
           {shown.map((macro) => (
             <button
               key={macro.id}
               type="button"
-              className="macro-ribbon-big"
+              className="macro-rb-big"
               disabled={busy !== null}
               title={macro.description ?? macro.id}
-              onClick={() => void run(macro)}
+              onClick={() => void adapter.onEdit(macro)}
             >
-              <span className="macro-ribbon-big-name">{busy === macro.id ? '…' : macro.name}</span>
-              {macro.forEach && <span className="macro-ribbon-big-note">批量</span>}
+              <span className="macro-rb-icon" aria-hidden="true">
+                ▤
+              </span>
+              <span className="macro-rb-caption">{busy === macro.id ? '…' : macro.name}</span>
+              {macro.forEach && <span className="macro-rb-note">批量</span>}
             </button>
           ))}
           {more > 0 && (
-            <button type="button" className="macro-ribbon-big" onClick={() => adapter.onEdit()}>
-              <span className="macro-ribbon-big-name">+{more}</span>
+            <button type="button" className="macro-rb-big" onClick={() => adapter.onEdit()}>
+              <span className="macro-rb-icon" aria-hidden="true">
+                ⋯
+              </span>
+              <span className="macro-rb-caption">+{more}</span>
             </button>
           )}
-          {macros.length === 0 && <span className="macro-ribbon-empty">本界面还没有宏</span>}
+          {macros.length === 0 && <span className="macro-rb-empty">本界面还没有宏</span>}
         </div>
-        <div className="macro-ribbon-title">本界面宏</div>
+        <div className="macro-rb-label">本界面宏</div>
       </div>
 
-      <div className="macro-ribbon-group">
-        <div className="macro-ribbon-body">
-          <button type="button" className="macro-ribbon-btn" onClick={() => adapter.onNew()}>
-            {labels.newMacro}
+      <span className="macro-rb-sep" aria-hidden="true" />
+
+      <div className="macro-rb-group">
+        <div className="macro-rb-items">
+          <button type="button" className="macro-rb-big" onClick={() => adapter.onNew()}>
+            <span className="macro-rb-icon" aria-hidden="true">
+              ＋
+            </span>
+            <span className="macro-rb-caption">{labels.newMacro}</span>
           </button>
-          <button type="button" className="macro-ribbon-btn" onClick={() => adapter.onEdit()}>
-            管理…
+          <button type="button" className="macro-rb-big" onClick={() => adapter.onEdit()}>
+            <span className="macro-rb-icon" aria-hidden="true">
+              ⚙
+            </span>
+            <span className="macro-rb-caption">管理…</span>
           </button>
-          <button type="button" className="macro-ribbon-btn" onClick={() => void load()}>
-            刷新
+          <button type="button" className="macro-rb-big" onClick={() => void load()}>
+            <span className="macro-rb-icon" aria-hidden="true">
+              ↻
+            </span>
+            <span className="macro-rb-caption">刷新</span>
           </button>
         </div>
-        <div className="macro-ribbon-title">管理</div>
+        <div className="macro-rb-label">管理</div>
       </div>
 
-      <div className="macro-ribbon-group">
-        <div className="macro-ribbon-body">
+      <span className="macro-rb-sep" aria-hidden="true" />
+
+      <div className="macro-rb-group">
+        <div className="macro-rb-items">
           {adapter.onToggleBar && (
             <button
               type="button"
-              className={`macro-ribbon-btn${adapter.barVisible ? ' on' : ''}`}
+              className={`macro-rb-small${adapter.barVisible ? ' on' : ''}`}
               aria-pressed={adapter.barVisible === true}
               onClick={() => adapter.onToggleBar?.()}
             >
+              <span className="macro-rb-check" aria-hidden="true">
+                {adapter.barVisible ? '✓' : ''}
+              </span>
               面板动作条
             </button>
           )}
           <button
             type="button"
-            className="macro-ribbon-btn"
+            className="macro-rb-small"
             onClick={() => adapter.openFolder?.('macros')}
           >
+            <span className="macro-rb-check" aria-hidden="true" />
             宏文件夹
           </button>
           <button
             type="button"
-            className="macro-ribbon-btn"
+            className="macro-rb-small"
             onClick={() => adapter.openFolder?.('logs')}
           >
+            <span className="macro-rb-check" aria-hidden="true" />
             运行日志
           </button>
         </div>
-        <div className="macro-ribbon-title">设置</div>
+        <div className="macro-rb-label">设置</div>
       </div>
 
       {status && (
-        <span className={`macro-ribbon-status${status.ok ? '' : ' error'}`} role="status">
+        <span className={`macro-rb-status${status.ok ? '' : ' error'}`} role="status">
           {status.text}
         </span>
       )}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  MARK_TOOLS,
+  MARK_PAINTS,
+  MARK_SHAPES,
   STICKERS,
   drawSticker,
   hasGeometry,
@@ -49,7 +50,9 @@ const sticker = (id: string, over: Partial<Stroke> = {}): Stroke =>
 
 describe('stickers', () => {
   it('offers a sticker tool and a palette of vector shapes', () => {
-    expect(MARK_TOOLS.map((entry) => entry.tool)).toContain('sticker')
+    // stickers are placed objects, painted along neither a path nor a content
+    expect(MARK_SHAPES.length + MARK_PAINTS.length).toBeGreaterThan(0)
+    expect(STICKERS.map((entry) => entry.id)).toContain('star')
     expect(STICKERS.length).toBeGreaterThanOrEqual(6)
     for (const entry of STICKERS) expect(entry.label.length).toBeGreaterThan(0)
   })

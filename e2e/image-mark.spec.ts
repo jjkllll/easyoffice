@@ -76,9 +76,10 @@ test('a stroke reaches the picture, undo removes one, clear removes all', async 
     await draw(page, '画笔', { x: 0.2, y: 0.3 }, { x: 0.7, y: 0.6 })
     await expect.poll(() => inkedPixels(page), { timeout: 15_000 }).toBeGreaterThan(120)
 
-    // 2. a second stroke, then undo takes only the second one away
+    // 2. a second stroke with another TRAJECTORY (方框) and the same content,
+    //    then undo takes only the second one away
     const afterFirst = await inkedPixels(page)
-    await draw(page, '矩形', { x: 0.3, y: 0.7 }, { x: 0.8, y: 0.9 })
+    await draw(page, '方框', { x: 0.3, y: 0.7 }, { x: 0.8, y: 0.9 })
     await expect.poll(() => inkedPixels(page), { timeout: 15_000 }).toBeGreaterThan(afterFirst)
     const afterSecond = await inkedPixels(page)
     await page.locator('.image-mark-actions').getByRole('button', { name: '撤销一笔' }).click()

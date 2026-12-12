@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { type Rect, type Size } from './document'
 
 /** Crop ratios; `0` means "the picture's own ratio". */
@@ -14,8 +15,11 @@ const CROP_RATIOS: ReadonlyArray<{ label: string; value: number | null }> = [
 import {
   hasGeometry,
   MARK_COLORS,
-  MARK_TOOLS,
+  MARK_PAINTS,
+  MARK_SHAPES,
   STICKERS,
+  type MarkPaint,
+  type MarkShape,
   type MarkTool,
   type StickerId,
   type Stroke,
@@ -29,6 +33,10 @@ import {
  */
 export function MarkPanel({
   tool,
+  shape,
+  paint,
+  onShape,
+  onPaint,
   color,
   size,
   opacity,
@@ -53,6 +61,10 @@ export function MarkPanel({
   onCropSelectAll,
 }: {
   tool: MarkTool
+  shape: MarkShape
+  paint: MarkPaint
+  onShape: (shape: MarkShape) => void
+  onPaint: (paint: MarkPaint) => void
   color: string
   size: number
   opacity: number
@@ -78,6 +90,7 @@ export function MarkPanel({
   onCropSelectAll: () => void
 }): React.JSX.Element {
   const drawn = strokes.filter(hasGeometry).length
+  const [paletteOpen, setPaletteOpen] = useState(false)
   return (
     <div className="image-mark">
       <div className="image-adjust-head">
@@ -139,8 +152,90 @@ export function MarkPanel({
         </button>
       </div>
 
+      {/* two independent choices: the path, and what is painted along it */}
+      <div className="image-mark-group" role="group" aria-label="轨迹">
+        <span className="image-mark-group-label">轨迹</span>
+        <div className="image-mark-tools">
+          {MARK_SHAPES.map((entry) => (
+            <button
+              key={entry.id}
+              type="button"
+              className={`image-mark-tool${tool === 'paint' && shape === entry.id ? ' on' : ''}`}
+              aria-pressed={tool === 'paint' && shape === entry.id}
+              onClick={() => onShape(entry.id)}
+            >
+              {entry.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="image-mark-group" role="group" aria-label="内容">
+        <span className="image-mark-group-label">内容</span>
+        <div className="image-mark-tools">
+          {MARK_PAINTS.map((entry) => (
+            <button
+              key={entry.id}
+              type="button"
+              className={`image-mark-tool${tool === 'paint' && paint === entry.id ? ' on' : ''}`}
+              aria-pressed={tool === 'paint' && paint === entry.id}
+              onClick={() => onPaint(entry.id)}
+            >
+              {/* the colour entry carries its own box: click the box to choose */}
+              {entry.id === 'color' ? (
+                <span
+                  className="image-mark-colour-box"
+                  style={{ background: color }}
+                  aria-label="当前颜色"
+                  title="点击选择颜色"
+                  onClick={(event) => {
+                    // picking a colour must not change the active tool: a sticker
+                    // or text the user is placing stays selected
+                    event.stopPropagation()
+                    setPaletteOpen((open) => !open)
+                  }}
+                />
+              ) : null}
+              {entry.label}
+            </button>
+          ))}
+        </div>
+        {paletteOpen ? (
+          <div className="image-mark-palette" role="listbox" aria-label="色板">
+            {MARK_COLORS.map((swatch) => (
+              <button
+                key={swatch}
+                type="button"
+                role="option"
+                aria-selected={swatch === color}
+                className={`image-mark-swatch${swatch === color ? ' on' : ''}`}
+                style={{ background: swatch }}
+                aria-label={swatch}
+                onClick={() => {
+                  onColor(swatch)
+                  setPaletteOpen(false)
+                }}
+              />
+            ))}
+            <label className="image-mark-swatch-custom" title="自定义颜色">
+              <input
+                type="color"
+                aria-label="自定义颜色"
+                value={color}
+                onChange={(event) => onColor(event.target.value)}
+              />
+              +
+            </label>
+          </div>
+        ) : null}
+      </div>
+
+      {/* text and stickers are placed, not painted: their own entries */}
       <div className="image-mark-tools">
-        {MARK_TOOLS.map((entry) => (
+        {[
+          { tool: 'text' as const, label: '文字' },
+          { tool: 'sticker' as const, label: '贴纸' },
+        ].map((entry) => (
           <button
             key={entry.tool}
             type="button"

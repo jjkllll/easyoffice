@@ -336,50 +336,110 @@
   font-size: 11.5px;
 }
 
-/* Per-app macro ribbon tab: this window's macros, management and settings. */
-.macro-ribbon {
+/* Per-app macro ribbon tab, laid out like the app ribbon: groups of large
+   buttons with a caption underneath and hairline separators between groups. */
+.macro-rb {
   display: flex;
   align-items: stretch;
-  gap: 10px;
-  padding: 6px 10px 0;
+  gap: 0;
+  height: 100%;
   min-height: 0;
+  padding: 0 6px;
+  overflow: hidden;
 }
 
-.macro-ribbon-group {
+.macro-rb-group {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding-right: 10px;
-  border-right: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+  padding: 4px 6px 2px;
 }
 
-.macro-ribbon-group:last-of-type {
-  border-right: none;
-}
-
-.macro-ribbon-body {
+.macro-rb-items {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  max-width: 640px;
+  align-items: flex-start;
+  gap: 2px;
+  flex: 1;
+  min-height: 0;
 }
 
-.macro-ribbon-title {
-  padding: 2px 0 3px;
-  color: var(--color-text-secondary);
-  font-size: 10.5px;
-  text-align: center;
-}
-
-.macro-ribbon-big {
+.macro-rb-big {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  min-width: 76px;
-  max-width: 150px;
-  padding: 6px 8px;
+  min-width: 58px;
+  max-width: 110px;
+  height: 100%;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-6);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.macro-rb-big:hover:not(:disabled) {
+  border-color: var(--border-subtle);
+  background: var(--hover);
+}
+
+.macro-rb-big:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.macro-rb-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  width: 100%;
+  color: var(--color-text-primary);
+  font-size: 17px;
+  line-height: 1;
+}
+
+.macro-rb-caption {
+  overflow: hidden;
+  min-height: 26px;
+  max-width: 100%;
+  color: var(--color-text-primary);
+  font-size: 12px;
+  line-height: 13px;
+  text-align: center;
+  text-overflow: ellipsis;
+}
+
+.macro-rb-note {
+  color: var(--color-text-secondary);
+  font-size: 9.5px;
+  line-height: 1;
+}
+
+.macro-rb-label {
+  padding-top: 3px;
+  color: var(--color-text-secondary);
+  font-size: 10.5px;
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.macro-rb-sep {
+  flex-shrink: 0;
+  width: 1px;
+  margin: 4px 2px;
+  background: var(--border-subtle);
+}
+
+.macro-rb-small {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
   border: 1px solid transparent;
   border-radius: var(--radius-6);
   background: transparent;
@@ -387,64 +447,44 @@
   font: inherit;
   font-size: 11.5px;
   cursor: pointer;
+  white-space: nowrap;
 }
 
-.macro-ribbon-big:hover:not(:disabled) {
+.macro-rb-small:hover {
   border-color: var(--border-subtle);
   background: var(--hover);
 }
 
-.macro-ribbon-big:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.macro-ribbon-big-name {
-  overflow: hidden;
-  max-width: 100%;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.macro-ribbon-big-note {
-  color: var(--color-text-secondary);
-  font-size: 10px;
-}
-
-.macro-ribbon-btn {
-  padding: 4px 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-6);
-  background: var(--surface);
-  color: var(--color-text-primary);
-  font: inherit;
-  font-size: 11.5px;
-  cursor: pointer;
-}
-
-.macro-ribbon-btn:hover {
-  background: var(--hover);
-}
-
-.macro-ribbon-btn.on {
-  border-color: var(--accent);
+.macro-rb-small.on {
   color: var(--accent);
 }
 
-.macro-ribbon-empty {
-  color: var(--color-text-secondary);
-  font-size: 11.5px;
+.macro-rb-check {
+  display: inline-block;
+  width: 10px;
+  color: var(--accent);
+  font-size: 10px;
 }
 
-.macro-ribbon-status {
+.macro-rb-empty {
   align-self: center;
-  overflow: hidden;
+  padding: 0 8px;
   color: var(--color-text-secondary);
   font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.macro-rb-status {
+  align-self: center;
+  overflow: hidden;
+  max-width: 220px;
+  margin-left: 8px;
+  color: var(--color-text-secondary);
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.macro-ribbon-status.error {
+.macro-rb-status.error {
   color: var(--danger);
 }

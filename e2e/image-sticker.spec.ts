@@ -51,8 +51,10 @@ test('a sticker lands on the picture and can be undone', async () => {
     const palette = page.locator('.image-mark-sticker')
     await expect(palette).toHaveCount(8)
 
-    // star, in the third colour (yellow), dropped in the middle-left
+    // star, in the third colour (yellow), dropped in the middle-left.
+    // The palette lives behind the colour box in 内容 → 颜色.
     await palette.first().click()
+    await page.locator('.image-mark-colour-box').click()
     await page.locator('.image-mark-swatch').nth(2).click()
     const layer = page.locator('.image-mark-layer')
     const box = (await layer.boundingBox())!

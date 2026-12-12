@@ -2186,7 +2186,16 @@ function Ribbon({
         return runSheetsMacro(macro, runtime)
       },
       onNew: () => openMacroEditor(),
-      onEdit: () => openMacroEditor(),
+      onEdit: async (macro) => {
+        if (!macro) {
+          openMacroEditor()
+          return
+        }
+        const bridge = window.macroApi
+        const list = bridge ? await bridge.list().catch(() => null) : null
+        const text = list?.macros.find((entry) => entry.macro.id === macro.id)?.text
+        openMacroEditor(text ?? undefined)
+      },
       ...(window.macroApi
         ? { openFolder: (which: 'macros' | 'logs') => void window.macroApi?.openFolder(which) }
         : {}),
