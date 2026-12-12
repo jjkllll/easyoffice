@@ -736,6 +736,7 @@ import {
 } from './editor/track-changes-options'
 import type { PageLayout } from './editor/goto'
 import { Ribbon } from './components/Ribbon'
+import { MacroEditor } from './macros/MacroEditor'
 import { BookmarkModal, CaptionModal, CrossRefModal } from './components/ReferenceDialogs'
 import { fieldLinkBookmark, refreshNoteRefFields } from './editor/note-ref-fields'
 import { refreshNumberRefs } from './editor/number-refs'
@@ -1401,6 +1402,9 @@ export function App() {
   const [largeDocSpellOff, setLargeDocSpellOff] = useState(false)
   const spellcheckActive = spellcheck && !largeDocSpellOff
   /** Increments on every open/new document: AiPanel remounts by key to reset the conversation and history (save path changes don't bump it, so the session continues) */
+  /** this window's macro editor modal: opened from the ribbon's 宏 tab or the AI panel */
+  const [macroEditorOpen, setMacroEditorOpen] = useState(false)
+  const [macroDraft, setMacroDraft] = useState<string | null>(null)
   const [aiPanelKey, setAiPanelKey] = useState(0)
   const [ribbonTabRequest, setRibbonTabRequest] = useState<{
     tab: string
@@ -12246,7 +12250,18 @@ export function App() {
         <style>{`.editor-scroll .doc-page { column-count: ${colFlow.cols}; column-gap: ${colFlow.gapPx}px; column-fill: balance; }
 .editor-scroll .doc-page.measuring-columns { column-count: auto; width: ${colFlow.colWidthPx + twipsToPx(canvasSection?.marginLeft ?? section?.marginLeft ?? 0) + twipsToPx(canvasSection?.marginRight ?? section?.marginRight ?? 0)}px; }`}</style>
       )}
+      <MacroEditor
+        open={macroEditorOpen}
+        draft={macroDraft}
+        editor={editor}
+        lang={lang}
+        onClose={() => setMacroEditorOpen(false)}
+      />
       <Ribbon
+        onOpenMacroEditor={() => {
+          setMacroDraft(null)
+          setMacroEditorOpen(true)
+        }}
         actionsRef={ribbonActionsRef}
         onRibbonCollapsed={setRibbonCollapsed}
         readOnlyRecommended={Boolean(writeProtection?.recommended)}
@@ -12342,6 +12357,10 @@ export function App() {
             {/* always mounted: collapse must not drop state or in-flight runs */}
             <AiPanel
               key={aiPanelKey}
+              onOpenMacroEditor={(draft) => {
+                setMacroDraft(draft ?? null)
+                setMacroEditorOpen(true)
+              }}
               editor={editor}
               blocks={doc.parsed.blocks}
               settings={settings}

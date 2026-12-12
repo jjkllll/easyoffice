@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { Size } from './document'
+import type { ModelId, ModelSpec } from '../../shared/ai-model'
 
 /**
  * The image page: canvas size, an arbitrary rotation (straighten) and
@@ -14,9 +15,12 @@ export function ImagePanel({
   onPick,
   pickedColor,
   picking,
-  modelState,
+  models,
+  modelId,
+  modelStates,
   modelProgress,
   aiBusy,
+  onModelPick,
   onModelDownload,
   onModelDelete,
   onAiCutout,
@@ -28,11 +32,15 @@ export function ImagePanel({
   onPick: () => void
   pickedColor: [number, number, number] | null
   picking: boolean
-  /** the downloaded BiRefNet weight (or not) */
-  modelState: { downloaded: boolean; size: string }
+  /** the weights this build knows about */
+  models: readonly ModelSpec[]
+  modelId: ModelId
+  /** presence on disk per model id */
+  modelStates: Record<string, { downloaded: boolean; size: string }>
   /** live download progress, null when idle */
   modelProgress: { received: number; total: number } | null
   aiBusy: boolean
+  onModelPick: (id: ModelId) => void
   onModelDownload: () => void
   onModelDelete: () => void
   onAiCutout: () => void
@@ -51,6 +59,8 @@ export function ImagePanel({
   const [angle, setAngle] = useState(0)
   const [tolerance, setTolerance] = useState(30)
 
+  /** the model the buttons act on */
+  const selected = modelStates[modelId]
   const background = fill === 'transparent' ? '' : fill
   const canvasValid = Number(canvasWidth) > 0 && Number(canvasHeight) > 0
 
@@ -199,8 +209,25 @@ export function ImagePanel({
           <div className="image-adjust-head">
             <span>AI 去背景</span>
             <span className="image-image-size">
-              {modelState.downloaded ? `模型已下载 ${modelState.size}` : '模型未下载'}
+              {selected?.downloaded ? `已下载 ${selected.size}` : '未下载'}
             </span>
+          </div>
+          {/* two weights: the light one runs anywhere, the big one is sharper */}
+          <div className="image-ai-models">
+            {models.map((model) => (
+              <button
+                key={model.id}
+                type="button"
+                className={`image-ai-model${model.id === modelId ? ' on' : ''}`}
+                aria-pressed={model.id === modelId}
+                disabled={aiBusy}
+                onClick={() => onModelPick(model.id)}
+                title={model.note}
+              >
+                <strong>{model.label}</strong>
+                <small>{modelStates[model.id]?.downloaded ? '已下载' : model.note}</small>
+              </button>
+            ))}
           </div>
           {modelProgress ? (
             <div className="image-model-progress">
@@ -222,7 +249,7 @@ export function ImagePanel({
             </div>
           ) : null}
           <div className="image-cutout-methods">
-            {modelState.downloaded ? (
+            {selected?.downloaded ? (
               <>
                 <button
                   type="button"

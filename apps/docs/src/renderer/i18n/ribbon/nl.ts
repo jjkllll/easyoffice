@@ -34,6 +34,7 @@ export const nl = {
   ribbonTabLayout: 'Indeling',
   ribbonTabReferences: 'Verwijzingen',
   ribbonTabView: 'Beeld',
+  ribbonTabMacros: "Macro's",
   ribbonTabTableDesign: 'Tabelontwerp',
   ribbonTabTableLayout: 'Tabelindeling',
   ribbonTabPictureFormat: 'Afbeeldingsopmaak',

@@ -41,6 +41,9 @@ export function createMacroBridge(ipc: MacroIpcRenderer): MacroBridge {
     logRun: async (entry: unknown) => {
       await ipc.invoke(MACRO_CHANNELS.logRun, entry)
     },
+    openFolder: async (which?: 'macros' | 'logs') => {
+      await ipc.invoke(MACRO_CHANNELS.openFolder, which ?? 'macros')
+    },
     onChanged: (handler: () => void): (() => void) => {
       const listener = (): void => handler()
       ipc.on(MACRO_CHANNELS.changed, listener)

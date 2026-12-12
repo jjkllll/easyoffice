@@ -45,9 +45,9 @@ const transparent = (page: Page): Promise<number> =>
     return count
   })
 
-/** the weight a previous run downloaded, if this machine has one */
-function localModel(): string | null {
-  const path = join(process.env.APPDATA ?? tmpdir(), 'EasyOffice', 'models', 'birefnet-lite.onnx')
+/** a weight a previous run downloaded, if this machine has one */
+function localModel(id: string): string | null {
+  const path = join(process.env.APPDATA ?? tmpdir(), 'EasyOffice', 'models', id + '.onnx')
   return existsSync(path) ? path : null
 }
 
@@ -58,11 +58,12 @@ test('AI background removal: download entry, then a real run of the model', asyn
 
   // the weight is seeded into a profile BEFORE launch: seeding it afterwards
   // would need a reload, and a reload tears down the tab's webContents
-  const model = localModel()
+  // the light model is the one that runs everywhere; the spec uses it when present
+  const model = localModel('modnet-lite')
   const profile = mkdtempSync(join(tmpdir(), 'image-ai-profile-'))
   if (model) {
     mkdirSync(join(profile, 'models'), { recursive: true })
-    copyFileSync(model, join(profile, 'models', 'birefnet-lite.onnx'))
+    copyFileSync(model, join(profile, 'models', 'modnet-lite.onnx'))
   }
 
   const launched = await launchShell({
@@ -79,8 +80,8 @@ test('AI background removal: download entry, then a real run of the model', asyn
     await page.getByRole('button', { name: '画布大小…' }).click()
 
     if (!model) {
-      // fresh install: the panel offers the download, and nothing else
-      await expect(page.getByRole('button', { name: /下载模型/ })).toBeVisible({ timeout: 10_000 })
+      // fresh install: the panel offers the downloads, and nothing else
+      await expect(page.getByRole('button', { name: /MODNet/ })).toBeVisible({ timeout: 10_000 })
       await expect(page.getByRole('button', { name: 'AI 去背景' })).toHaveCount(0)
       console.log('no local weight: only the download entry was checked')
       return

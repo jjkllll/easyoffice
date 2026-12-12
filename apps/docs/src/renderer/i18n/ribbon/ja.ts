@@ -35,6 +35,7 @@ export const ja = {
   ribbonTabLayout: 'レイアウト',
   ribbonTabReferences: '参考資料',
   ribbonTabView: '表示',
+  ribbonTabMacros: 'マクロ',
   ribbonTabTableDesign: 'テーブル デザイン',
   ribbonTabTableLayout: 'テーブル レイアウト',
   ribbonTabPictureFormat: '図の形式',

@@ -1,14 +1,29 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_MODEL_ID,
+  MODELS,
   MODEL_HOSTS,
-  MODEL_MIN_BYTES,
   formatModelSize,
   isUsableModel,
+  modelById,
   modelUrl,
   pickModelHost,
 } from '../src/shared/ai-model'
 
-describe('the AI model download', () => {
+describe('the AI model registry', () => {
+  it('offers a light model that runs anywhere and a sharp one that needs room', () => {
+    const light = modelById('modnet-lite')
+    const sharp = modelById('birefnet-lite')
+    expect(light.minBytes).toBeLessThan(10 * 1024 * 1024)
+    expect(sharp.minBytes).toBeGreaterThan(100 * 1024 * 1024)
+    expect(light.inputSide).toBe(512)
+    expect(sharp.inputSide).toBe(1024)
+    // MODNet ends in a sigmoid, BiRefNet emits logits
+    expect(light.outputIsProbability).toBe(true)
+    expect(sharp.outputIsProbability).toBe(false)
+    expect(DEFAULT_MODEL_ID).toBe('modnet-lite')
+  })
+
   it('asks the domestic mirror first and HuggingFace only as a fallback', () => {
     expect(pickModelHost({ mirror: true, huggingface: true }).id).toBe('mirror')
     expect(pickModelHost({ mirror: true, huggingface: false }).id).toBe('mirror')
@@ -17,22 +32,25 @@ describe('the AI model download', () => {
     expect(pickModelHost({ mirror: false, huggingface: false }).id).toBe('huggingface')
   })
 
-  it('builds the same repository path on both hosts', () => {
+  it('builds the repository path per host and per model', () => {
     for (const host of MODEL_HOSTS) {
-      const expected = host.root + '/onnx-community/BiRefNet_lite-ONNX/resolve/main/onnx/model.onnx'
-      expect(modelUrl(host)).toBe(expected)
+      for (const model of MODELS) {
+        const expected = host.root + '/' + model.repo + '/resolve/main/' + model.file
+        expect(modelUrl(host, model)).toBe(expected)
+      }
     }
   })
 
   it('rejects an error page or a half download', () => {
-    expect(isUsableModel(new Uint8Array(1024))).toBe(false)
-    const tiny = new Uint8Array(MODEL_MIN_BYTES + 10)
+    const model = modelById('modnet-lite')
+    expect(isUsableModel(new Uint8Array(1024), model)).toBe(false)
+    const tiny = new Uint8Array(model.minBytes + 10)
     tiny[0] = 0x08 // a protobuf field, like the real file
-    expect(isUsableModel(tiny)).toBe(true)
+    expect(isUsableModel(tiny, model)).toBe(true)
     const html = new TextEncoder().encode('<html>404</html>')
-    const padded = new Uint8Array(MODEL_MIN_BYTES + 10)
+    const padded = new Uint8Array(model.minBytes + 10)
     padded.set(html.subarray(0, 10))
-    expect(isUsableModel(padded)).toBe(false)
+    expect(isUsableModel(padded, model)).toBe(false)
   })
 
   it('prints sizes the way the panel shows them', () => {

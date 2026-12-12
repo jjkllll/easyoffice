@@ -34,6 +34,7 @@ export const id = {
   ribbonTabLayout: 'Tata Letak',
   ribbonTabReferences: 'Referensi',
   ribbonTabView: 'Tampilan',
+  ribbonTabMacros: 'Makro',
   ribbonTabTableDesign: 'Desain Tabel',
   ribbonTabTableLayout: 'Tata Letak Tabel',
   ribbonTabPictureFormat: 'Format Gambar',

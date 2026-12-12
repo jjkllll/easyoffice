@@ -761,6 +761,7 @@ export const it = {
   appRibbonExpand: 'Espandi la barra multifunzione',
   appRibbonCompact: 'Barra multifunzione compatta (solo icone)',
   appTabView: 'Visualizza',
+  appTabMacros: 'Macro',
   appTabAi: 'IA',
   appTabChartDesign: 'Struttura grafico',
   appAutoSave: 'Salvataggio automatico',

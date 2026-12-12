@@ -59,7 +59,6 @@ import type { AiNotesAccess } from './note-ops'
 import { createDocsSkill } from './docs-skill'
 import '@easyoffice/ui/macro-bar.css'
 import { MacroBar } from '../macros/MacroBar'
-import { MacroEditor } from '../macros/MacroEditor'
 import { createMacroSkill } from '../macros/create-macro-skill'
 import { runDocsMacro } from '../macros/host'
 import { parseMacro } from '../../../../../packages/macros/src'
@@ -300,6 +299,8 @@ interface AiPanelProps {
   /** pending revisions in the document, drives the accept-all / reject-all bar */
   revisionCount?: number
   onRevisions?: (action: 'accept' | 'reject') => void
+  /** opens this app's macro editor (the modal lives in App so the ribbon can open it too) */
+  onOpenMacroEditor?: (draft?: string | null) => void
   /** the pending revisions one by one (Reviewing Pane data) for the expandable list under the bar */
   reviewEntries?: ReviewEntry[]
   activeReviewIndex?: number
@@ -382,6 +383,7 @@ export function AiPanel({
   revisionCount = 0,
   onRevisions,
   reviewEntries = EMPTY_REVIEW,
+  onOpenMacroEditor,
   activeReviewIndex = -1,
   onRevisionSelect,
   onRevisionRange,
@@ -564,12 +566,8 @@ export function AiPanel({
   // latest props for the loop's closures (the loop instance outlives renders)
   const editorRef = useRef(editor)
   editorRef.current = editor
-  const [macroEditor, setMacroEditor] = useState<{ open: boolean; draft: string | null }>({
-    open: false,
-    draft: null,
-  })
   const openMacroEditorRef = useRef<(text: string) => void>(() => undefined)
-  openMacroEditorRef.current = (text: string) => setMacroEditor({ open: true, draft: text })
+  openMacroEditorRef.current = (text: string) => onOpenMacroEditor?.(text)
   const settingsRef = useRef(settings)
   settingsRef.current = settings
   /** gsk login state for the generate_image gate (refreshed on mount and window focus) */
@@ -1744,14 +1742,7 @@ export function AiPanel({
           editor={editor}
           lang={lang}
           app="docs"
-          onOpenEditor={() => setMacroEditor({ open: true, draft: null })}
-        />
-        <MacroEditor
-          open={macroEditor.open}
-          draft={macroEditor.draft}
-          editor={editor}
-          lang={lang}
-          onClose={() => setMacroEditor({ open: false, draft: null })}
+          onOpenEditor={() => onOpenMacroEditor?.()}
         />
         {attachNotice && <div className="ai-attach-notice">{attachNotice}</div>}
         {activePartial && (

@@ -13,7 +13,8 @@ const app = join(here, '..')
 const from = join(app, '..', '..', 'node_modules', 'onnxruntime-web', 'dist')
 const to = join(app, 'src', 'renderer', 'public', 'ort')
 
-const files = ['ort-wasm-simd-threaded.wasm', 'ort-wasm-simd-threaded.mjs']
+// the webgpu build loads the jsep flavour of the runtime
+const files = ['ort-wasm-simd-threaded.jsep.wasm', 'ort-wasm-simd-threaded.jsep.mjs']
 mkdirSync(to, { recursive: true })
 for (const file of files) {
   const source = join(from, file)

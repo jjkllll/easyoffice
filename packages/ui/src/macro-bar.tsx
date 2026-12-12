@@ -38,6 +38,24 @@ interface RunState {
   abort: AbortController
 }
 
+/** The bar can be hidden per app from that app's macro ribbon tab. */
+export function readMacroBarHidden(key: string): boolean {
+  try {
+    return globalThis.localStorage?.getItem(key) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function setMacroBarHidden(key: string, hidden: boolean): void {
+  try {
+    globalThis.localStorage?.setItem(key, hidden ? '1' : '0')
+    globalThis.dispatchEvent(new Event('macro-bar-visibility'))
+  } catch {
+    // a storage-less window just keeps the bar visible
+  }
+}
+
 /** Macros the user already approved this session ("write" asks only once). */
 const approved = new Set<string>()
 
@@ -55,6 +73,15 @@ export function MacroBar({
   app,
 }: MacroBarProps): React.JSX.Element | null {
   const labels = macroLabels(lang)
+  /** per-app visibility of the quick-run bar, toggled from that app's macro tab */
+  const hideKey = app ? `macroBar:hidden:${app}` : ''
+  const [hidden, setHidden] = useState(() => (hideKey ? readMacroBarHidden(hideKey) : false))
+  useEffect(() => {
+    if (!hideKey) return
+    const sync = (): void => setHidden(readMacroBarHidden(hideKey))
+    globalThis.addEventListener('macro-bar-visibility', sync)
+    return () => globalThis.removeEventListener('macro-bar-visibility', sync)
+  }, [hideKey])
   const [available, setAvailable] = useState(false)
   const [macros, setMacros] = useState<MacroDoc[]>([])
   const [prompt, setPrompt] = useState<{ macro: MacroDoc; values: Record<string, string> } | null>(
@@ -181,6 +208,7 @@ export function MacroBar({
     proceed(macro)
   }
 
+  if (hidden) return null
   if (!available || (macros.length === 0 && !onOpenEditor)) return null
 
   return (

@@ -34,6 +34,7 @@ export const he = {
   ribbonTabLayout: 'פריסה',
   ribbonTabReferences: 'הפניות',
   ribbonTabView: 'תצוגה',
+  ribbonTabMacros: 'מאקרו',
   ribbonTabTableDesign: 'עיצוב טבלה',
   ribbonTabTableLayout: 'פריסת טבלה',
   ribbonTabPictureFormat: 'עיצוב תמונה',

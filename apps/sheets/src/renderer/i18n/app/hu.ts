@@ -744,6 +744,7 @@ export const hu = {
   appRibbonExpand: 'Menüszalag kibontása',
   appRibbonCompact: 'Kompakt menüszalag (csak ikonok)',
   appTabView: 'Nézet',
+  appTabMacros: 'Makrók',
   appTabAi: 'AI',
   appTabChartDesign: 'Diagramtervezés',
   appAutoSave: 'Automatikus mentés',

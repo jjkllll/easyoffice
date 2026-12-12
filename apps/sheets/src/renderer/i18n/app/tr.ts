@@ -752,6 +752,7 @@ export const tr = {
   appRibbonExpand: 'Şeridi Genişlet',
   appRibbonCompact: 'Sıkışık Şerit (yalnızca simgeler)',
   appTabView: 'Görünüm',
+  appTabMacros: 'Makrolar',
   appTabAi: 'AI',
   appTabChartDesign: 'Grafik Tasarımı',
   appAutoSave: 'Otomatik Kaydet',

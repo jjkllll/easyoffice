@@ -34,6 +34,7 @@ export const th = {
   ribbonTabLayout: 'เค้าโครง',
   ribbonTabReferences: 'การอ้างอิง',
   ribbonTabView: 'มุมมอง',
+  ribbonTabMacros: 'มาโคร',
   ribbonTabTableDesign: 'การออกแบบตาราง',
   ribbonTabTableLayout: 'เค้าโครงตาราง',
   ribbonTabPictureFormat: 'รูปแบบรูปภาพ',

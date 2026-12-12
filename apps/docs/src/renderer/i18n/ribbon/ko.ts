@@ -35,6 +35,7 @@ export const ko = {
   ribbonTabLayout: '레이아웃',
   ribbonTabReferences: '참조',
   ribbonTabView: '보기',
+  ribbonTabMacros: '매크로',
   ribbonTabTableDesign: '테이블 디자인',
   ribbonTabTableLayout: '테이블 레이아웃',
   ribbonTabPictureFormat: '그림 서식',

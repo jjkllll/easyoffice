@@ -760,6 +760,7 @@ export const ja = {
   appRibbonExpand: 'リボンを展開する',
   appRibbonCompact: 'コンパクトリボン（アイコンのみ）',
   appTabView: '表示',
+  appTabMacros: 'マクロ',
   appTabAi: 'AI',
   appTabChartDesign: 'グラフのデザイン',
   // Title bar / status

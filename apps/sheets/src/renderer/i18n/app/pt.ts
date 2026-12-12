@@ -763,6 +763,7 @@ export const pt = {
   appRibbonExpand: 'Expandir a Faixa de Opções',
   appRibbonCompact: 'Faixa compacta (somente ícones)',
   appTabView: 'Exibir',
+  appTabMacros: 'Macros',
   appTabAi: 'IA',
   appTabChartDesign: 'Design do Gráfico',
   appAutoSave: 'Salvamento Automático',

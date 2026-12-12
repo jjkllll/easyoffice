@@ -722,6 +722,7 @@ export const hi = {
   appRibbonExpand: 'रिबन विस्तृत करें',
   appRibbonCompact: 'कॉम्पैक्ट रिबन (केवल आइकन)',
   appTabView: 'दृश्य',
+  appTabMacros: 'मैक्रो',
   appTabAi: 'AI',
   appTabChartDesign: 'चार्ट डिज़ाइन',
   appAutoSave: 'स्वतः सहेजें',

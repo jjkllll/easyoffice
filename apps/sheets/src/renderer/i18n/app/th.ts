@@ -687,6 +687,7 @@ export const th = {
   appRibbonExpand: 'ขยาย Ribbon',
   appRibbonCompact: 'Ribbon แบบกระชับ (ไอคอนเท่านั้น)',
   appTabView: 'มุมมอง',
+  appTabMacros: 'มาโคร',
   appTabAi: 'AI',
   appTabChartDesign: 'การออกแบบแผนภูมิ',
   appAutoSave: 'บันทึกอัตโนมัติ',

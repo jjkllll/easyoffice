@@ -34,6 +34,7 @@ export const ar = {
   ribbonTabLayout: 'تخطيط',
   ribbonTabReferences: 'مراجع',
   ribbonTabView: 'عرض',
+  ribbonTabMacros: 'ماكرو',
   ribbonTabTableDesign: 'تصميم الجدول',
   ribbonTabTableLayout: 'تخطيط الجدول',
   ribbonTabPictureFormat: 'تنسيق الصورة',

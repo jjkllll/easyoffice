@@ -766,6 +766,7 @@ export const es = {
   appRibbonExpand: 'Expandir la cinta de opciones',
   appRibbonCompact: 'Cinta compacta (solo iconos)',
   appTabView: 'Vista',
+  appTabMacros: 'Macros',
   appTabAi: 'IA',
   appTabChartDesign: 'Diseño de gráfico',
   appAutoSave: 'Autoguardado',

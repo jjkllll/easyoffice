@@ -34,6 +34,7 @@ export const zhTW = {
   ribbonTabLayout: '版面配置',
   ribbonTabReferences: '參考資料',
   ribbonTabView: '檢視',
+  ribbonTabMacros: '宏',
   ribbonTabTableDesign: '表格設計',
   ribbonTabTableLayout: '表格版面配置',
   ribbonTabPictureFormat: '圖片格式',

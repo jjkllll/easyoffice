@@ -789,6 +789,7 @@ export const fr = {
   appRibbonExpand: 'Développer le ruban',
   appRibbonCompact: 'Ruban compact (icônes uniquement)',
   appTabView: 'Affichage',
+  appTabMacros: 'Macros',
   appTabAi: 'IA',
   appTabChartDesign: 'Création de graphique',
   appAutoSave: 'Enregistrement automatique',

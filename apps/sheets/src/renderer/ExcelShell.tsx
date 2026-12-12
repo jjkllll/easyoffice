@@ -132,10 +132,24 @@ import { STATUS_BAR_FUNCS, type StatusBarFunc } from './status-bar-stats'
 import type { CellMode } from './cell-mode'
 import { SHEET_ZOOM_MAX, SHEET_ZOOM_MIN, clampZoomPercent } from './zoom-range'
 import { ZoomDialog } from './ZoomDialog'
+import { MacroRibbonTab, type MacroRibbonAdapter } from '@easyoffice/ui/macro-ribbon-tab'
+import { readMacroBarHidden, setMacroBarHidden } from '@easyoffice/ui/macro-bar'
+import '@easyoffice/ui/macro-bar.css'
+import { runSheetsMacro, validateSheetsMacro } from './macros/host'
+import { getSheetsMacroRuntime, openMacroEditor } from './macros/registry'
 
 // No File tab: file commands live in the macOS
 // application menu (File → Open/Save/Save As) and the toolbar icons.
-const ribbonTabs = ['Home', 'Insert', 'Page Layout', 'Formulas', 'Data', 'Review', 'View'] as const
+const ribbonTabs = [
+  'Home',
+  'Insert',
+  'Page Layout',
+  'Formulas',
+  'Data',
+  'Review',
+  'View',
+  'Macros',
+] as const
 
 /// 'Chart Design' is contextual: it exists only while a chart is selected,
 /// and appears without stealing the active tab.
@@ -162,6 +176,7 @@ const TAB_LABEL: Record<RibbonTab, StringKey> = {
   'Shape Format': 'appTabShapeFormat',
   'Table Design': 'appTabTableDesign',
   'Picture Format': 'appTabPictureFormat',
+  Macros: 'appTabMacros',
 }
 
 /// Paint of the selected editable shape; `'none'` is an explicit no fill/line.
@@ -2141,6 +2156,48 @@ function Ribbon({
   readonly onIsSelectionInPivot: () => boolean
 }): React.JSX.Element {
   const { t, lang } = useI18n()
+  /** re-render key so the bar-visibility button reflects the new state */
+  const [barTick, setBarTick] = useState(0)
+  /** this window's own macros (the ribbon tab never lists another app's) */
+  const macroRibbonAdapter = useMemo<MacroRibbonAdapter>(
+    () => ({
+      list: async () => {
+        const bridge = window.macroApi
+        if (!bridge) return []
+        const result = await bridge.list()
+        return result.macros
+          .map((entry) => entry.macro)
+          .filter((macro) => macro.app === 'sheets')
+          .filter((macro) => macro.enabled !== false)
+          .filter((macro) => validateSheetsMacro(macro).length === 0)
+      },
+      run: (macro) => {
+        const runtime = getSheetsMacroRuntime()
+        if (!runtime) {
+          return Promise.resolve({
+            ok: false,
+            macroId: macro.id,
+            dryRun: false,
+            changed: 0,
+            steps: [],
+            stop: { reason: 'error' as const, message: 'no workbook is open' },
+          })
+        }
+        return runSheetsMacro(macro, runtime)
+      },
+      onNew: () => openMacroEditor(),
+      onEdit: () => openMacroEditor(),
+      ...(window.macroApi
+        ? { openFolder: (which: 'macros' | 'logs') => void window.macroApi?.openFolder(which) }
+        : {}),
+      barVisible: !readMacroBarHidden('macroBar:hidden:sheets'),
+      onToggleBar: () => {
+        setMacroBarHidden('macroBar:hidden:sheets', !readMacroBarHidden('macroBar:hidden:sheets'))
+        setBarTick((n) => n + 1)
+      },
+    }),
+    [barTick],
+  )
   const [fontColor, setFontColor] = useState('#C00000')
   const [fillColor, setFillColor] = useState('#FFF2CC')
   const [borderColor, setBorderColor] = useState('#000000')
@@ -3396,6 +3453,14 @@ function Ribbon({
             onClick={() => onCommand('subtotal-open')}
           />
         </RibbonGroup>
+      </div>
+    )
+  }
+
+  if (activeTab === 'Macros') {
+    return (
+      <div className="ribbon" data-ribbon-body="">
+        <MacroRibbonTab adapter={macroRibbonAdapter} lang={lang} />
       </div>
     )
   }

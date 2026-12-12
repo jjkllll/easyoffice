@@ -17,7 +17,8 @@ import type { PixelImage } from './adjust'
 import { MarkPanel } from './MarkPanel'
 import { ImagePanel } from './ImagePanel'
 import { exifRows, readExif, type ExifSummary } from './exif'
-import { explainRunError, resetSession, segment } from './ai-cutout'
+import { backendInUse, explainRunError, resetSession, segment } from './ai-cutout'
+import { DEFAULT_MODEL_ID, MODELS, type ModelId } from '../../shared/ai-model'
 import { BatchDialog } from './BatchDialog'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { SignatureDialog } from './SignatureDialog'
@@ -142,11 +143,12 @@ export function App(): React.JSX.Element {
   const cropDragRef = useRef<{ handle: CropHandle; start: Rect; from: MarkPoint } | null>(null)
   /** the eyedropper is armed: the next press on the picture picks a colour */
   const [picking, setPicking] = useState(false)
-  /** the AI background-removal model: on disk or not, plus a live download */
-  const [modelState, setModelState] = useState<{ downloaded: boolean; size: string }>({
-    downloaded: false,
-    size: '0 MB',
-  })
+  /** which weight the AI cutout uses; the light one is the default */
+  const [modelId, setModelId] = useState<ModelId>(DEFAULT_MODEL_ID)
+  /** every model's presence on disk, keyed by id */
+  const [modelStates, setModelStates] = useState<
+    Record<string, { downloaded: boolean; size: string }>
+  >({})
   const [modelProgress, setModelProgress] = useState<{ received: number; total: number } | null>(
     null,
   )
@@ -615,53 +617,64 @@ export function App(): React.JSX.Element {
     [],
   )
 
-  // the model's presence on disk (and any download progress) is the panel's to show
+  // every known model's presence on disk, and any download in flight
+  const refreshModels = useCallback(async () => {
+    const list = await window.imageApi.aiModelStatus()
+    setModelStates(
+      Object.fromEntries(
+        list.map((status) => [status.id, { downloaded: status.downloaded, size: status.size }]),
+      ),
+    )
+  }, [])
+
   useEffect(() => {
-    void window.imageApi.aiModelStatus().then((status) => setModelState(status))
+    void refreshModels()
     return window.imageApi.onAiModelProgress((progress) => {
       if (progress.done) {
         setModelProgress(null)
-        void window.imageApi.aiModelStatus().then((status) => setModelState(status))
+        void refreshModels()
         return
       }
       setModelProgress({ received: progress.received, total: progress.total })
     })
-  }, [])
+  }, [refreshModels])
 
   const downloadModel = useCallback(async () => {
     setModelProgress({ received: 0, total: 0 })
-    const result = await window.imageApi.aiModelDownload()
+    const result = await window.imageApi.aiModelDownload(modelId)
     setModelProgress(null)
     if (!result.ok) {
       setStatus(result.error ?? '模型下载失败')
       return
     }
-    const status = await window.imageApi.aiModelStatus()
-    setModelState(status)
+    await refreshModels()
     setStatus('去背景模型已就绪')
-  }, [])
+  }, [modelId, refreshModels])
 
   const deleteModel = useCallback(async () => {
     resetSession()
-    setModelState(await window.imageApi.aiModelDelete())
-  }, [])
+    await window.imageApi.aiModelDelete(modelId)
+    await refreshModels()
+    setStatus('模型已删除')
+  }, [modelId, refreshModels])
 
-  /** AI 去背景: run BiRefNet locally, then commit its mask as one undoable step */
+  /** AI 去背景: run the chosen weight locally, commit its mask as one undoable step */
   const aiCutout = useCallback(async () => {
     if (!source || aiBusy) return
-    if (!modelState.downloaded) {
+    if (!modelStates[modelId]?.downloaded) {
       setStatus('先下载去背景模型')
       return
     }
     setAiBusy(true)
     try {
-      const bytes = await window.imageApi.aiModelBytes()
+      const bytes = await window.imageApi.aiModelBytes(modelId)
       if (!bytes) {
         setStatus('读取模型失败，请重新下载')
         return
       }
-      const mask = await segment(bytes, source)
+      const mask = await segment(bytes, source, modelId)
       applyOp({ kind: 'aiCutout', mask: mask.data, width: mask.width, height: mask.height }, 'AI 去背景')
+      setStatus(`AI 去背景完成（${backendInUse()}）`)
     } catch (error) {
       // the status bar truncates; the console keeps the whole reason
       console.error('[ai-cutout]', error)
@@ -669,7 +682,7 @@ export function App(): React.JSX.Element {
     } finally {
       setAiBusy(false)
     }
-  }, [aiBusy, applyOp, modelState.downloaded, source])
+  }, [aiBusy, applyOp, modelId, modelStates, source])
 
   /**
    * 抠图: remove everything within `tolerance` of the colour the eyedropper took.
@@ -1357,9 +1370,12 @@ export function App(): React.JSX.Element {
               picking={picking}
               onCutoutColor={cutoutByColor}
               onPick={() => setPicking(true)}
-              modelState={modelState}
+              models={MODELS}
+              modelId={modelId}
+              modelStates={modelStates}
               modelProgress={modelProgress}
               aiBusy={aiBusy}
+              onModelPick={setModelId}
               onModelDownload={() => void downloadModel()}
               onModelDelete={() => void deleteModel()}
               onAiCutout={() => void aiCutout()}

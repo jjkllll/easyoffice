@@ -723,6 +723,7 @@ export const id = {
   appRibbonExpand: 'Perluas Pita',
   appRibbonCompact: 'Pita Ringkas (hanya ikon)',
   appTabView: 'Tampilan',
+  appTabMacros: 'Makro',
   appTabAi: 'AI',
   appTabChartDesign: 'Desain Bagan',
   appAutoSave: 'SimpanOtomatis',

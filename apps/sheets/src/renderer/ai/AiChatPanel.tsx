@@ -20,6 +20,7 @@ import { GensparkMark } from '../ribbon-icons'
 import '@easyoffice/ui/macro-bar.css'
 import { SheetsMacroBar } from '../macros/SheetsMacroBar'
 import { SheetsMacroEditor } from '../macros/SheetsMacroEditor'
+import { setMacroEditorOpener } from '../macros/registry'
 import type { ChangePlan } from '@easyoffice/xlsx-gateway/domain/workbook.types'
 import { ATTACHMENT_IMAGE_EXTS, type AttachmentMeta } from '../../shared/desktop-api'
 import {
@@ -208,6 +209,11 @@ export function AiChatPanel({
     open: false,
     draft: null,
   })
+  // the ribbon's 宏 tab opens this modal through the registry
+  useEffect(() => {
+    setMacroEditorOpener((draft) => setMacroEditor({ open: true, draft: draft ?? null }))
+    return () => setMacroEditorOpener(null)
+  }, [])
   const asideRef = useRef<HTMLElement | null>(null)
   const [resizing, setResizing] = useState(false)
   /** data-URL previews for image attachments, keyed by path (Genspark composer thumbnails) */

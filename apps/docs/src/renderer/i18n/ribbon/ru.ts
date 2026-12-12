@@ -34,6 +34,7 @@ export const ru = {
   ribbonTabLayout: 'Макет',
   ribbonTabReferences: 'Ссылки',
   ribbonTabView: 'Вид',
+  ribbonTabMacros: 'Макросы',
   ribbonTabTableDesign: 'Конструктор таблиц',
   ribbonTabTableLayout: 'Макет таблицы',
   ribbonTabPictureFormat: 'Формат рисунка',

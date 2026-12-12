@@ -761,6 +761,7 @@ export const nl = {
   appRibbonExpand: 'Het lint uitvouwen',
   appRibbonCompact: 'Compact lint (alleen pictogrammen)',
   appTabView: 'Beeld',
+  appTabMacros: 'Macros',
   appTabAi: 'AI',
   appTabChartDesign: 'Grafiekontwerp',
   appAutoSave: 'Automatisch opslaan',

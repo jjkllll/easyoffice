@@ -34,6 +34,7 @@ export const pl = {
   ribbonTabLayout: 'Układ',
   ribbonTabReferences: 'Odwołania',
   ribbonTabView: 'Widok',
+  ribbonTabMacros: 'Makra',
   ribbonTabTableDesign: 'Projekt tabeli',
   ribbonTabTableLayout: 'Układ tabeli',
   ribbonTabPictureFormat: 'Formatowanie obrazu',

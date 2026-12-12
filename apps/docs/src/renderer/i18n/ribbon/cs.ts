@@ -34,6 +34,7 @@ export const cs = {
   ribbonTabLayout: 'Rozložení',
   ribbonTabReferences: 'Odkazy',
   ribbonTabView: 'Zobrazení',
+  ribbonTabMacros: 'Makra',
   ribbonTabTableDesign: 'Návrh tabulky',
   ribbonTabTableLayout: 'Rozložení tabulky',
   ribbonTabPictureFormat: 'Formát obrázku',

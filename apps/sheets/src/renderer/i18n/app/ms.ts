@@ -723,6 +723,7 @@ export const ms = {
   appRibbonExpand: 'Kembangkan Reben',
   appRibbonCompact: 'Reben Padat (ikon sahaja)',
   appTabView: 'Pandangan',
+  appTabMacros: 'Makro',
   appTabAi: 'AI',
   appTabChartDesign: 'Reka Bentuk Carta',
   appAutoSave: 'AutoSimpan',

@@ -34,6 +34,7 @@ export const pt = {
   ribbonTabLayout: 'Layout',
   ribbonTabReferences: 'Referências',
   ribbonTabView: 'Exibir',
+  ribbonTabMacros: 'Macros',
   ribbonTabTableDesign: 'Design da Tabela',
   ribbonTabTableLayout: 'Layout da Tabela',
   ribbonTabPictureFormat: 'Formato da Imagem',

@@ -5,16 +5,19 @@
  * module is only ever called once a model exists. Everything is plain
  * preprocess → session → postprocess; there is no server in the loop.
  */
-// the wasm-only build: half the bytes of the default bundle, and we never use
-// the WebGPU/WebNN backends (their wasm alone is 21 MB)
-import * as ort from 'onnxruntime-web/wasm'
-import { MODEL_INPUT_SIDE } from '../../shared/ai-model'
+// webgpu + wasm in one bundle: the GPU backend is what makes a 1024² BiRefNet
+// affordable (activations live in GPU memory), and wasm stays as the fallback
+import * as ort from 'onnxruntime-web/webgpu'
+import { modelById, type ModelSpec } from '../../shared/ai-model'
 
-/** ImageNet statistics the model was exported with (preprocessor_config.json) */
-const MEAN = [0.485, 0.456, 0.406] as const
-const STD = [0.229, 0.224, 0.225] as const
 
-let sessionPromise: Promise<ort.InferenceSession> | null = null
+/** one session per model id: switching models must not reuse the other graph */
+const sessions = new Map<string, Promise<ort.InferenceSession>>()
+/** which backend the session ended up on: the panel shows it */
+let activeBackend = '未加载'
+export function backendInUse(): string {
+  return activeBackend
+}
 
 /**
  * onnxruntime-web self-hosts its wasm binary. Vite emits it as an asset, and the
@@ -46,27 +49,50 @@ export function explainRunError(error: unknown): string {
 }
 
 /** Load the session once per app run; the weight does not change under us. */
-export function loadSession(bytes: Uint8Array): Promise<ort.InferenceSession> {
-  if (!sessionPromise) {
+export function loadSession(bytes: Uint8Array, modelId: string): Promise<ort.InferenceSession> {
+  const existing = sessions.get(modelId)
+  if (existing) return existing
+  {
     configureRuntime()
-    sessionPromise = ort.InferenceSession.create(bytes, {
-      executionProviders: ['wasm'],
-      graphOptimizationLevel: 'all',
+    const options = {
+      graphOptimizationLevel: 'all' as const,
       // the arena/pattern allocators reserve extra pools; at 1024² that is the
       // difference between running and aborting on an 8 GB machine
       enableMemPattern: false,
       enableCpuMemArena: false,
-    }).catch((error) => {
-      sessionPromise = null
+    }
+    const created = (async () => {
+      // GPU first: a 1024² network does not fit in a wasm heap on a memory-tight
+      // machine, but the same activations are ordinary GPU memory
+      try {
+        const session = await ort.InferenceSession.create(bytes, {
+          ...options,
+          executionProviders: ['webgpu'],
+        })
+        activeBackend = 'WebGPU'
+        return session
+      } catch (gpuError) {
+        console.warn('[ai-cutout] webgpu unavailable, falling back to wasm', gpuError)
+      }
+      const session = await ort.InferenceSession.create(bytes, {
+        ...options,
+        executionProviders: ['wasm'],
+      })
+      activeBackend = 'WASM'
+      return session
+    })().catch((error) => {
+      sessions.delete(modelId)
       throw error
     })
+    sessions.set(modelId, created)
+    return created
   }
-  return sessionPromise
 }
 
-/** Forget the loaded session (after the model is deleted or replaced). */
+/** Forget the loaded sessions (after a model is deleted or replaced). */
 export function resetSession(): void {
-  sessionPromise = null
+  sessions.clear()
+  activeBackend = '未加载'
 }
 
 export interface Mask {
@@ -77,7 +103,11 @@ export interface Mask {
 }
 
 /** Resize the picture to the model's input and lay it out as NCHW, normalized. */
-export function toModelInput(source: CanvasImageSource, side = MODEL_INPUT_SIDE): Float32Array {
+export function toModelInput(
+  source: CanvasImageSource,
+  model: ModelSpec,
+  side = model.inputSide,
+): Float32Array {
   const canvas = document.createElement('canvas')
   canvas.width = side
   canvas.height = side
@@ -88,30 +118,45 @@ export function toModelInput(source: CanvasImageSource, side = MODEL_INPUT_SIDE)
   const { data } = ctx.getImageData(0, 0, side, side)
   const out = new Float32Array(3 * side * side)
   const plane = side * side
+  const [m0, m1, m2] = model.mean
+  const [s0, s1, s2] = model.std
   for (let i = 0; i < plane; i++) {
-    out[i] = ((data[i * 4] ?? 0) / 255 - MEAN[0]) / STD[0]
-    out[plane + i] = ((data[i * 4 + 1] ?? 0) / 255 - MEAN[1]) / STD[1]
-    out[2 * plane + i] = ((data[i * 4 + 2] ?? 0) / 255 - MEAN[2]) / STD[2]
+    out[i] = ((data[i * 4] ?? 0) / 255 - m0) / s0
+    out[plane + i] = ((data[i * 4 + 1] ?? 0) / 255 - m1) / s1
+    out[2 * plane + i] = ((data[i * 4 + 2] ?? 0) / 255 - m2) / s2
   }
   return out
 }
 
-/** Sigmoid field -> 0..255 mask */
-export function logitsToMask(logits: Float32Array, width: number, height: number): Mask {
+/**
+ * Model output -> 0..255 mask. `probability` says the export already ends in a
+ * sigmoid (MODNet does); BiRefNet emits logits and needs one applied here.
+ */
+export function outputToMask(
+  values: Float32Array,
+  width: number,
+  height: number,
+  probability: boolean,
+): Mask {
   const data = new Uint8Array(width * height)
   for (let i = 0; i < data.length; i++) {
-    const value = logits[i] ?? 0
-    const probability = 1 / (1 + Math.exp(-value))
-    data[i] = Math.round(Math.max(0, Math.min(1, probability)) * 255)
+    const value = values[i] ?? 0
+    const p = probability ? value : 1 / (1 + Math.exp(-value))
+    data[i] = Math.round(Math.max(0, Math.min(1, p)) * 255)
   }
   return { data, width, height }
 }
 
-/** Run the model on one picture and return its soft mask. */
-export async function segment(bytes: Uint8Array, source: CanvasImageSource): Promise<Mask> {
-  const session = await loadSession(bytes)
-  const side = MODEL_INPUT_SIDE
-  const input = new ort.Tensor('float32', toModelInput(source, side), [1, 3, side, side])
+/** Run one model on one picture and return its soft mask. */
+export async function segment(
+  bytes: Uint8Array,
+  source: CanvasImageSource,
+  modelId = 'birefnet-lite',
+): Promise<Mask> {
+  const session = await loadSession(bytes, modelId)
+  const model = modelById(modelId)
+  const side = model.inputSide
+  const input = new ort.Tensor('float32', toModelInput(source, model, side), [1, 3, side, side])
   const inputName = session.inputNames[0] ?? 'pixel_values'
   const outputName = session.outputNames[0] ?? 'logits'
   const result = await session.run({ [inputName]: input })
@@ -120,7 +165,7 @@ export async function segment(bytes: Uint8Array, source: CanvasImageSource): Pro
   const shape = tensor.dims
   const width = (shape[shape.length - 1] as number) ?? side
   const height = (shape[shape.length - 2] as number) ?? side
-  return logitsToMask(tensor.data as Float32Array, width, height)
+  return outputToMask(tensor.data as Float32Array, width, height, model.outputIsProbability)
 }
 
 /**

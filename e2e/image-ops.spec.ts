@@ -110,7 +110,7 @@ test('canvas size, arbitrary rotation and background removal reach the picture',
     const clickY = Math.max(box.y, 0) + Math.min(24, box.height / 4)
     await page.mouse.click(clickX, clickY)
     await expect(page.locator('.image-cutout-colour')).not.toHaveClass(/empty/)
-    await page.getByRole('button', { name: '抠图' }).click()
+    await page.getByRole('button', { name: '抠图', exact: true }).click()
     await expect
       .poll(() => transparentPixels(page), { timeout: 20_000 })
       .toBeGreaterThan(before + 1000)

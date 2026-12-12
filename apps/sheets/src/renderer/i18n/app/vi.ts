@@ -714,6 +714,7 @@ export const vi = {
   appRibbonExpand: 'Mở rộng Ribbon',
   appRibbonCompact: 'Dải băng thu gọn (chỉ biểu tượng)',
   appTabView: 'Xem',
+  appTabMacros: 'Macro',
   appTabAi: 'AI',
   appTabChartDesign: 'Thiết kế Biểu đồ',
   appAutoSave: 'Tự động Lưu',

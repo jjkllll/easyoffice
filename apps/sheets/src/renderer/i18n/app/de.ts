@@ -776,6 +776,7 @@ export const de = {
   appRibbonExpand: 'Menüband erweitern',
   appRibbonCompact: 'Kompaktes Menüband (nur Symbole)',
   appTabView: 'Ansicht',
+  appTabMacros: 'Makros',
   appTabAi: 'KI',
   appTabChartDesign: 'Diagrammentwurf',
   appAutoSave: 'AutoSpeichern',

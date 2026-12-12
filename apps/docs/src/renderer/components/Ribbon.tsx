@@ -52,6 +52,9 @@ import {
   useRibbonCollapse,
   useScrollWindow,
 } from '@easyoffice/ui'
+import { MacroRibbonTab, type MacroRibbonAdapter } from '@easyoffice/ui/macro-ribbon-tab'
+import { readMacroBarHidden, setMacroBarHidden } from '@easyoffice/ui/macro-bar'
+import { runDocsMacro } from '../macros/host'
 import { HIGHLIGHT_CSS } from '../editor/extensions'
 import type { CaseMode } from '../editor/case-transform'
 import { isRtlUiLang, setSelectionAlign } from '../editor/direction'
@@ -240,6 +243,8 @@ import {
   IconComments,
 } from './icons'
 interface RibbonProps {
+  /** opens this app's macro editor (the modal lives in App) */
+  onOpenMacroEditor?: (draft?: string) => void
   /** App keyboard shortcuts reuse ribbon closures through here (font-size stepping keeps its coalescing) */
   actionsRef?: React.MutableRefObject<{
     stepFontSize?: (dir: 1 | -1) => void
@@ -409,6 +414,7 @@ const TABS = (
 ) as readonly string[]
 // Word puts an add-in's tab after View; this one shows only where Zotero is around
 const ZOTERO_TAB = 'zotero'
+const MACROS_TAB = 'macros'
 const TABLE_TABS = ['tableDesign', 'tableLayout'] as const
 
 /** OOXML ST_Border values the renderer draws distinctly; glyph labels keep the picker language-neutral */
@@ -521,6 +527,7 @@ type RibbonTab =
   | (typeof IMAGE_TABS)[number]
   | (typeof SHAPE_TABS)[number]
   | (typeof HF_TABS)[number]
+  | typeof MACROS_TAB
 
 const TABLE_PRESETS = [
   {
@@ -589,6 +596,7 @@ const TAB_LABEL_KEYS: Record<string, StringKey> = {
   mailings: 'ribbonTabMailings',
   review: 'ribbonTabReview',
   view: 'ribbonTabView',
+  macros: 'ribbonTabMacros',
   zotero: 'zoteroGroup',
   tableDesign: 'ribbonTabTableDesign',
   tableLayout: 'ribbonTabTableLayout',
@@ -742,8 +750,37 @@ function RibbonInner({
   onReadMode,
   showGrid,
   splitView,
+  onOpenMacroEditor,
 }: RibbonProps) {
   const { t, lang } = useI18n()
+  /** re-render key so the bar-visibility button reflects the new state */
+  const [barTick, setBarTick] = useState(0)
+  /** this window's own macros: the tab lists nothing from another app */
+  const macroRibbonTab = useMemo<MacroRibbonAdapter>(
+    () => ({
+      list: async () => {
+        const bridge = window.macroApi
+        if (!bridge) return []
+        const result = await bridge.list()
+        return result.macros
+          .map((entry) => entry.macro)
+          .filter((macro) => macro.app === 'docs' || macro.app === 'any')
+          .filter((macro) => macro.enabled !== false)
+      },
+      run: (macro) => runDocsMacro(editor, macro),
+      onNew: () => onOpenMacroEditor?.(),
+      onEdit: () => onOpenMacroEditor?.(),
+      ...(window.macroApi
+        ? { openFolder: (which: 'macros' | 'logs') => void window.macroApi?.openFolder(which) }
+        : {}),
+      barVisible: !readMacroBarHidden('macroBar:hidden:docs'),
+      onToggleBar: () => {
+        setMacroBarHidden('macroBar:hidden:docs', !readMacroBarHidden('macroBar:hidden:docs'))
+        setBarTick((n) => n + 1)
+      },
+    }),
+    [editor, onOpenMacroEditor, barTick],
+  )
   const collapse = useRibbonCollapse('aidocs.ribbonCollapsed', {
     collapse: t('ribbonCollapse'),
     expand: t('ribbonExpand'),
@@ -1987,7 +2024,7 @@ function RibbonInner({
           </div>
         )}
         {quickActions}
-        {[...TABS, ...(showZotero ? [ZOTERO_TAB] : [])]
+        {[...TABS, MACROS_TAB, ...(showZotero ? [ZOTERO_TAB] : [])]
           .filter((tabName) => tabName !== 'file')
           .map((tabName) => (
             <button
@@ -4342,6 +4379,8 @@ function RibbonInner({
             trackChangesForced={trackChangesForced}
             protectActive={protectActive}
           />
+        ) : tab === MACROS_TAB ? (
+          <MacroRibbonTab adapter={macroRibbonTab} lang={lang} />
         ) : (
           <ViewTab
             hasDoc={hasDoc}

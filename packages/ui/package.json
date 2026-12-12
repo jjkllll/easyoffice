@@ -32,6 +32,7 @@
     "./ai-skills.css": "./src/ai-skills.css",
     "./macro-bar": "./src/macro-bar.tsx",
     "./macro-editor": "./src/macro-editor.tsx",
+    "./macro-ribbon-tab": "./src/macro-ribbon-tab.tsx",
     "./macro-bar.css": "./src/macro-bar.css"
   },
   "scripts": {

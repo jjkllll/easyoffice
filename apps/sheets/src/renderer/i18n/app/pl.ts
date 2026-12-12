@@ -748,6 +748,7 @@ export const pl = {
   appRibbonExpand: 'Rozwiń Wstążkę',
   appRibbonCompact: 'Zwinięta Wstążka (tylko ikony)',
   appTabView: 'Widok',
+  appTabMacros: 'Makra',
   appTabAi: 'AI',
   appTabChartDesign: 'Projekt wykresu',
   appAutoSave: 'Autozapis',

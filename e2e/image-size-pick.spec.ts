@@ -77,7 +77,7 @@ test('the size dialog takes a percentage and the eyedropper removes a picked col
     const swatch = page.locator('.image-cutout-colour')
     await expect(swatch).toHaveClass(/empty/)
     // 抠图 has nothing to work with until a colour is picked
-    await expect(page.getByRole('button', { name: '抠图' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: '抠图', exact: true })).toBeDisabled()
 
     await page.getByRole('button', { name: '取色' }).click()
     const layer = page.locator('.image-mark-layer')
@@ -89,8 +89,8 @@ test('the size dialog takes a percentage and the eyedropper removes a picked col
     // a corner is the green screen, not the subject
     await page.mouse.click(box.x + 8, box.y + 8)
     await expect(swatch).not.toHaveClass(/empty/)
-    await expect(page.getByRole('button', { name: '抠图' })).toBeEnabled()
-    await page.getByRole('button', { name: '抠图' }).click()
+    await expect(page.getByRole('button', { name: '抠图', exact: true })).toBeEnabled()
+    await page.getByRole('button', { name: '抠图', exact: true }).click()
 
     const after = await transparent(page)
     expect(after).toBeGreaterThan(before + 1000)

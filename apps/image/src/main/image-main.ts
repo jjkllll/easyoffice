@@ -3,13 +3,15 @@ import { existsSync, readFileSync, rmSync, statSync, writeFileSync, createWriteS
 import { basename, extname, join } from 'node:path'
 import { rendererUrl } from '@easyoffice/electron-utils'
 import {
+  MODELS,
   MODEL_HOSTS,
-  MODEL_MIN_BYTES,
   formatModelSize,
   isUsableModel,
+  modelById,
   modelUrl,
   pickModelHost,
   type ModelHost,
+  type ModelSpec,
 } from '../shared/ai-model'
 
 /** Where the shell's renderer output lives; set once by the shell (or standalone). */
@@ -157,31 +159,37 @@ function registerImageIpc(): void {
     },
   )
 
-  // ---- AI background removal: the model is downloaded on demand ----
-  ipcMain.handle('image:ai-model-status', () => aiModelStatus())
-  ipcMain.handle('image:ai-model-delete', () => {
-    try {
-      if (existsSync(aiModelPath())) rmSync(aiModelPath(), { force: true })
-      return aiModelStatus()
-    } catch {
-      return aiModelStatus()
-    }
+  // ---- AI background removal: the weights are downloaded on demand ----
+  ipcMain.handle('image:ai-model-status', (_event, id: unknown) => {
+    if (typeof id !== 'string') return MODELS.map((model) => aiModelStatus(model))
+    return aiModelStatus(modelById(id))
   })
-  ipcMain.handle('image:ai-model-bytes', () => {
+  ipcMain.handle('image:ai-model-delete', (_event, id: unknown) => {
+    const model = modelById(typeof id === 'string' ? id : '')
+    try {
+      const path = aiModelPath(model)
+      if (existsSync(path)) rmSync(path, { force: true })
+    } catch {
+      // a locked file is not a reason to fail the whole call
+    }
+    return aiModelStatus(model)
+  })
+  ipcMain.handle('image:ai-model-bytes', (_event, id: unknown) => {
     // read once per download: the renderer keeps the session, not the array
     try {
-      return new Uint8Array(readFileSync(aiModelPath()))
+      return new Uint8Array(readFileSync(aiModelPath(modelById(typeof id === 'string' ? id : ''))))
     } catch {
       return null
     }
   })
-  ipcMain.handle('image:ai-model-download', async (event) => {
-    if (aiModelStatus().downloaded) return { ok: true, ...aiModelStatus() }
+  ipcMain.handle('image:ai-model-download', async (event, id: unknown) => {
+    const model = modelById(typeof id === 'string' ? id : '')
+    if (aiModelStatus(model).downloaded) return { ok: true, ...aiModelStatus(model) }
     const host = await pickReachableHost()
-    const target = aiModelPath()
+    const target = aiModelPath(model)
     const partial = `${target}.part`
     try {
-      const res = await fetch(modelUrl(host), { redirect: 'follow' })
+      const res = await fetch(modelUrl(host, model), { redirect: 'follow' })
       if (!res.ok || !res.body) return { ok: false, error: `下载失败（HTTP ${res.status}）` }
       const total = Number(res.headers.get('content-length') ?? 0)
       const file = createWriteStream(partial)
@@ -194,7 +202,12 @@ function registerImageIpc(): void {
         if (received - lastSent > 2 * 1024 * 1024) {
           lastSent = received
           if (!event.sender.isDestroyed()) {
-            event.sender.send('image:ai-model-progress', { received, total, host: host.label })
+            event.sender.send('image:ai-model-progress', {
+              received,
+              total,
+              host: host.label,
+              id: model.id,
+            })
           }
         }
       }
@@ -203,7 +216,7 @@ function registerImageIpc(): void {
         file.on('error', reject)
       })
       const bytes = readFileSync(partial)
-      if (!isUsableModel(bytes)) {
+      if (!isUsableModel(bytes, model)) {
         rmSync(partial, { force: true })
         return { ok: false, error: '下载的文件不是有效的模型（内容过小或格式不对）' }
       }
@@ -217,7 +230,7 @@ function registerImageIpc(): void {
           done: true,
         })
       }
-      return { ok: true, ...aiModelStatus() }
+      return { ok: true, ...aiModelStatus(model) }
     } catch (error) {
       rmSync(partial, { force: true })
       return { ok: false, error: `下载失败：${String(error).slice(0, 120)}` }
@@ -232,23 +245,26 @@ function registerImageIpc(): void {
   })
 }
 
-/** Where the downloaded weight lives (per user profile, not per install). */
-function aiModelPath(): string {
-  return join(app.getPath('userData'), 'models', 'birefnet-lite.onnx')
+/** Where a downloaded weight lives (per user profile, not per install). */
+function aiModelPath(model: ModelSpec): string {
+  return join(app.getPath('userData'), 'models', `${model.id}.onnx`)
 }
 
-function aiModelStatus(): { downloaded: boolean; bytes: number; size: string; path: string } {
-  const path = aiModelPath()
+export interface AiModelStatus {
+  id: string
+  downloaded: boolean
+  bytes: number
+  size: string
+  path: string
+}
+
+function aiModelStatus(model: ModelSpec = modelById('birefnet-lite')): AiModelStatus {
+  const path = aiModelPath(model)
   try {
     const bytes = statSync(path).size
-    return {
-      downloaded: bytes >= MODEL_MIN_BYTES,
-      bytes,
-      size: formatModelSize(bytes),
-      path,
-    }
+    return { id: model.id, downloaded: bytes >= model.minBytes, bytes, size: formatModelSize(bytes), path }
   } catch {
-    return { downloaded: false, bytes: 0, size: formatModelSize(0), path }
+    return { id: model.id, downloaded: false, bytes: 0, size: formatModelSize(0), path }
   }
 }
 
@@ -264,7 +280,8 @@ async function pickReachableHost(): Promise<ModelHost> {
       try {
         const controller = new AbortController()
         const timer = setTimeout(() => controller.abort(), 4000)
-        const res = await fetch(`${host.root}/${modelUrl(host).split(`${host.root}/`)[1]}`, {
+        const probe = MODELS[0]!
+        const res = await fetch(`${host.root}/${modelUrl(host, probe).split(`${host.root}/`)[1]}`, {
           method: 'HEAD',
           signal: controller.signal,
           redirect: 'follow',

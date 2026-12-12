@@ -227,6 +227,8 @@ export interface MacroBridge {
   pickDir(): Promise<MacroPickDirResult>
   /** append one run record to the local ndjson log */
   logRun(entry: unknown): Promise<void>
+  /** reveal the macro folder (or its logs subfolder) in the OS file manager */
+  openFolder(which?: 'macros' | 'logs'): Promise<void>
   onChanged(handler: () => void): () => void
 }
 
@@ -241,4 +243,5 @@ export const MACRO_CHANNELS = {
   expand: 'macros:expand',
   pickDir: 'macros:pick-dir',
   logRun: 'macros:log-run',
+  openFolder: 'macros:open-folder',
 } as const

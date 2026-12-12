@@ -648,6 +648,7 @@ export const zh = {
   appRibbonExpand: '展开功能区',
   appRibbonCompact: '紧凑功能区（仅图标）',
   appTabView: '视图',
+  appTabMacros: '宏',
   appTabAi: 'AI',
   appTabChartDesign: '图表设计',
   // Title bar / status

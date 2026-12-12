@@ -731,6 +731,7 @@ export const ko = {
   appRibbonExpand: '리본 확장',
   appRibbonCompact: '간단 리본(아이콘만)',
   appTabView: '보기',
+  appTabMacros: '매크로',
   appTabAi: 'AI',
   appTabChartDesign: '차트 디자인',
   // Title bar / status

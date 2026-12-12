@@ -34,6 +34,7 @@ export const vi = {
   ribbonTabLayout: 'Bố trí',
   ribbonTabReferences: 'Tham khảo',
   ribbonTabView: 'Xem',
+  ribbonTabMacros: 'Macro',
   ribbonTabTableDesign: 'Thiết kế bảng',
   ribbonTabTableLayout: 'Bố trí bảng',
   ribbonTabPictureFormat: 'Định dạng hình ảnh',

@@ -634,6 +634,7 @@ export const zhTW = {
   appRibbonExpand: '展開功能區',
   appRibbonCompact: '緊湊功能區（僅圖示）',
   appTabView: '檢視',
+  appTabMacros: '宏',
   appTabAi: 'AI',
   appTabChartDesign: '圖表設計',
   appAutoSave: '自動儲存',

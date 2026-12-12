@@ -34,6 +34,7 @@ export const hi = {
   ribbonTabLayout: 'लेआउट',
   ribbonTabReferences: 'संदर्भ',
   ribbonTabView: 'दृश्य',
+  ribbonTabMacros: 'मैक्रो',
   ribbonTabTableDesign: 'तालिका डिज़ाइन',
   ribbonTabTableLayout: 'तालिका लेआउट',
   ribbonTabPictureFormat: 'चित्र स्वरूप',

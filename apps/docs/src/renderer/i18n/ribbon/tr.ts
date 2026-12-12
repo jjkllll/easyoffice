@@ -34,6 +34,7 @@ export const tr = {
   ribbonTabLayout: 'Düzen',
   ribbonTabReferences: 'Başvurular',
   ribbonTabView: 'Görünüm',
+  ribbonTabMacros: 'Makrolar',
   ribbonTabTableDesign: 'Tablo Tasarımı',
   ribbonTabTableLayout: 'Tablo Düzeni',
   ribbonTabPictureFormat: 'Resim Biçimi',

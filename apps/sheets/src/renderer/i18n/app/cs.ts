@@ -722,6 +722,7 @@ export const cs = {
   appRibbonExpand: 'Rozbalit pás karet',
   appRibbonCompact: 'Kompaktní pás karet (pouze ikony)',
   appTabView: 'Zobrazení',
+  appTabMacros: 'Makra',
   appTabAi: 'AI',
   appTabChartDesign: 'Návrh grafu',
   appAutoSave: 'Automatické ukládání',

@@ -1,21 +1,72 @@
 /**
- * Where the AI background-removal model comes from, and which host to use.
+ * The local background-removal models, and where their weights come from.
  *
- * The weight is not shipped: the panel offers a download and the file lands in
- * the app's user-data folder. Two hosts serve the same bytes — the domestic
- * mirror and HuggingFace — and the mirror is tried first when it answers, which
- * is what a user in China needs (huggingface.co is frequently unreachable
- * there).
+ * Weights are not shipped: the panel offers a download and the files land in the
+ * app's user-data folder. Two hosts serve identical bytes — the domestic mirror
+ * and HuggingFace — and the mirror is tried first when it answers, which is what
+ * a user in China needs (huggingface.co is frequently unreachable there).
+ *
+ * Two models, because the machines differ: BiRefNet at 1024² needs ~2 GB of
+ * activations (a GPU, or a lot of free RAM), while MODNet at 512² runs in a few
+ * hundred MB and works on an 8 GB laptop with an integrated GPU.
  */
 
-/** The model: BiRefNet lite, fp32 ONNX (the wasm backend has no fp16 support). */
-export const MODEL_REPO = 'onnx-community/BiRefNet_lite-ONNX'
-export const MODEL_FILE = 'onnx/model.onnx'
-/** the repository's own reported size; a much smaller file means a failed download */
-export const MODEL_MIN_BYTES = 150 * 1024 * 1024
-export const MODEL_EXPECTED_BYTES = 213_589_000
-/** BiRefNet lite is exported at a fixed 1024×1024 input: 512 is rejected */
-export const MODEL_INPUT_SIDE = 1024
+export interface ModelSpec {
+  id: ModelId
+  label: string
+  /** one line for the panel */
+  note: string
+  repo: string
+  file: string
+  /** a much smaller file means a failed download */
+  minBytes: number
+  /** the network runs on a square input of this side */
+  inputSide: number
+  /** normalization the export was trained with */
+  mean: readonly [number, number, number]
+  std: readonly [number, number, number]
+  /**
+   * Some exports end in a sigmoid and already output 0..1; BiRefNet exports raw
+   * logits. Applying sigmoid twice washes the mask out, so the spec says which.
+   */
+  outputIsProbability: boolean
+}
+
+export type ModelId = 'modnet-lite' | 'birefnet-lite'
+
+export const MODELS: readonly ModelSpec[] = [
+  {
+    id: 'modnet-lite',
+    label: 'MODNet 轻量（6 MB）',
+    note: '任何人都能跑：512 输入，内存占用小，适合人像/主体抠图',
+    repo: 'Xenova/modnet',
+    file: 'onnx/model_quantized.onnx',
+    minBytes: 3 * 1024 * 1024,
+    inputSide: 512,
+    mean: [0.5, 0.5, 0.5],
+    std: [0.5, 0.5, 0.5],
+    outputIsProbability: true,
+  },
+  {
+    id: 'birefnet-lite',
+    label: 'BiRefNet lite 高质量（214 MB）',
+    note: '边缘更准，但 1024 输入需要显存或约 2 GB 空闲内存',
+    repo: 'onnx-community/BiRefNet_lite-ONNX',
+    file: 'onnx/model.onnx',
+    minBytes: 150 * 1024 * 1024,
+    inputSide: 1024,
+    mean: [0.485, 0.456, 0.406],
+    std: [0.229, 0.224, 0.225],
+    outputIsProbability: false,
+  },
+]
+
+/** The model a fresh install offers: the one that runs everywhere. */
+export const DEFAULT_MODEL_ID: ModelId = 'modnet-lite'
+
+export function modelById(id: string): ModelSpec {
+  return MODELS.find((model) => model.id === id) ?? MODELS[0]!
+}
 
 export interface ModelHost {
   id: 'mirror' | 'huggingface'
@@ -30,9 +81,9 @@ export const MODEL_HOSTS: readonly ModelHost[] = [
   { id: 'huggingface', root: 'https://huggingface.co', label: 'HuggingFace' },
 ]
 
-/** The direct download URL of the weight on one host. */
-export function modelUrl(host: ModelHost): string {
-  return host.root + '/' + MODEL_REPO + '/resolve/main/' + MODEL_FILE
+/** The direct download URL of one model's weight on one host. */
+export function modelUrl(host: ModelHost, model: ModelSpec): string {
+  return host.root + '/' + model.repo + '/resolve/main/' + model.file
 }
 
 /**
@@ -44,8 +95,8 @@ export function pickModelHost(reachable: Record<ModelHost['id'], boolean>): Mode
 }
 
 /** A downloaded file we are willing to load: big enough, and an ONNX protobuf. */
-export function isUsableModel(bytes: Uint8Array): boolean {
-  if (bytes.length < MODEL_MIN_BYTES) return false
+export function isUsableModel(bytes: Uint8Array, model: ModelSpec): boolean {
+  if (bytes.length < model.minBytes) return false
   // an ONNX file is a protobuf: its first field is usually 0x08 (ir_version).
   // A "404: Not Found" body or an HTML error page fails this cheap check.
   return bytes[0] === 0x08 || bytes[0] === 0x0a

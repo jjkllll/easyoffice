@@ -665,6 +665,7 @@ export const he = {
   appRibbonExpand: 'הרחב את רצועת הכלים',
   appRibbonCompact: 'רצועת כלים מצומצמת (סמלים בלבד)',
   appTabView: 'תצוגה',
+  appTabMacros: 'מאקרו',
   appTabAi: 'AI',
   appTabChartDesign: 'עיצוב תרשים',
   appAutoSave: 'שמירה אוטומטית',

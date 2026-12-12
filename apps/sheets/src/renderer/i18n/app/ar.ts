@@ -688,6 +688,7 @@ export const ar = {
   appRibbonExpand: 'توسيع الشريط',
   appRibbonCompact: 'شريط مضغوط (أيقونات فقط)',
   appTabView: 'عرض',
+  appTabMacros: 'ماكرو',
   appTabAi: 'الذكاء الاصطناعي',
   appTabChartDesign: 'تصميم المخطط',
   appAutoSave: 'الحفظ التلقائي',

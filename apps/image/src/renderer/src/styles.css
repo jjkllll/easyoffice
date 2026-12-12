@@ -1234,3 +1234,42 @@ html.easyoffice-popover-open .ribbon-tabs {
       3 21,
     crosshair;
 }
+/* the AI weights, as two choosable cards */
+.image-ai-models {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.image-ai-model {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.image-ai-model.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.image-ai-model:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.image-ai-model strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.image-ai-model small {
+  color: var(--text-secondary);
+  font-size: 11px;
+}

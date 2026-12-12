@@ -1,6 +1,22 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { createMacroBridge } from '../../../../packages/macros/src/preload'
 
+export interface AiModelStatus {
+  id: string
+  downloaded: boolean
+  bytes: number
+  size: string
+  path: string
+}
+
+export interface AiModelProgress {
+  id?: string
+  received: number
+  total: number
+  host?: string
+  done?: boolean
+}
+
 export interface OpenedImage {
   path: string
   name: string
@@ -32,22 +48,21 @@ contextBridge.exposeInMainWorld('imageApi', {
     ipcRenderer.invoke('image:batch-save', payload),
   print: (): Promise<boolean> => ipcRenderer.invoke('image:print'),
 
-  // ---- AI background removal: the weight is downloaded on demand ----
-  aiModelStatus: (): Promise<{ downloaded: boolean; bytes: number; size: string; path: string }> =>
-    ipcRenderer.invoke('image:ai-model-status'),
-  aiModelDelete: (): Promise<{ downloaded: boolean; bytes: number; size: string; path: string }> =>
-    ipcRenderer.invoke('image:ai-model-delete'),
-  aiModelBytes: (): Promise<Uint8Array | null> => ipcRenderer.invoke('image:ai-model-bytes'),
-  aiModelDownload: (): Promise<
-    { ok: boolean; error?: string; downloaded?: boolean; size?: string }
-  > => ipcRenderer.invoke('image:ai-model-download'),
+  // ---- AI background removal: each model's weight is downloaded on demand ----
+  aiModelStatus: (id?: string): Promise<AiModelStatus[]> =>
+    ipcRenderer.invoke('image:ai-model-status', id),
+  aiModelDelete: (id: string): Promise<AiModelStatus> =>
+    ipcRenderer.invoke('image:ai-model-delete', id),
+  aiModelBytes: (id: string): Promise<Uint8Array | null> =>
+    ipcRenderer.invoke('image:ai-model-bytes', id),
+  aiModelDownload: (
+    id: string,
+  ): Promise<{ ok: boolean; error?: string; downloaded?: boolean; size?: string }> =>
+    ipcRenderer.invoke('image:ai-model-download', id),
   onAiModelProgress: (
-    listener: (progress: { received: number; total: number; host?: string; done?: boolean }) => void,
+    listener: (progress: AiModelProgress) => void,
   ): (() => void) => {
-    const handler = (
-      _event: unknown,
-      progress: { received: number; total: number; host?: string; done?: boolean },
-    ): void => listener(progress)
+    const handler = (_event: unknown, progress: AiModelProgress): void => listener(progress)
     ipcRenderer.on('image:ai-model-progress', handler)
     return () => ipcRenderer.removeListener('image:ai-model-progress', handler)
   },

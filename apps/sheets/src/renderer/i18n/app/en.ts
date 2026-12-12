@@ -699,6 +699,7 @@ export const en = {
   appRibbonExpand: 'Expand the Ribbon',
   appRibbonCompact: 'Compact Ribbon (icons only)',
   appTabView: 'View',
+  appTabMacros: 'Macros',
   appTabAi: 'AI',
   appTabChartDesign: 'Chart Design',
   appAutoSave: 'AutoSave',

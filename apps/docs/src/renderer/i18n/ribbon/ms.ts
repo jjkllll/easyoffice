@@ -34,6 +34,7 @@ export const ms = {
   ribbonTabLayout: 'Tataletak',
   ribbonTabReferences: 'Rujukan',
   ribbonTabView: 'Pandangan',
+  ribbonTabMacros: 'Makro',
   ribbonTabTableDesign: 'Reka Bentuk Jadual',
   ribbonTabTableLayout: 'Tataletak Jadual',
   ribbonTabPictureFormat: 'Format Gambar',

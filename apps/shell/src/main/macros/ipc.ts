@@ -1,6 +1,15 @@
-import { app, ipcMain } from 'electron'
+import { app, ipcMain, shell } from 'electron'
+import { join } from 'node:path'
 import { MACRO_CHANNELS, MACRO_MAX_BYTES } from '../../../../../packages/macros/src'
-import { appendRunLog, deleteMacro, listHistory, listMacros, saveMacro, watchMacros } from './store'
+import {
+  appendRunLog,
+  deleteMacro,
+  listHistory,
+  listMacros,
+  macrosRoot,
+  saveMacro,
+  watchMacros,
+} from './store'
 import { cancelMacroStep, expandMacroFiles, pickMacroDir, runMacroStep } from './run-step'
 
 /** Registered exactly once by the shell: every editor window shares the same macro folder. */
@@ -41,6 +50,11 @@ export function registerMacroIpc(): void {
 
   ipcMain.handle(MACRO_CHANNELS.logRun, (_event, raw: unknown) => {
     appendRunLog(raw)
+  })
+
+  ipcMain.handle(MACRO_CHANNELS.openFolder, async (_event, which: unknown) => {
+    const dir = which === 'logs' ? join(macrosRoot(), 'logs') : macrosRoot()
+    await shell.openPath(dir)
   })
 
   app.once('before-quit', watchMacros())

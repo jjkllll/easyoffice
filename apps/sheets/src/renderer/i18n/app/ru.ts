@@ -740,6 +740,7 @@ export const ru = {
   appRibbonExpand: 'Развернуть ленту',
   appRibbonCompact: 'Компактная лента (только значки)',
   appTabView: 'Вид',
+  appTabMacros: 'Макросы',
   appTabAi: 'ИИ',
   appTabChartDesign: 'Конструктор диаграмм',
   appAutoSave: 'Автосохранение',

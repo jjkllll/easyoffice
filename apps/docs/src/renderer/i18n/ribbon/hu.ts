@@ -34,6 +34,7 @@ export const hu = {
   ribbonTabLayout: 'Elrendezés',
   ribbonTabReferences: 'Hivatkozások',
   ribbonTabView: 'Nézet',
+  ribbonTabMacros: 'Makrók',
   ribbonTabTableDesign: 'Tervezés',
   ribbonTabTableLayout: 'Elrendezés',
   ribbonTabPictureFormat: 'Képformátum',
