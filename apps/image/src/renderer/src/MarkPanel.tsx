@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { PanelSection } from './PanelSection'
 import { type Rect, type Size } from './document'
 
 /** Crop ratios; `0` means "the picture's own ratio". */
@@ -108,15 +109,16 @@ export function MarkPanel({
   const [stickerPalette, setStickerPalette] = useState(false)
   return (
     <div className="image-mark">
-      <div className="image-adjust-head">
-        <span>裁剪</span>
-        {crop ? (
-          <button type="button" className="image-adjust-reset" onClick={onCropCancel}>
-            取消
-          </button>
-        ) : null}
-      </div>
-
+      <PanelSection
+        title="裁剪"
+        action={
+          crop ? (
+            <button type="button" className="image-adjust-reset" onClick={onCropCancel}>
+              取消
+            </button>
+          ) : null
+        }
+      >
       {crop ? (
         <div className="image-crop-controls">
           <p className="image-mark-hint">
@@ -159,13 +161,20 @@ export function MarkPanel({
           开始裁剪
         </button>
       )}
-
-      <div className="image-adjust-head">
-        <span>标记</span>
-        <button type="button" className="image-adjust-reset" disabled={drawn === 0} onClick={onClear}>
-          清除全部
-        </button>
-      </div>
+      </PanelSection>
+      <PanelSection
+        title="标记"
+        action={
+          <button
+            type="button"
+            className="image-adjust-reset"
+            disabled={drawn === 0}
+            onClick={onClear}
+          >
+            清除全部
+          </button>
+        }
+      >
 
       {/* 轨迹: what the pointer traces */}
       <div className="image-mark-group" role="group" aria-label="轨迹">
@@ -244,9 +253,11 @@ export function MarkPanel({
       </label>
 
       {/* 文字: a placed object, with its own colour, size and opacity */}
-      <div className="image-mark-group" role="group" aria-label="文字">
-        <div className="image-adjust-head">
-          <span>文字</span>
+      </PanelSection>
+
+      <PanelSection
+        title="文字"
+        action={
           <button
             type="button"
             className={`image-mark-tool${tool === 'text' ? ' on' : ''}`}
@@ -255,7 +266,8 @@ export function MarkPanel({
           >
             {tool === 'text' ? '放置中…' : '用文字'}
           </button>
-        </div>
+        }
+      >
         <label className="image-adjust-row">
           <span className="image-adjust-label">内容</span>
           <input
@@ -308,12 +320,12 @@ export function MarkPanel({
           />
           <em>{Math.round(textStyle.opacity * 100)}</em>
         </label>
-      </div>
+      </PanelSection>
 
       {/* 贴纸: also a placed object, with its own styling */}
-      <div className="image-mark-group" role="group" aria-label="贴纸">
-        <div className="image-adjust-head">
-          <span>贴纸</span>
+      <PanelSection
+        title="贴纸"
+        action={
           <button
             type="button"
             className={`image-mark-tool${tool === 'sticker' ? ' on' : ''}`}
@@ -322,7 +334,8 @@ export function MarkPanel({
           >
             {tool === 'sticker' ? '放置中…' : '用贴纸'}
           </button>
-        </div>
+        }
+      >
         <div className="image-mark-stickers">
           {STICKERS.map((entry) => (
             <button
@@ -377,7 +390,7 @@ export function MarkPanel({
           />
           <em>{Math.round(stickerStyle.opacity * 100)}</em>
         </label>
-      </div>
+      </PanelSection>
 
       <div className="image-mark-actions">
         <button type="button" className="image-dialog-btn" disabled={drawn === 0} onClick={onUndoStroke}>

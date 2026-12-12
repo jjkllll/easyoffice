@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { MACRO_CHANNELS, MACRO_MAX_BYTES } from '../../../../../packages/macros/src'
 import {
   readMacroOrder,
+  restoreBuiltins,
   writeMacroOrder,
   appendRunLog,
   deleteMacro,
@@ -60,6 +61,10 @@ export function registerMacroIpc(): void {
 
   ipcMain.handle(MACRO_CHANNELS.setOrder, (_event, app: unknown, ids: unknown) => {
     writeMacroOrder(typeof app === 'string' ? app : '', ids)
+  })
+
+  ipcMain.handle(MACRO_CHANNELS.restoreBuiltins, () => {
+    restoreBuiltins()
   })
 
   ipcMain.handle(MACRO_CHANNELS.openFolder, async (_event, which: unknown) => {

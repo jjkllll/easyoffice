@@ -48,6 +48,9 @@ export function createMacroBridge(ipc: MacroIpcRenderer): MacroBridge {
     setOrder: async (app: string, ids: string[]) => {
       await ipc.invoke(MACRO_CHANNELS.setOrder, app, ids)
     },
+    restoreBuiltins: async () => {
+      await ipc.invoke(MACRO_CHANNELS.restoreBuiltins)
+    },
     openFolder: async (which?: 'macros' | 'logs') => {
       await ipc.invoke(MACRO_CHANNELS.openFolder, which ?? 'macros')
     },

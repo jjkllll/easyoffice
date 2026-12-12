@@ -64,8 +64,30 @@ test('colour and eraser render while the pointer is still down', async () => {
     await page.getByRole('button', { name: '操作…' }).click()
     await page.waitForTimeout(300)
 
-    // the four parts of the panel are siblings: 轨迹 / 内容 / 文字 / 贴纸
-    await expect(page.locator('.image-mark-group')).toHaveCount(4)
+    // the big parts of the panel are siblings, aligned and collapsible:
+    // 裁剪 / 标记 / 文字 / 贴纸
+    await expect(page.locator('.image-panel-section')).toHaveCount(4)
+    const titles = await page.locator('.image-panel-section-title').allInnerTexts()
+    expect(titles).toEqual(['裁剪', '标记', '文字', '贴纸'])
+    // they line up: every header starts at the same x
+    const lefts = await page.evaluate(() =>
+      Array.from(document.querySelectorAll('.image-panel-section-head')).map((head) =>
+        Math.round(head.getBoundingClientRect().left),
+      ),
+    )
+    expect(new Set(lefts).size).toBe(1)
+
+    // and they collapse: closing 标记 takes its tools out of the panel
+    await page
+      .locator('.image-panel-section', { hasText: '标记' })
+      .locator('.image-panel-section-toggle')
+      .click()
+    await expect(page.locator('.image-mark-tool', { hasText: '方框' })).toHaveCount(0)
+    await page
+      .locator('.image-panel-section', { hasText: '标记' })
+      .locator('.image-panel-section-toggle')
+      .click()
+    await expect(page.locator('.image-mark-tool', { hasText: '方框' })).toHaveCount(1)
 
     const layer = page.locator('.image-mark-layer')
     const box = (await layer.boundingBox())!

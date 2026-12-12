@@ -12,6 +12,7 @@ interface MacroBridgeLike {
   remove(id: string): Promise<{ ok: boolean; error?: string }>
   getOrder(app: string): Promise<string[]>
   setOrder(app: string, ids: string[]): Promise<void>
+  restoreBuiltins(): Promise<void>
   onChanged(handler: () => void): () => void
 }
 
@@ -100,6 +101,20 @@ export function MacroManager({ app, lang, onClose, onEdit }: MacroManagerProps):
           <button type="button" className="macro-mgr-btn primary" onClick={() => onEdit()}>
             {labels.newMacro}
           </button>
+          <button
+            type="button"
+            className="macro-mgr-btn"
+            title="恢复被移除的内置模板"
+            onClick={() => {
+              if (!api) return
+              void api.restoreBuiltins().then(() => {
+                setStatus(null)
+                void load()
+              })
+            }}
+          >
+            恢复内置
+          </button>
           <button type="button" className="macro-mgr-btn" onClick={onClose}>
             {labels.close}
           </button>
@@ -145,8 +160,7 @@ export function MacroManager({ app, lang, onClose, onEdit }: MacroManagerProps):
                 <button
                   type="button"
                   className="macro-mgr-btn danger"
-                  disabled={entry.builtin}
-                  title={entry.builtin ? '内置宏不能删除（可在编辑器里改后另存）' : undefined}
+                  title={entry.builtin ? '移除内置模板（可在底部恢复）' : '删除这个宏文件'}
                   onClick={() => {
                     if (!api) return
                     void api.remove(entry.macro.id).then((result) => {

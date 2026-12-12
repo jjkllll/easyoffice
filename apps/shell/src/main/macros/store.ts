@@ -86,9 +86,11 @@ function listFiles(dir: string, depth = 0): string[] {
 export function listMacros(): MacroListResult {
   const errors: MacroListError[] = []
   const byId = new Map<string, MacroListEntry>()
+  const hidden = new Set(readHiddenBuiltins())
   for (const template of BUILTIN_MACROS) {
     const parsed = parseMacro(template.text, template.file)
     const macro = parsed.ok ? parsed.parsed.macro : placeholderMacro(template.file)
+    if (hidden.has(macro.id)) continue
     byId.set(macro.id, { macro, builtin: true, text: template.text })
   }
   for (const file of listFiles(macrosRoot())) {
@@ -206,12 +208,14 @@ export function deleteMacro(id: string): { ok: boolean; error?: string } {
     return parsed.ok && parsed.parsed.macro.id === id
   })
   if (!file) {
-    return {
-      ok: false,
-      error: BUILTIN_MACROS.some((t) => t.text.includes(`id: "${id}"`))
-        ? 'builtin macro (copy it first)'
-        : 'macro not found',
-    }
+    const builtin = BUILTIN_MACROS.find((template) => {
+      const parsed = parseMacro(template.text, template.file)
+      return parsed.ok && parsed.parsed.macro.id === id
+    })
+    if (!builtin) return { ok: false, error: 'macro not found' }
+    // a shipped template has no file to delete: remember that the user removed it
+    writeHiddenBuiltins([...readHiddenBuiltins(), id])
+    return { ok: true }
   }
   try {
     rmSync(file, { force: true })
@@ -382,4 +386,33 @@ export function writeMacroOrder(app: string, ids: unknown): void {
   mkdirSync(macrosRoot(), { recursive: true })
   writeAtomic(orderPath(), JSON.stringify(current, null, 2))
   broadcastChanged()
+}
+
+/** Builtin templates the user removed: ids kept in `hidden.json` so they stay gone. */
+const HIDDEN_FILE = 'hidden.json'
+
+function hiddenPath(): string {
+  return join(macrosRoot(), HIDDEN_FILE)
+}
+
+export function readHiddenBuiltins(): string[] {
+  try {
+    const raw: unknown = JSON.parse(readFileSync(hiddenPath(), 'utf8'))
+    return Array.isArray(raw)
+      ? raw.filter((id): id is string => typeof id === 'string').slice(0, 500)
+      : []
+  } catch {
+    return []
+  }
+}
+
+function writeHiddenBuiltins(ids: string[]): void {
+  mkdirSync(macrosRoot(), { recursive: true })
+  writeAtomic(hiddenPath(), JSON.stringify([...new Set(ids)].slice(0, 500), null, 2))
+  broadcastChanged()
+}
+
+/** Bring every removed builtin back (the manager's "restore" action). */
+export function restoreBuiltins(): void {
+  writeHiddenBuiltins([])
 }

@@ -1350,3 +1350,74 @@ html.easyoffice-popover-open .ribbon-tabs {
 .image-mark-group .image-mark-stickers {
   padding: 0;
 }
+/* ---- collapsible sections of the 操作 panel -------------------------- */
+/* One style for 裁剪 / 标记 / 文字 / 贴纸, so their headers line up exactly. */
+
+.image-panel-section {
+  border-bottom: 1px solid var(--border);
+}
+
+.image-panel-section:last-of-type {
+  border-bottom: 0;
+}
+
+.image-panel-section-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+}
+
+.image-panel-section-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  border: none;
+  background: none;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.image-panel-section-chevron {
+  display: inline-block;
+  width: 10px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  transform: rotate(0deg);
+  transition: transform 0.15s;
+}
+
+.image-panel-section.open .image-panel-section-chevron {
+  transform: rotate(90deg);
+}
+
+.image-panel-section-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-panel-section-action {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+.image-panel-section-body {
+  padding: 0 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* the group headings inside 标记 are one level smaller than a section title */
+.image-panel-section-body .image-mark-group {
+  padding: 0;
+}

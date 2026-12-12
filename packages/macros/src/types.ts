@@ -231,6 +231,8 @@ export interface MacroBridge {
   getOrder(app: string): Promise<string[]>
   /** persist that order; later lists follow it */
   setOrder(app: string, ids: string[]): Promise<void>
+  /** bring back every builtin template the user removed */
+  restoreBuiltins(): Promise<void>
   /** reveal the macro folder (or its logs subfolder) in the OS file manager */
   openFolder(which?: 'macros' | 'logs'): Promise<void>
   onChanged(handler: () => void): () => void
@@ -249,5 +251,6 @@ export const MACRO_CHANNELS = {
   logRun: 'macros:log-run',
   openFolder: 'macros:open-folder',
   getOrder: 'macros:get-order',
+  restoreBuiltins: 'macros:restore-builtins',
   setOrder: 'macros:set-order',
 } as const
