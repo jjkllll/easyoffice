@@ -5117,6 +5117,8 @@ export function App() {
                 selectedIds={selectedIds}
                 deckEmpty={deckEmpty}
                 images={images}
+                // print_document's no-printer path: the person chooses in the dialog
+                onOpenPrintDialog={() => setPrintDlgOpen(true)}
                 applySlide={applySlide}
                 applyDeck={applyDeck}
                 fitWidthPx={FIT_WIDTH}

@@ -127,6 +127,33 @@ export interface DeckAccess {
   getSlides(): RenderSlide[]
   getCurrent(): number
   getSelectedIds(): string[]
+  /**
+   * print_document: render and print slides without the print dialog, using the
+   * same pipeline the dialog runs. Returns what happened so no printout is claimed
+   * that never reached a printer; no printer means the dialog opens instead.
+   */
+  /**
+   * find_replace: the Find & Replace dialog's own replace over the whole deck
+   * (main-process matching, one undo step), reporting how many replacements landed.
+   */
+  findReplace?(request: {
+    find: string
+    replace: string
+    matchCase?: boolean
+  }): Promise<{ count: number; error?: string }>
+  printDeck?(request: {
+    slides?: number[]
+    layout?: string
+    copies?: number
+    duplex?: 'simplex' | 'longEdge' | 'shortEdge'
+    printer?: string
+    systemDialog?: boolean
+  }): Promise<
+    | { status: 'printed'; pages: number }
+    | { status: 'no-printer' }
+    | { status: 'cancelled' }
+    | { status: 'error'; error: string }
+  >
   applySlide(slideIndex: number, updated: RenderSlide): void
   /** Replace the whole deck (after adding/removing slides) and jump to the goTo slide */
   applyDeck(slides: RenderSlide[], goTo?: number): void
@@ -345,6 +372,40 @@ export interface ClarifyQuestion {
 }
 
 const TOOLS: AgentToolDef[] = [
+  {
+    name: 'find_replace',
+    description:
+      'Find and replace text across the whole deck in one call (the same matching the Find & Replace dialog uses) and report how many replacements landed. ' +
+      'Use it for "把所有 Q3 改成 Q4" style requests; one undo step. When nothing matches it says so — never claim an edit.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        find: { type: 'string' },
+        replace: { type: 'string' },
+        matchCase: { type: 'boolean' },
+      },
+      required: ['find', 'replace'],
+    },
+  },
+  {
+    name: 'print_document',
+    description:
+      'Print the deck, one sentence, no dialog: the same pipeline the Print dialog runs (slides rendered at print quality, laid out, spooled). ' +
+      'slides: 1-based page numbers (omit = the whole deck); layout "full" (default) | "handout2" | "handout3" | "handout4" | "handout6" | "handout9" | "notes" | "outline"; ' +
+      'copies 1..99; duplex "simplex" | "longEdge" | "shortEdge"; printer by name (omit = system default). ' +
+      'When the machine has no printer the print dialog opens so the person chooses — say that, never claim a printout.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        slides: { type: 'array', items: { type: 'integer' }, description: '1-based page numbers' },
+        layout: { type: 'string' },
+        copies: { type: 'integer' },
+        duplex: { type: 'string', enum: ['simplex', 'longEdge', 'shortEdge'] },
+        printer: { type: 'string' },
+        systemDialog: { type: 'boolean' },
+      },
+    },
+  },
   {
     name: 'read_slide',
     description:
@@ -2767,6 +2828,67 @@ async function executeTool(
         mutated: true,
         summary: t('aiSumChartEdit', { n: idx + 1 }),
       }
+    }
+
+    case 'find_replace': {
+      if (!access.findReplace) return fail('查找替换', '当前界面没有接上查找替换通道')
+      const find = String(call.input.find ?? '')
+      if (!find) return fail('查找替换', 'find must not be empty')
+      const outcome = await access.findReplace({
+        find,
+        replace: String(call.input.replace ?? ''),
+        matchCase: call.input.matchCase === true,
+      })
+      if (outcome.error) return fail('查找替换', outcome.error)
+      if (outcome.count === 0) {
+        return { output: `没有找到「${find}」，演示文稿未改动。`, mutated: false, summary: '查找替换：0 处' }
+      }
+      return {
+        output: `已替换 ${outcome.count} 处（"${find}" → "${String(call.input.replace ?? '')}"），可撤销。`,
+        mutated: true,
+        summary: `查找替换 ${outcome.count} 处`,
+      }
+    }
+
+    case 'print_document': {
+      if (!access.printDeck) return fail('打印', '当前界面没有接上打印通道')
+      const requested = Array.isArray(call.input.slides)
+        ? (call.input.slides as unknown[])
+            // the tool speaks 1-based page numbers; the deck is 0-based
+            .map((n) => Number(n) - 1)
+            .filter((n) => Number.isInteger(n) && n >= 0)
+        : []
+      const outcome = await access.printDeck({
+        ...(requested.length > 0 ? { slides: requested } : {}),
+        ...(typeof call.input.layout === 'string' ? { layout: call.input.layout } : {}),
+        copies: Number(call.input.copies ?? 1),
+        duplex:
+          call.input.duplex === 'longEdge'
+            ? 'longEdge'
+            : call.input.duplex === 'shortEdge'
+              ? 'shortEdge'
+              : 'simplex',
+        ...(typeof call.input.printer === 'string' ? { printer: call.input.printer } : {}),
+        systemDialog: call.input.systemDialog === true,
+      })
+      if (outcome.status === 'printed') {
+        return {
+          output: `已提交打印（${outcome.pages} 页），任务已进入打印队列。`,
+          mutated: false,
+          summary: '打印',
+        }
+      }
+      if (outcome.status === 'cancelled') {
+        return { output: '打印已取消（在系统对话框中取消）。', mutated: false, summary: '打印取消' }
+      }
+      if (outcome.status === 'no-printer') {
+        return {
+          output: '没有可用的打印机：已打开打印对话框，请让用户选择打印机 / 导出 PDF / 取消。',
+          mutated: false,
+          summary: '无打印机，已打开对话框',
+        }
+      }
+      return fail('打印', outcome.error)
     }
 
     case 'apply_ops': {

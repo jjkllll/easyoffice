@@ -34,6 +34,9 @@ import {
   SentAttachments,
   truncateCardName,
 } from '@easyoffice/ui'
+import { mergeSlideUpdate } from '../../shared/slide-update'
+import { printDeck } from '../print-job'
+import type { PrintLayout } from '../../shared/print-html'
 import {
   createSlidesSkill,
   type DeckAccess,
@@ -184,6 +187,8 @@ interface AiPanelProps {
   deckEmpty?: boolean
   /** Decoded image cache from App (SlideThumb needs it) — powers AI-vision slide screenshots */
   images: Map<string, HTMLImageElement>
+  /** opens the app's Print dialog: print_document uses it when there is no printer */
+  onOpenPrintDialog?: () => void
   applySlide: (slideIndex: number, updated: RenderSlide) => void
   applyDeck: (slides: RenderSlide[], goTo?: number) => void
   fitWidthPx: number
@@ -295,6 +300,7 @@ export function AiPanel({
   selectedIds,
   deckEmpty,
   images,
+  onOpenPrintDialog,
   applySlide,
   applyDeck,
   fitWidthPx,
@@ -507,6 +513,9 @@ export function AiPanel({
   )
   const imagesRef = useRef(images)
   imagesRef.current = images
+  // the access object is built once; the opener stays fresh through a ref
+  const onOpenPrintDialogRef = useRef(onOpenPrintDialog)
+  onOpenPrintDialogRef.current = onOpenPrintDialog
   const attachedSkillsRef = useRef(attachedSkills)
   attachedSkillsRef.current = attachedSkills
   const attachmentsRef = useRef(attachments)
@@ -935,6 +944,31 @@ export function AiPanel({
       getSelectedIds: () => (queueRunResolverRef.current ? [] : selectedRef.current),
       applySlide: (i, updated) => applySlideRef.current(i, updated),
       applyDeck: (all, goTo) => applyDeckRef.current(all, goTo),
+      /** the Find & Replace dialog's replace, without the dialog */
+      findReplace: async (request) => {
+        const result = await window.slidesApi.findReplace({
+          find: request.find,
+          replace: request.replace,
+          ...(request.matchCase ? { matchCase: true } : {}),
+        })
+        if (!result) return { count: 0, error: '查找替换失败' }
+        if (result.update) applyDeckRef.current(mergeSlideUpdate(slidesRef.current, result.update))
+        return { count: result.count ?? 0 }
+      },
+      /** the Print dialog's own pipeline, without the dialog */
+      printDeck: async (request) => {
+        const outcome = await printDeck(slidesRef.current, imagesRef.current ?? new Map(), {
+          slides: request.slides ?? [],
+          ...(request.layout ? { layout: request.layout as PrintLayout } : {}),
+          copies: request.copies,
+          ...(request.duplex ? { duplex: request.duplex } : {}),
+          ...(request.printer ? { printer: request.printer } : {}),
+          ...(request.systemDialog ? { systemDialog: true } : {}),
+        })
+        // no printer: hand over to the dialog so the person chooses
+        if (outcome.status === 'no-printer') onOpenPrintDialogRef.current?.()
+        return outcome
+      },
       landGeneratedPages: async (
         pageMarkers: string[],
         mode?: 'replace' | 'append' | 'insert_at',

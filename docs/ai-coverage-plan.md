@@ -306,3 +306,37 @@ P1 起，`tools/check-ai-coverage.mjs` 增加每个 app 的**命令→工具映�
 | **P3 表格（打印、替换、公式填充验收）** | ✅ |
 | P4 演示（打印/导出、替换、验收） | 待做 |
 | P5 每界面 10 条一句话 e2e + 覆盖率门禁 | 待做 |
+## P4 完成：演示（打印、查找替换）
+
+### 打印
+
+- 新模块 `apps/slides/src/renderer/print-job.ts`：`printDeck(deck, images, request)` —— 走与打印对话框**同一条流水线**：离屏按打印质量渲染全部幻灯片（`renderSlidesToPngBase64`）→ 按版式取讲义/备注文字与母版框 → `window.slidesApi.printSlides(...)`；返回 `printed / no-printer / cancelled / error`。
+- 打印机匹配 `resolvePrinterName`：全名 → 显示名 → 子串；不中即 `no-printer`。
+- 工具 `print_document({slides, layout, copies, duplex, printer, systemDialog})`：
+  - `slides` 用 **1-based 页码**（与人类语言一致），内部转 0-based；省略 = 整本
+  - `layout`：`full`（默认）/ handout2·3·4·6·9 / `notes` / `outline`
+  - 无打印机 → 回 `no-printer`，面板调用 `onOpenPrintDialog` **打开打印对话框**让用户选
+
+### 查找替换
+
+- 工具 `find_replace({find, replace, matchCase})` → `window.slidesApi.findReplace`（与 Find & Replace 对话框同一次主进程匹配、同一撤销粒度），结果用 `mergeSlideUpdate` 合回幻灯片；回报替换次数，0 处明说「没有找到」。
+
+### 提示词
+
+- `prompts/system.md`：打印与全局替换是工具而非 op；参数从句子取（双面 = longEdge）；不许让用户按 Ctrl+P；无打印机要如实说。
+
+### 验证
+
+- `tests/apply-ops-tool.test.ts` 新增 4 条：页码 1-based→0-based 转换与参数传递、无打印机、替换计数、无匹配 → **13 通过**
+- slides typecheck / build 通过
+
+## 进度
+
+| 阶段 | 状态 |
+|---|---|
+| P1a/b 文档（命令总线、查找替换、打印、自动保存、参数层） | ✅ |
+| P1c 文档表格 op | ⏸ 暂缓 |
+| P2 PDF（打印、替换、另存为） | ✅ |
+| P3 表格（打印、替换、公式填充验收） | ✅ |
+| **P4 演示（打印、替换）** | ✅ |
+| P5 每界面 10 条一句话 e2e + 覆盖率门禁 | 待做 |

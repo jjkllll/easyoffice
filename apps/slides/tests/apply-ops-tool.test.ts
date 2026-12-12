@@ -274,3 +274,53 @@ describe('apply_ops', () => {
     expect(spy).not.toHaveBeenCalled()
   })
 })
+
+describe('print_document and find_replace (one sentence, finished)', () => {
+  const tool = (name: string, input: Record<string, unknown>) =>
+    ({ id: 't', name, input }) as never
+
+  it('print_document turns 1-based page numbers into deck indexes and reports the spool', async () => {
+    const printDeck = vi.fn(async (_request: unknown) => ({ status: 'printed' as const, pages: 2 }))
+    const withPrint = { ...access(), printDeck } as unknown as DeckAccess
+    const r = await createSlidesSkill(withPrint).executeTool!(
+      tool('print_document', { slides: [2, 4], copies: 2, duplex: 'longEdge' }),
+    )
+    expect(printDeck).toHaveBeenCalledWith(
+      expect.objectContaining({ slides: [1, 3], copies: 2, duplex: 'longEdge' }),
+    )
+    expect(r.output).toContain('已提交打印')
+  })
+
+  it('print_document says the person must choose when there is no printer', async () => {
+    const withPrint = {
+      ...access(),
+      printDeck: vi.fn(async (_request: unknown) => ({ status: 'no-printer' as const })),
+    } as unknown as DeckAccess
+    const r = await createSlidesSkill(withPrint).executeTool!(tool('print_document', {}))
+    expect(r.output).toContain('没有可用的打印机')
+    expect(r.isError).toBeFalsy()
+  })
+
+  it('find_replace reports the replacement count', async () => {
+    const findReplace = vi.fn(async (_request: unknown) => ({ count: 5 }))
+    const withFr = { ...access(), findReplace } as unknown as DeckAccess
+    const r = await createSlidesSkill(withFr).executeTool!(
+      tool('find_replace', { find: 'Q3', replace: 'Q4' }),
+    )
+    expect(findReplace).toHaveBeenCalledWith(expect.objectContaining({ find: 'Q3', replace: 'Q4' }))
+    expect(r.mutated).toBe(true)
+    expect(r.summary).toContain('5')
+  })
+
+  it('find_replace says nothing matched instead of claiming an edit', async () => {
+    const withFr = {
+      ...access(),
+      findReplace: vi.fn(async (_request: unknown) => ({ count: 0 })),
+    } as unknown as DeckAccess
+    const r = await createSlidesSkill(withFr).executeTool!(
+      tool('find_replace', { find: 'absent', replace: 'x' }),
+    )
+    expect(r.mutated).toBe(false)
+    expect(r.output).toContain('没有找到')
+  })
+})
