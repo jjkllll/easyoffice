@@ -171,3 +171,23 @@ P1 起，`tools/check-ai-coverage.mjs` 增加每个 app 的**命令→工具映�
 | P1c | 文档表格 op 家族（8 个）+ `tableFormula` 工具 | 1.5–2 轮 |
 | P3 | 表格验收 4 条（无新功能） | +0.5 轮 |
 | P4 | 演示验收 2 条（无新功能） | +0.5 轮 |
+## P1a 进度（打印 + 自动保存已落地）
+
+### 打印：一句话直接出成品
+
+- 新模块 `apps/docs/src/renderer/print-job.ts`：把打印对话框里的那套动作抽成无头函数 —— 等分页预览就绪 → 选页（`pv-print-skip`）→ 打印机缩放 → 读本文档纸张 → `window.desktop.print(scale, {deviceName, copies, collate, duplex}, paper)`；结束清状态。对话框改为复用同一个 `paperOfPreview()`，两条路径打印结果完全一致。
+- 工具 `print_document({pages, copies, duplex, printer, systemDialog})`：
+  - 有打印机 → 直接 spool，回「已提交打印」
+  - **没打印机 / named printer 不在列表** → 回 `no-printer`，App 自动打开打印对话框让用户选（打印机 / 导出 PDF / 取消），工具明确说「请让用户选择」，绝不谎称打印完成
+  - 页码范围不合理（如 5 页文档要 4-9 页）→ 回错误「页码范围无效：文档只有 N 页」，不静默打成全部
+- 打印机匹配：全名 → 显示名 → 子串，都不中即 `no-printer`；未指定则用系统默认（Electron 的 `''`）。
+
+### 自动保存：改完即落盘
+
+文档原来只有「30 秒定时 + 失焦」保存；现在**编辑停手 1.5 秒**就保存（沿用同样的保护：输入法合成中、单元格就地编辑时不存；`save()` 串行化，不会和定时器打架）。这样 agent 回答时改动已经在磁盘上，出错照旧用撤销/历史回滚。
+
+### 验证
+
+- 单测 `print-job.test.ts` **7 通过**：默认打印机、全名/显示名/子串匹配、无打印机、无匹配、页码 1-based 解析、越界报 invalid、混合列表只保留存在页
+- 工具单测 `ai-command-tools.test.ts` **7 通过**（含打印）：`print_document` 把 copies/duplex/pages 传给 host；无打印机时回「没有可用的打印机」且不算错误
+- 文档 AI 相关测试合计 **49 通过**；docs typecheck/build 通过

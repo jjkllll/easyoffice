@@ -1034,6 +1034,7 @@ import {
   type FileActionContext,
   type PendingPdfExport,
 } from './file-actions'
+import { runPrintJob, waitForPreviewSheets, type PrintJobRequest, type PrintOutcome } from './print-job'
 import { reduceFileSize } from './reduce-file-size'
 import { blocksToPmDoc, pmDocOptions } from './editor/convert'
 import { selectedPictureSources } from './reduce-pictures'
@@ -4683,6 +4684,29 @@ export function App() {
   )
   const exportImages = useCallback(() => exportImagesImpl(fileCtxRef.current), [])
   const printDoc = useCallback(() => printDocImpl(fileCtxRef.current), [])
+
+  /**
+   * Print without the dialog, for the agent: mount the pagination preview (it is
+   * the print source), wait for its sheets, then run the same job the dialog
+   * would. With no printer installed the person decides: the panel opens the
+   * dialog so they can pick a printer, export a PDF, or cancel.
+   */
+  const printDocument = useCallback(
+    async (request: PrintJobRequest): Promise<PrintOutcome> => {
+      if (!doc) return { status: 'error', error: '没有打开的文档' }
+      if (!showPagePreview) {
+        setShowPagePreview(true)
+        // the preview slices its sheets after it mounts
+        await new Promise((resolve) => window.setTimeout(resolve, 300))
+      }
+      const sheets = await waitForPreviewSheets(12000)
+      const outcome = await runPrintJob(request, sheets)
+      if (outcome.status === 'no-printer') setShowPrintDialog(true)
+      return outcome
+    },
+    [doc, showPagePreview],
+  )
+
 
   // for real-device verification: trigger export directly via CDP (same as __pageDebug)
   useEffect(() => {
@@ -8466,6 +8490,24 @@ export function App() {
       offSave?.()
     }
   }, [doc, save, autoSave])
+
+  /**
+   * Autosave after an edit settles (1.5 s), not only on the 30 s timer: an agent
+   * turn that changed the document should already be on disk when it answers.
+   * Same guards as the timer — no save while a composition or an in-place cell
+   * edit is in flight — and save() serializes, so this cannot race the timer.
+   */
+  useEffect(() => {
+    if (tornDown || !autoSave || !doc || !doc.filePath) return
+    const id = window.setTimeout(() => {
+      if (!isDocDirty(fileCtxRef.current)) return
+      if (editor?.view.composing) return
+      const active = document.activeElement as HTMLElement | null
+      if (active?.closest('td[contenteditable], .doc-textbox')) return
+      void save(false, true)
+    }, 1500)
+    return () => window.clearTimeout(id)
+  }, [tornDown, autoSave, doc, editor, save])
 
   // autosave: every 30s and on window blur, silently persist pending changes
   useEffect(() => {

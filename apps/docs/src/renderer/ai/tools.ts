@@ -6,6 +6,7 @@ import type { AgentToolCall, AgentToolDef, CreateDocumentType } from '../../shar
 import { t } from '../i18n/locale'
 import { MIND_MAP_LIMITS, MIND_MAP_TOOL, parseMindMapTree } from '@easyoffice/agent-core/mind-map'
 import { COMMANDS } from '../../shared/commands'
+import type { PrintJobRequest, PrintOutcome } from '../print-job'
 import { executeOps, opNames } from './ops'
 import { replaceAllInDoc, type ReplaceRequest } from './text-replace'
 import { clipExcerpt, repliesOf, resolveCommentAnchor } from './comment-ops'
@@ -100,6 +101,24 @@ import {
 const READ_MAX_CHARS = 24_000
 
 export const AGENT_TOOLS: AgentToolDef[] = [
+  {
+    name: 'print_document',
+    description:
+      'Print the document, one sentence, no dialog: the job is spooled to the printer and this reports what happened. ' +
+      'pages "all" (default) or "1-3"; copies 1..99; duplex "simplex" | "longEdge" | "shortEdge"; printer by name ' +
+      '(omit = system default). When the machine has no printer (or the named one is not installed) the print dialog ' +
+      'opens so the person chooses a printer, exports a PDF, or cancels — say that, do not claim it printed.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pages: { type: 'string', description: '"all" or a range like "1-3,5"' },
+        copies: { type: 'integer' },
+        duplex: { type: 'string', enum: ['simplex', 'longEdge', 'shortEdge'] },
+        printer: { type: 'string' },
+        systemDialog: { type: 'boolean', description: 'hand over to the OS print dialog' },
+      },
+    },
+  },
   {
     name: 'list_commands',
     description:
@@ -1289,6 +1308,7 @@ export function executeTool(
   extras?: AiDocExtras,
   notes?: AiNotesAccess,
   runCommand?: (id: string, payload?: string) => void,
+  printDocument?: (request: PrintJobRequest) => Promise<PrintOutcome>,
 ): ToolExecution | Promise<ToolExecution> {
   const scope = frozen && frozen.doc === editor.state.doc ? frozen.scope : null
   const staleSummary = staleSummaryOf(call)
@@ -1314,6 +1334,10 @@ export function executeTool(
   // synchronously (doesn't break existing tests). No settle here: marking the doc
   // seen after the long download would baptize user edits made meanwhile —
   // insert_image maintains the baseline itself right at its synchronous write.
+  if (call.name === 'print_document') {
+    if (!printDocument) return fail('打印', '当前界面没有接上打印通道')
+    return runPrintTool(call.input ?? {}, printDocument)
+  }
   if (
     call.name === 'web_search' ||
     call.name === 'image_search' ||
@@ -1441,6 +1465,38 @@ async function writeDocument(
   }
 }
 
+/**
+ * print_document is the one tool that talks to the OS: no printer means the
+ * person must choose, which the host does by opening the print dialog. Never
+ * report a print that did not happen.
+ */
+async function runPrintTool(
+  input: Record<string, unknown>,
+  print: (request: PrintJobRequest) => Promise<PrintOutcome>,
+): Promise<ToolExecution> {
+  const outcome = await print({
+    pages: typeof input.pages === 'string' ? input.pages : 'all',
+    copies: Number(input.copies ?? 1),
+    duplex:
+      input.duplex === 'longEdge' ? 'longEdge' : input.duplex === 'shortEdge' ? 'shortEdge' : 'simplex',
+    printer: typeof input.printer === 'string' ? input.printer : undefined,
+    systemDialog: input.systemDialog === true,
+  })
+  if (outcome.status === 'printed') {
+    return { output: '已提交打印，任务已进入打印队列。', mutated: false, summary: '打印' }
+  }
+  if (outcome.status === 'cancelled') {
+    return { output: '打印已取消（在系统对话框中取消）。', mutated: false, summary: '打印取消' }
+  }
+  if (outcome.status === 'no-printer') {
+    return {
+      output: '没有可用的打印机：已打开打印对话框，请让用户选择打印机 / 导出 PDF / 取消。',
+      mutated: false,
+      summary: '无打印机，已打开对话框',
+    }
+  }
+  return fail('打印', outcome.error)
+}
 function executeSyncTool(
   editor: Editor,
   call: AgentToolCall,

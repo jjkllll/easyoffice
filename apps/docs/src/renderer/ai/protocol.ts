@@ -150,6 +150,7 @@ export const AGENT_SYSTEM_PROMPT = [
   '- One reply may chain multiple tools; after everything is done, always finish with a short plain-text summary.',
   '- The editor\'s own commands are also callable: list_commands finds an id (bold, align-center, export-pdf, …), run_command runs it through the same dispatcher the ribbon uses (undo and autosave behave identically). Prefer a dedicated tool when one exists; use run_command for anything the tools above do not cover, instead of telling the user to click it themselves.',
   '- find_replace is its own tool: whole-document replace in one step, reporting the count. Use it for "把所有的甲方改成乙方" style requests; it is one undoable step.',
+  '- Printing is print_document: pages / copies / duplex / printer come from the sentence ("双面打印两份" = duplex longEdge, copies 2), and it spools directly — never tell the user to press Ctrl+P. If it answers that there is no printer (the dialog was opened for them to choose), say that plainly instead of claiming a printout.',
   '',
   '# Comments',
   '- Unresolved comment threads ride along in every user message (id, author, anchored block, quoted anchor text); resolved threads are omitted. read_comments returns the full list including resolved threads and replies.',

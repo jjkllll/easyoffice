@@ -63,6 +63,56 @@ describe('find_replace', () => {
   })
 })
 
+describe('print_document', () => {
+  it('spools through the host and reports what happened', async () => {
+    const editor = createEditor(['text'])
+    const print = vi.fn(async () => ({ status: 'printed' as const }))
+    const result = await executeTool(
+      editor,
+      { id: 'p1', name: 'print_document', input: { pages: '1-2', copies: 2, duplex: 'longEdge' } },
+      NUM_IDS,
+      undefined,
+      undefined,
+      null,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      print,
+    )
+    expect(print).toHaveBeenCalledWith(
+      expect.objectContaining({ copies: 2, duplex: 'longEdge', pages: '1-2' }),
+    )
+    expect(result.output).toContain('已提交打印')
+  })
+
+  it('says the person must choose when there is no printer', async () => {
+    const editor = createEditor(['text'])
+    const print = vi.fn(async () => ({ status: 'no-printer' as const }))
+    const result = await executeTool(
+      editor,
+      { id: 'p2', name: 'print_document', input: {} },
+      NUM_IDS,
+      undefined,
+      undefined,
+      null,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      print,
+    )
+    expect(result.output).toContain('没有可用的打印机')
+    expect(result.isError).toBeFalsy()
+  })
+})
+
 describe('run_command', () => {
   it('hands a known command id to the app dispatcher', async () => {
     const editor = createEditor(['text'])

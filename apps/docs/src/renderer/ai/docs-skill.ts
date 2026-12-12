@@ -10,6 +10,7 @@ import {
   type NumIds,
 } from './protocol'
 import type { AiDocWriter } from './doc-writer'
+import type { PrintJobRequest, PrintOutcome } from '../print-job'
 import type { AiPageSetupAccess } from './page-setup'
 import {
   AGENT_TOOLS,
@@ -55,6 +56,8 @@ export function createDocsSkill(
    * any command works, it hands the id to the same dispatcher the UI uses.
    */
   getRunCommand?: () => ((id: string, payload?: string) => void) | undefined,
+  /** the headless print job (print_document) */
+  getPrint?: () => ((request: PrintJobRequest) => Promise<PrintOutcome>) | undefined,
 ): AgentSkill {
   // Selection frozen per run: tools act on the range the prompt described,
   // not on wherever the user's live selection has wandered mid-run. The doc
@@ -116,6 +119,7 @@ export function createDocsSkill(
         getExtras?.(),
         getNotes?.(),
         getRunCommand?.(),
+        getPrint?.(),
       ),
   }
 }
