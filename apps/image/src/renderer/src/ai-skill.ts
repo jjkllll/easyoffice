@@ -27,6 +27,13 @@ export interface ImageSkillHost {
   ): Promise<string>
   cutout(tolerance: number): Promise<string>
   exportImage(format: ExportFormat, quality: number, maxSide?: number): Promise<string>
+  /**
+   * Run one of the editor's own commands by id — the same callbacks the ribbon
+   * buttons use, so panels, dialogs and view modes open exactly as when clicked.
+   */
+  runCommand(id: string): Promise<string>
+  /** Every command id this build offers, for list_commands. */
+  commandIds(): readonly string[]
   undo(): Promise<string>
   redo(): Promise<string>
   reset(): Promise<string>
@@ -55,7 +62,13 @@ const SYSTEM_PROMPT = `You edit pictures in EasyOffice 图片 through the editor
    复古 filter. Mention what you changed in one sentence.
 4. photo_export opens the export dialog prefilled; the user picks the folder. Say so, never claim
    the file was saved.
-5. Answer in the user's language.`
+5. Anything the tools above do not cover is still reachable: list_commands finds an id and
+   run_command opens or runs it through the same callback the ribbon button calls — the crop
+   frame, the signature pad, the batch dialog, image size, view zoom, the marking/text/sticker
+   panel, resetting all adjustments. Never tell the user to click a button you can run; when a
+   command only opens a panel, say what to do there (e.g. "标记面板已打开，选好画笔后可以直接在图上画").
+6. "缩小一半" is photo_resize percent 50; "长边不超过 1920" is photo_export maxSide 1920.
+7. Answer in the user's language.`
 
 /** tools that need one enum-ish value, so the model cannot invent names */
 const ADJUST_PARAMS = ADJUST_CONTROLS.map((control) => control.key)
@@ -63,6 +76,29 @@ const FILTER_IDS = FILTER_PRESETS.map((preset) => preset.id)
 
 export function createImageSkill(host: ImageSkillHost): AgentSkill {
   const tools: AgentToolDef[] = [
+    {
+      name: 'list_commands',
+      description:
+        'List the editor’s own commands (panels, dialogs, view modes), optionally filtered. Use it to find the id for run_command instead of guessing.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          filter: { type: 'string' },
+          limit: { type: 'integer', description: 'default 60' },
+        },
+      },
+    },
+    {
+      name: 'run_command',
+      description:
+        'Run one of the editor’s own commands by id — the same path a ribbon button takes, so a panel or dialog opens exactly as when clicked. ' +
+        'Use it for anything without a dedicated tool: crop frame, signature pad, batch, image size, view zoom, marking panel, reset adjustments…',
+      inputSchema: {
+        type: 'object',
+        properties: { id: { type: 'string' } },
+        required: ['id'],
+      },
+    },
     { name: 'photo_info', description: 'Report the open picture: size, format, adjustments, marks.', inputSchema: { ...NONE } },
     {
       name: 'photo_adjust',
@@ -121,7 +157,19 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
         required: ['axis'],
       },
     },
-    { name: 'photo_resize', description: 'Resample the picture to a new pixel size.', inputSchema: { ...SIZES } },
+    {
+      name: 'photo_resize',
+      description:
+        'Resample the picture: give width+height in pixels, or percent (e.g. 50 halves it) — the other axis follows the aspect ratio.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          width: { type: 'number', description: 'target width in pixels' },
+          height: { type: 'number', description: 'target height in pixels' },
+          percent: { type: 'number', description: 'scale in percent, e.g. 50 or 200' },
+        },
+      },
+    },
     {
       name: 'photo_canvas',
       description: 'Change the canvas size without resampling (adds or trims space around the picture).',
@@ -166,6 +214,34 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
     const input = call.input ?? {}
     try {
       switch (call.name) {
+        case 'list_commands': {
+          const filter = String(input.filter ?? '').toLowerCase()
+          const limit = Math.max(1, Math.min(200, Number(input.limit ?? 60)))
+          const all = [...host.commandIds()].sort()
+          const ids = filter ? all.filter((id) => id.toLowerCase().includes(filter)) : all
+          const shown = ids.slice(0, limit)
+          return {
+            output: shown.length
+              ? `${shown.length}${ids.length > shown.length ? `/${ids.length}` : ''} 个命令：${shown.join(', ')}`
+              : `没有匹配「${filter}」的命令`,
+            summary: `列出命令 ${shown.length} 个`,
+          }
+        }
+        case 'run_command': {
+          const id = String(input.id ?? '').trim()
+          if (!id) {
+            return { output: 'id must not be empty', isError: true, summary: '参数无效' }
+          }
+          const known = host.commandIds()
+          if (!known.includes(id)) {
+            return {
+              output: `没有「${id}」这个命令（先用 list_commands 查）`,
+              isError: true,
+              summary: '命令不存在',
+            }
+          }
+          return { output: await host.runCommand(id), mutated: true, summary: `执行 ${id}` }
+        }
         case 'photo_info':
           return { output: JSON.stringify(await host.info()), summary: '读取图片信息' }
         case 'photo_adjust': {
@@ -206,12 +282,31 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
             mutated: true,
             summary: '翻转',
           }
-        case 'photo_resize':
+        case 'photo_resize': {
+          // percent scales both axes; the document size decides what it lands on
+          if (input.percent !== undefined) {
+            const percent = Number(input.percent)
+            if (!Number.isFinite(percent) || percent <= 0) {
+              return { output: 'percent must be a positive number', isError: true, summary: '参数无效' }
+            }
+            const size = (await host.info()) as { width?: number; height?: number }
+            const width = Math.max(1, Math.round(((size.width ?? 0) * percent) / 100))
+            const height = Math.max(1, Math.round(((size.height ?? 0) * percent) / 100))
+            if (!size.width || !size.height) {
+              return { output: '没有打开的图片', isError: true, summary: '参数无效' }
+            }
+            return {
+              output: await host.resize(width, height),
+              mutated: true,
+              summary: `缩放到 ${percent}%`,
+            }
+          }
           return {
             output: await host.resize(Number(input.width), Number(input.height)),
             mutated: true,
             summary: '调整大小',
           }
+        }
         case 'photo_canvas':
           return {
             output: await host.canvas(

@@ -103,6 +103,9 @@ export function ImageAiPanel({
           redo: () => hostRef.current.redo(),
           reset: () => hostRef.current.reset(),
           info: () => hostRef.current.info(),
+          // the ribbon's own callbacks: run_command reaches every entry
+          runCommand: (id) => hostRef.current.runCommand(id),
+          commandIds: () => hostRef.current.commandIds(),
         }),
         events: {
           onText: (text: string) => {

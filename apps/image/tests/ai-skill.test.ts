@@ -32,6 +32,8 @@ function host(): ImageSkillHost & { calls: Array<[string, ...unknown[]]> } {
     redo: record('redo'),
     reset: record('reset'),
     info: vi.fn(async () => ({ width: 10, height: 20 })),
+    runCommand: record('runCommand'),
+    commandIds: () => ['fit', 'panel-mark'],
   }
 }
 
@@ -42,6 +44,8 @@ describe('the image editor agent skill', () => {
     const skill = createImageSkill(host())
     const names = skill.tools.map((tool) => tool.name)
     expect(names).toEqual([
+      'list_commands',
+      'run_command',
       'photo_info',
       'photo_adjust',
       'photo_auto_enhance',
@@ -119,5 +123,34 @@ describe('the image editor agent skill', () => {
     expect(skill.systemPrompt).toContain('photo_adjust')
     expect(skill.systemPrompt).toContain('photo_export')
     expect(Object.keys(NEUTRAL)).toContain('brightness')
+  })
+
+  it('run_command reaches a ribbon entry and refuses an unknown id', async () => {
+    const h = host()
+    const skill = createImageSkill(h)
+    const ok = await skill.executeTool(call('run_command', { id: 'panel-mark' }))
+    expect(h.calls).toEqual([['runCommand', 'panel-mark']])
+    expect(ok.isError).toBeFalsy()
+    h.calls.length = 0
+    const bad = await skill.executeTool(call('run_command', { id: 'nope' }))
+    expect(bad.isError).toBe(true)
+    expect(h.calls).toEqual([])
+  })
+
+  it('list_commands filters what the model sees', async () => {
+    const skill = createImageSkill(host())
+    const all = await skill.executeTool(call('list_commands'))
+    expect(all.output).toContain('panel-mark')
+    const none = await skill.executeTool(call('list_commands', { filter: 'zzz' }))
+    expect(none.output).toContain('没有匹配')
+  })
+
+  it('photo_resize percent scales both axes of the open picture', async () => {
+    const h = host()
+    const skill = createImageSkill(h)
+    const r = await skill.executeTool(call('photo_resize', { percent: 50 }))
+    // the double reports 10x20, so half is 5x10
+    expect(h.calls).toEqual([['resize', 5, 10]])
+    expect(r.mutated).toBe(true)
   })
 })

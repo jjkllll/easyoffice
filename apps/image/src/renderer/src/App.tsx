@@ -42,6 +42,7 @@ import { ExportDialog, SizeDialog, type ExportChoice } from './dialogs'
 import { CROP_CURSOR, paintCropBox, pickCropHandle, resizeCrop, type CropHandle } from './crop-frame'
 import { Icon } from './icons'
 import { TABS, ribbonGroups, type RibbonContext, type TabName } from './ribbon'
+import { IMAGE_COMMANDS, IMAGE_COMMAND_IDS } from './ai/commands'
 import { clampZoom, fitScale, zoomPercent, zoomStep } from './viewport'
 import { defaultQuality, extensionFor, suggestName } from './export'
 
@@ -1034,6 +1035,8 @@ export function App(): React.JSX.Element {
     if (saved) pushHistory(`导出 ${choice.format.toUpperCase()}（${formatBytes(saved.size)}）`)
   }
 
+  /** the latest ribbon context, for the agent's run_command */
+  const ribbonCtxRef = useRef<RibbonContext | null>(null)
   /** every AI tool lands on an existing command: no second editing path */
   const aiHost: ImageSkillHost = {
     describeDocument: () =>
@@ -1045,6 +1048,18 @@ export function App(): React.JSX.Element {
         filter: filterPreset,
         strokes: strokes.length,
       }),
+    /**
+     * run_command: the ribbon's own callbacks, read through a ref because the
+     * context object is rebuilt every render while the skill is built once.
+     */
+    runCommand: async (id) => {
+      const def = IMAGE_COMMANDS[id]
+      const ctx = ribbonCtxRef.current
+      if (!def || !ctx) return `没有「${id}」这个命令`
+      def.run(ctx)
+      return def.description
+    },
+    commandIds: () => IMAGE_COMMAND_IDS,
     info: async () => ({
       width: docSize.width,
       height: docSize.height,
@@ -1168,6 +1183,8 @@ export function App(): React.JSX.Element {
     zoomIn: () => setZoom((current) => zoomStep(current, 1)),
     zoomOut: () => setZoom((current) => zoomStep(current, -1)),
   }
+  // the agent's run_command reads the same context the ribbon renders from
+  ribbonCtxRef.current = context
 
   /**
    * The overlay layer takes the pointer while the 操作 panel is open (drawing)

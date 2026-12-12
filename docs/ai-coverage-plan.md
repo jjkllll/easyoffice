@@ -434,3 +434,46 @@ P1 起，`tools/check-ai-coverage.mjs` 增加每个 app 的**命令→工具映�
 | P3 | 表格：打印、查找替换、公式填充验收 | ✅ |
 | P4 | 演示：打印、查找替换 | ✅ |
 | P5 | 命令总线补齐 + 覆盖率门禁 | ✅ |
+## P6 完成：图片界面（此前暂缓的那一项）
+
+### 命令总线
+
+图片的 ribbon 是数据驱动（`ribbon.ts` 的 `RibbonContext` 回调，没有字符串 id），所以新建了一张命令表 `ai/commands.ts`：**30 条**，每条都指向按钮本身调用的那个回调。
+
+| 类别 | 命令 |
+|---|---|
+| 文件 | `open` / `export` / `batch` |
+| 编辑 | `undo` / `redo` / `clear-strokes` / `undo-stroke` |
+| 视图 | `actual-size` / `fit` / `zoom-in` / `zoom-out` / `shortcuts` / `compare` / `compare-off` |
+| 面板 | `panel-adjust` / `panel-filters` / `panel-mark` / `panel-image` / `signature` / `image-size` / `crop-frame` |
+| 图像 | `rotate-left` / `rotate-right` / `rotate-180` / `flip-horizontal` / `flip-vertical` / `auto-enhance` / `reset-adjust` / `reset-filter` |
+| 对话 | `toggle-ai` |
+
+工具 `list_commands` / `run_command` 接进图片 skill；App 用 `ribbonCtxRef` 保存最新上下文（skill 只构建一次），未知 id 直接报错。
+
+### 百分比缩放
+
+`photo_resize` 现在接受 `percent`（「缩小一半」= 50），按当前文档尺寸换算两轴；越界/无图时明确报错。
+
+### 提示词
+
+- 工具覆盖不到的（裁剪框、签名板、批量、图片大小、视图缩放、标记/文字/贴纸面板、重置调整）一律用 `list_commands` + `run_command`，**不许叫用户自己点**；只开面板的命令要说清下一步该做什么。
+- 「缩小一半」= percent 50；「长边不超过 1920」= `photo_export maxSide 1920`。
+
+### 验证
+
+- `tests/ai-skill.test.ts`：工具清单更新（16 个），新增 3 条（run_command 命中/拒绝未知 id、list_commands 过滤、percent 缩放 10×20 → 5×10）→ **11 通过**；图片全量测试 **88 通过**
+- image typecheck / build 通过；覆盖率门禁把图片纳入后仍然通过
+
+## 覆盖率门禁（最终）
+
+```
+| app    | UI commands | dedicated tools | command bus  | uncovered |
+| docs   | 391         | 44              | run_command  | 0         |
+| slides | 173         | 21              | run_command  | 0         |
+| sheets | 130         | 22              | run_command  | 0         |
+| image  | 30          | 16              | run_command  | 0         |
+| pdf    | —           | 49              | —            | 0         |
+```
+
+五个编辑器、724 条 UI 命令，全部有 AI 通路。

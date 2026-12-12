@@ -83,6 +83,19 @@ const apps = []
 }
 
 {
+  // image: the command surface is IMAGE_COMMANDS (the ribbon's own callbacks)
+  const commands = [...new Set(
+    [...read('apps/image/src/renderer/src/ai/commands.ts').matchAll(/^ {2}'?([a-z][\w-]*)'?: \{/gm)].map(
+      (m) => m[1],
+    ),
+  )].sort()
+  const tools = [
+    ...toolNames('apps/image/src/renderer/src'),
+  ]
+  apps.push({ name: 'image', commands, tools, bus: tools.includes('run_command') })
+}
+
+{
   // PDF has no command catalogue: its surface is the tool list itself
   const tools = toolNames('apps/pdf/src/renderer/ai')
   apps.push({ name: 'pdf', commands: [], tools, bus: false })
