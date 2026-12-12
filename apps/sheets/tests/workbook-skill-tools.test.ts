@@ -1303,6 +1303,31 @@ describe('executeWorkbookTool: unknown tool', () => {
 })
 
 
+
+describe('executeWorkbookTool: run_command (the ribbon bus)', () => {
+  it('runs a known ribbon command id', () => {
+    const runCommand = vi.fn()
+    const deps = fakeDeps({ runCommand, commandIds: () => ['bold', 'cf-open'] })
+    const result = execSync(call('run_command', { id: 'cf-open' }), deps)
+    expect(runCommand).toHaveBeenCalledWith('cf-open')
+    expect(result.mutated).toBe(true)
+  })
+
+  it('refuses an id the ribbon does not offer and never pretends to run it', () => {
+    const runCommand = vi.fn()
+    const deps = fakeDeps({ runCommand, commandIds: () => ['bold'] })
+    const result = execSync(call('run_command', { id: 'not-a-command' }), deps)
+    expect(runCommand).not.toHaveBeenCalled()
+    expect(result.isError).toBe(true)
+  })
+
+  it('lists command ids for the model, filtered and capped', () => {
+    const deps = fakeDeps({ commandIds: () => ['bold', 'italic', 'cf-open', 'cf-clear'] })
+    const result = execSync(call('list_commands', { filter: 'cf', limit: 5 }), deps)
+    expect(result.output).toContain('cf-open')
+    expect(result.output).not.toContain('bold')
+  })
+})
 describe('executeWorkbookTool: formula auto-fill (one sentence)', () => {
   it('sends set_formula + fill_range straight through, so one call fills a column', async () => {
     const proposeOperations = vi.fn(() => ({ ok: true as const, plan: EMPTY_PLAN }))

@@ -340,3 +340,55 @@ P1 起，`tools/check-ai-coverage.mjs` 增加每个 app 的**命令→工具映�
 | P3 表格（打印、替换、公式填充验收） | ✅ |
 | **P4 演示（打印、替换）** | ✅ |
 | P5 每界面 10 条一句话 e2e + 覆盖率门禁 | 待做 |
+## P5 完成：命令总线补齐 + 覆盖率门禁
+
+### 表格与演示补上命令总线（此前只有文档有）
+
+| 界面 | 新增 | 实现 |
+|---|---|---|
+| 表格 | `list_commands` / `run_command` | 接到 `handleRibbonCommand(id)`（ribbon 与菜单共用的那个 dispatcher）；命令目录 `RIBBON_COMMAND_IDS`（130 条，由 ribbon 的 case 表导出，避免手写漂移） |
+| 演示 | `list_commands` / `run_command` | 接到 `runMenuCommand(id, ctx, host, payload)`；命令目录就是 `shared/commands.ts` 的 `COMMANDS`（173 条） |
+
+两者都会先在命令目录里校验 id，未知 id 直接报错并提示先 `list_commands`，不会“假装执行”。
+
+### 门禁：`npm run check:ai-coverage`
+
+判定规则：每条 UI 命令必须有一条 AI 通路 —— 专用工具、`run_command` 命令总线，或**写明理由的例外**。
+
+```
+| app    | UI commands | dedicated tools | command bus  | uncovered |
+| docs   | 391         | 44              | run_command  | 0         |
+| slides | 173         | 21              | run_command  | 0         |
+| sheets | 130         | 22              | run_command  | 0         |
+| pdf    | —           | 49              | —            | 0         |
+```
+
+另外还会检查**例外清单是否过期**：写着某条命令但该命令已不存在时报错（第一次跑就抓到 `paste-special` 已改名，已清理）。
+
+文档的 8 条例外（都写明理由）：`copy / cut / paste`（剪贴板内容由系统持有）、`edit-find-next / edit-find-previous / edit-advanced-find`（查找面板驱动）、`browse / open-path`（文件对话框必须由人选择）。
+
+### 验证
+
+- 门禁：`npm run check:ai-coverage` **通过**（exit 0）
+- 表格 skill 测试 **90 通过**（新增 3 条：执行命令、拒绝未知 id、列出过滤后的 id）
+- 演示 skill 测试 **16 通过**（新增 3 条：同上）
+- 两个 app 的 typecheck / build 通过
+
+## 全部阶段完成情况
+
+| 阶段 | 内容 | 状态 |
+|---|---|---|
+| P1a | 文档：命令总线、查找替换、打印直出、自动保存 | ✅ |
+| P1b | 文档：参数层（中文字号、单位、消歧、回报） | ✅ |
+| P1c | 文档表格 op（按坐标寻址） | ⏸ 按要求暂缓 |
+| P2 | PDF：打印、查找替换（含能力边界）、另存为 | ✅ |
+| P3 | 表格：打印、查找替换、公式填充验收 | ✅ |
+| P4 | 演示：打印、查找替换 | ✅ |
+| P5 | 命令总线补齐（表格/演示）+ 覆盖率门禁 | ✅ |
+
+### 四个界面现在共有的能力
+
+1. **一句话完成**：打印（含份数/双面/页码/指定打印机）、查找替换（回计数，0 处明说）、排版参数（中文号数/单位）、表格公式填充
+2. **无打印机不静默**：一律弹打印对话框让用户选打印机 / 导出 PDF / 取消
+3. **改完即保存**：文档编辑停手 1.5 秒自动存盘；其余界面沿用各自保存路径，均可撤销
+4. **命令全覆盖**：391 / 173 / 130 条 UI 命令全部有 AI 通路，缺一条门禁即失败

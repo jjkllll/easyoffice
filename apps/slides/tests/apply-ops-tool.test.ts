@@ -275,6 +275,49 @@ describe('apply_ops', () => {
   })
 })
 
+
+describe('run_command and list_commands (one sentence, any command)', () => {
+  const tool = (name: string, input: Record<string, unknown>) =>
+    ({ id: 't', name, input }) as never
+
+  it('runs a known command id through the app dispatcher', async () => {
+    const runCommand = vi.fn()
+    const accessWithBus = {
+      ...access(),
+      runCommand,
+      commandIds: () => ['find', 'export-pdf'],
+    } as unknown as DeckAccess
+    const r = await createSlidesSkill(accessWithBus).executeTool!(
+      tool('run_command', { id: 'export-pdf' }),
+    )
+    expect(runCommand).toHaveBeenCalledWith('export-pdf', undefined)
+    expect(r.mutated).toBe(true)
+  })
+
+  it('refuses an unknown command id', async () => {
+    const runCommand = vi.fn()
+    const accessWithBus = {
+      ...access(),
+      runCommand,
+      commandIds: () => ['find'],
+    } as unknown as DeckAccess
+    const r = await createSlidesSkill(accessWithBus).executeTool!(tool('run_command', { id: 'nope' }))
+    expect(runCommand).not.toHaveBeenCalled()
+    expect(r.isError).toBe(true)
+  })
+
+  it('lists command ids, filtered', async () => {
+    const accessWithBus = {
+      ...access(),
+      commandIds: () => ['find', 'export-pdf', 'export-images'],
+    } as unknown as DeckAccess
+    const r = await createSlidesSkill(accessWithBus).executeTool!(
+      tool('list_commands', { filter: 'export', limit: 10 }),
+    )
+    expect(r.output).toContain('export-pdf')
+    expect(r.output).not.toContain('find')
+  })
+})
 describe('print_document and find_replace (one sentence, finished)', () => {
   const tool = (name: string, input: Record<string, unknown>) =>
     ({ id: 't', name, input }) as never

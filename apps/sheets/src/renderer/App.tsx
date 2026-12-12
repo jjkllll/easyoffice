@@ -519,6 +519,7 @@ import { installCriteriaCompareCacheFix } from './criteria-compare-cache'
 import { installRateFallback } from './rate-function'
 import {
   handleRibbonCommand as handleRibbonCommandImpl,
+  RIBBON_COMMAND_IDS,
   type RibbonCommandContext,
 } from './ribbon-actions'
 import {
@@ -2310,6 +2311,9 @@ export function App({
       redactions: () => redactionIndexRef.current ?? NO_REDACTIONS,
       proposeOperations,
       createDocument: (request) => createAiDocument({ univerRef, lazyWorkbookRef }, request),
+      /** the ribbon's own dispatcher: run_command reaches every ribbon action */
+      runCommand: (id) => handleRibbonCommand(id),
+      commandIds: () => RIBBON_COMMAND_IDS,
       /**
        * print_document: the Print dialog's own job (page setup included), run
        * without the dialog. No printer installed opens the dialog instead, so

@@ -133,6 +133,13 @@ export interface DeckAccess {
    * that never reached a printer; no printer means the dialog opens instead.
    */
   /**
+   * Runs one of the app's own menu/ribbon commands by id — the same dispatcher
+   * the UI uses: what reaches the commands that have no dedicated tool.
+   */
+  runCommand?(id: string, payload?: string): void
+  /** Every command id this build offers, for list_commands. */
+  commandIds?(): readonly string[]
+  /**
    * find_replace: the Find & Replace dialog's own replace over the whole deck
    * (main-process matching, one undo step), reporting how many replacements landed.
    */
@@ -372,6 +379,32 @@ export interface ClarifyQuestion {
 }
 
 const TOOLS: AgentToolDef[] = [
+  {
+    name: 'list_commands',
+    description:
+      'List the app’s own menu/ribbon command ids, optionally filtered. Use it to find the id for run_command instead of guessing.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        filter: { type: 'string' },
+        limit: { type: 'integer', description: 'default 60' },
+      },
+    },
+  },
+  {
+    name: 'run_command',
+    description:
+      'Run one of the app’s own menu/ribbon commands by id — the same path a menu item or ribbon button takes, so dialogs, panes and view modes open exactly as when clicked. ' +
+      'Use list_commands when you do not know the id; a command that only opens a dialog says so, and the person finishes it there.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        payload: { type: 'string', description: 'optional value the command reads' },
+      },
+      required: ['id'],
+    },
+  },
   {
     name: 'find_replace',
     description:
@@ -2830,6 +2863,38 @@ async function executeTool(
       }
     }
 
+    case 'list_commands': {
+      if (!access.commandIds) return fail('列出命令', '当前界面没有接上命令总线')
+      const filter = String(call.input.filter ?? '').toLowerCase()
+      const limit = Math.max(1, Math.min(200, Number(call.input.limit ?? 60)))
+      const all = [...access.commandIds()].sort()
+      const ids = filter ? all.filter((id) => id.toLowerCase().includes(filter)) : all
+      const shown = ids.slice(0, limit)
+      return {
+        output: shown.length
+          ? `${shown.length}${ids.length > shown.length ? `/${ids.length}` : ''} 个命令：${shown.join(', ')}`
+          : `没有匹配「${filter}」的命令`,
+        mutated: false,
+        summary: `列出命令 ${shown.length} 个`,
+      }
+    }
+
+    case 'run_command': {
+      if (!access.runCommand) return fail('执行命令', '当前界面没有接上命令总线')
+      const id = String(call.input.id ?? '').trim()
+      if (!id) return fail('执行命令', 'id must not be empty')
+      const known = access.commandIds?.() ?? []
+      if (known.length > 0 && !known.includes(id)) {
+        return fail('执行命令', `没有「${id}」这个命令（先用 list_commands 查）`)
+      }
+      const payload = typeof call.input.payload === 'string' ? call.input.payload : undefined
+      access.runCommand(id, payload)
+      return {
+        output: `已执行命令 ${id}${payload !== undefined ? `（参数：${payload}）` : ''}。`,
+        mutated: true,
+        summary: `执行 ${id}`,
+      }
+    }
     case 'find_replace': {
       if (!access.findReplace) return fail('查找替换', '当前界面没有接上查找替换通道')
       const find = String(call.input.find ?? '')

@@ -5119,6 +5119,10 @@ export function App() {
                 images={images}
                 // print_document's no-printer path: the person chooses in the dialog
                 onOpenPrintDialog={() => setPrintDlgOpen(true)}
+                // run_command: the same dispatcher the menu bar and ribbon use
+                onRunCommand={(cmd, payload) =>
+                  runMenuCommand(cmd as Parameters<typeof runMenuCommand>[0], ctxRef.current, commandHostRef.current, payload)
+                }
                 applySlide={applySlide}
                 applyDeck={applyDeck}
                 fitWidthPx={FIT_WIDTH}

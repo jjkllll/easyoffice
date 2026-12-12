@@ -35,6 +35,7 @@ import {
   truncateCardName,
 } from '@easyoffice/ui'
 import { mergeSlideUpdate } from '../../shared/slide-update'
+import { COMMANDS, isCommandId, type CommandId } from '../../shared/commands'
 import { printDeck } from '../print-job'
 import type { PrintLayout } from '../../shared/print-html'
 import {
@@ -189,6 +190,8 @@ interface AiPanelProps {
   images: Map<string, HTMLImageElement>
   /** opens the app's Print dialog: print_document uses it when there is no printer */
   onOpenPrintDialog?: () => void
+  /** runs one of the app's own menu/ribbon commands (App owns the action context) */
+  onRunCommand?: (id: string, payload?: string) => void
   applySlide: (slideIndex: number, updated: RenderSlide) => void
   applyDeck: (slides: RenderSlide[], goTo?: number) => void
   fitWidthPx: number
@@ -301,6 +304,7 @@ export function AiPanel({
   deckEmpty,
   images,
   onOpenPrintDialog,
+  onRunCommand,
   applySlide,
   applyDeck,
   fitWidthPx,
@@ -516,6 +520,8 @@ export function AiPanel({
   // the access object is built once; the opener stays fresh through a ref
   const onOpenPrintDialogRef = useRef(onOpenPrintDialog)
   onOpenPrintDialogRef.current = onOpenPrintDialog
+  const onRunCommandRef = useRef(onRunCommand)
+  onRunCommandRef.current = onRunCommand
   const attachedSkillsRef = useRef(attachedSkills)
   attachedSkillsRef.current = attachedSkills
   const attachmentsRef = useRef(attachments)
@@ -944,6 +950,13 @@ export function AiPanel({
       getSelectedIds: () => (queueRunResolverRef.current ? [] : selectedRef.current),
       applySlide: (i, updated) => applySlideRef.current(i, updated),
       applyDeck: (all, goTo) => applyDeckRef.current(all, goTo),
+      /** the menu dispatcher: what reaches the commands with no dedicated tool */
+      runCommand: (id, payload) => {
+        const command = id as CommandId
+        if (!isCommandId(id)) return
+        onRunCommandRef.current?.(command, payload)
+      },
+      commandIds: () => Object.keys(COMMANDS),
       /** the Find & Replace dialog's replace, without the dialog */
       findReplace: async (request) => {
         const result = await window.slidesApi.findReplace({

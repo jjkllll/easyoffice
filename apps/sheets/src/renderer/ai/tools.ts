@@ -256,6 +256,14 @@ export interface SheetsSkillDeps {
    * open it in a new tab (ai/create-document.ts). */
   createDocument?(request: CreateDocumentToolRequest): Promise<CreateDocumentToolOutcome>
   /**
+   * Runs one of the app's own ribbon commands by id — the same dispatcher the
+   * ribbon and menus use. This is what reaches the parts of the workbook UI
+   * that have no dedicated op (dialogs, panes, view modes, workbook tools).
+   */
+  runCommand?(id: string): void
+  /** Every ribbon command id this build offers, for list_commands. */
+  commandIds?(): readonly string[]
+  /**
    * print_document: lays the sheet out as printed pages and spools them, the
    * same job the Print dialog runs. No printer installed returns noPrinter so
    * the host can open the dialog and let the person choose.
@@ -522,6 +530,31 @@ export const WORKBOOK_TOOLS: AgentToolDef[] = [
         },
       },
       required: ['address'],
+    },
+  },
+  {
+    name: 'list_commands',
+    description:
+      'List the app’s own ribbon command ids, optionally filtered by a substring. Use it to find the id for run_command instead of guessing.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        filter: { type: 'string' },
+        limit: { type: 'integer', description: 'default 60' },
+      },
+    },
+  },
+  {
+    name: 'run_command',
+    description:
+      'Run one of the app’s own ribbon commands by id — the same path a ribbon button takes, so panes, dialogs and view modes open or run exactly as they would when clicked. ' +
+      'Use list_commands when you do not know the id. A command that opens a dialog says so in the result; the person finishes it there.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+      },
+      required: ['id'],
     },
   },
   {
@@ -1394,6 +1427,34 @@ export function executeWorkbookTool(
       }
       const outcome = deps.traceDependents(parsed.sheetId, parsed.address)
       return outcome instanceof Promise ? outcome.then(finish) : finish(outcome)
+    }
+
+    case 'list_commands': {
+      if (!deps.commandIds) return fail('列出命令', '当前界面没有接上命令总线')
+      const filter = String(call.input.filter ?? '').toLowerCase()
+      const limit = Math.max(1, Math.min(200, Number(call.input.limit ?? 60)))
+      const all = [...deps.commandIds()].sort()
+      const ids = filter ? all.filter((id) => id.toLowerCase().includes(filter)) : all
+      const shown = ids.slice(0, limit)
+      return {
+        output: shown.length
+          ? `${shown.length}${ids.length > shown.length ? `/${ids.length}` : ''} 个命令：${shown.join(', ')}`
+          : `没有匹配「${filter}」的命令`,
+        mutated: false,
+        summary: `列出命令 ${shown.length} 个`,
+      }
+    }
+
+    case 'run_command': {
+      if (!deps.runCommand) return fail('执行命令', '当前界面没有接上命令总线')
+      const id = String(call.input.id ?? '').trim()
+      if (!id) return fail('执行命令', 'id must not be empty')
+      const known = deps.commandIds?.() ?? []
+      if (known.length > 0 && !known.includes(id)) {
+        return fail('执行命令', `没有「${id}」这个命令（先用 list_commands 查）`)
+      }
+      deps.runCommand(id)
+      return { output: `已执行命令 ${id}。`, mutated: true, summary: `执行 ${id}` }
     }
 
     case 'print_document': {
