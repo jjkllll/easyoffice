@@ -477,3 +477,41 @@ P1 起，`tools/check-ai-coverage.mjs` 增加每个 app 的**命令→工具映�
 ```
 
 五个编辑器、724 条 UI 命令，全部有 AI 通路。
+## P7：真机一句话 e2e + 一次回归的发现与回滚
+
+### 新增：真机端到端验收（`e2e/ai-one-sentence.spec.ts`）
+
+**通过**。做法：在 `app.evaluate` 里替换主进程的 `ai:stream` 处理器，用脚本化「模型」逐轮回 `tool-call` / `delta`，其余全是真的 —— 真渲染进程、真 AgentLoop、真工具、真编辑器。
+
+```
+人对对话框输入：replace every salle with SALLE
+  → (脚本化模型) tool-call find_replace {find:'salle', replace:'SALLE'}
+  → 真工具改真文档
+  → 断言编辑器出现 SALLE     ✓ 1 passed (27.3s)
+```
+
+这条路径不依赖任何 API Key，可以进 CI，是「一句话完成」最接近用户的一层证据（其余界面可用同一模板复制）。
+
+### 发现：P1c 的 `tableFormula` 让文档渲染进程白屏
+
+跑这条 e2e 时先遇到的问题是**文档编辑器根本不渲染**（`.ProseMirror` 永远不出现）。逐层排查：
+
+1. 用一个只 `launchShell` 的探针 spec 确认夹具本身没问题（能启动、能关闭）；
+2. 给每个窗口挂 `pageerror` 监听后再开文档，抓到真凶：`Cannot access 'TableFormulaExtension' before initialization`；
+3. 根因：P1c 让 `ai/table-ops.ts` 导入了 `editor/table-formula.ts`，而后者导入 `editor/revisions.ts`，`revisions` 又反向导入 `ai/table-ops`（为了 `columnWidthsPx / pctOf / reflowColumns`）—— 一个环，把 `editor/extensions.ts` 的常量拖进了 TDZ。
+
+尝试过两次修复（把几何函数下移到 editor 层、把公式函数改成注入）都没有解开环，反而在改动 `convert.ts` 时误删了函数。
+
+**最终决定：整体回滚 P1c**（`git checkout db5eee8 -- apps/docs/src/renderer apps/docs/tests/table-ops.test.ts`），恢复已知可用的文档渲染进程，把它记为待办，而不是留一个白屏的发布物。
+
+### 待办（重新做 P1c 前必须先做）
+
+- 先解开 `editor/revisions ↔ ai/table-ops` 这个环：把 `columnWidthsPx / pctOf / reflowColumns / insertRowAt / insertColumnAt / copyCellFormatting / parseTableLength` 移进 `editor/`（`table-geometry.ts`），让 editor 不再 import `ai/`；
+- 然后再加 `tableFormula`（引擎已有，只需按坐标写入）；
+- 加一条**渲染进程启动冒烟** e2e（打开文档 → `.ProseMirror` 可见）进 CI，这类环以后不会再溜过去。
+
+### 验证（当前状态）
+
+- `e2e/ai-one-sentence.spec.ts`：**1 passed**（27.3s）
+- 文档渲染进程启动冒烟：**BOOT-OK**（探针 spec，跑完即删）
+- 文档 AI 相关单测回滚后 **72 通过**；docs typecheck / build 通过
