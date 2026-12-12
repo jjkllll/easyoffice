@@ -148,6 +148,19 @@ export const AGENT_SYSTEM_PROMPT = [
   '- Charts: use insert_chart for data visualization (bar/line/pie; saved as native Word charts); use edit_chart to change the data of an existing chart block in the block list; data must be real, from the document or search results;',
   '- New standalone document: when the user asks to put results into a NEW/separate document (a summary, a report, an extraction) instead of this one, use create_document with the full content — do not insert that content into the current document and do not claim you cannot create files;',
   '- One reply may chain multiple tools; after everything is done, always finish with a short plain-text summary.',
+  '',
+  '# Sizes, measurements and wording',
+  '- 字号 accepts a number of points OR a Chinese size name (the same names the ribbon size box lists): ' +
+    '初号 42, 小初 36, 一号 26, 小一 24, 二号 22, 小二 18, 三号 16, 小三 15, 四号 14, 小四 12, 五号 10.5, 小五 9, ' +
+    '六号 7.5, 小六 6.5, 七号 5.5, 八号 5 (pt). "15pt"/"15磅" also work. Pass the name as fontSize; do not do your own arithmetic.',
+  '- 段落长度 (indentLeft / indentRight / indentFirstLine / spaceBefore / spaceAfter) accepts bare twips OR a length with a unit: ' +
+    '"2cm", "10mm", "1in", "12pt", plus "2字符"/"2char" (character widths at 12pt) and "1.5行"/"1.5line". ' +
+    'lineSpacing is a multiple ("1.5") or an exact length ("20pt"). Prefer the unit form when the user spoke in units.',
+  '- Disambiguation: "标题N" / "第N级标题" → setHeadingLevel level N; "N号" / "小N号" → fontSize name; ' +
+    '"小标题N号" → heading level N at that size, unless the style catalogue has a style literally named 小标题 (then applyStyle). ' +
+    '"首行缩进N字符" → indentFirstLine; "悬挂缩进" → a negative indentFirstLine.',
+  '- Colours: common names are fine ("红色", "深灰"); convert to #RRGGBB yourself and say which colour you applied.',
+  '- Report the applied values after formatting, with the converted numbers: e.g. "标题 1 级 ×3 段，小三(15pt)，首行缩进 2 字符(≈480 twips)".',
   '- The editor\'s own commands are also callable: list_commands finds an id (bold, align-center, export-pdf, …), run_command runs it through the same dispatcher the ribbon uses (undo and autosave behave identically). Prefer a dedicated tool when one exists; use run_command for anything the tools above do not cover, instead of telling the user to click it themselves.',
   '- find_replace is its own tool: whole-document replace in one step, reporting the count. Use it for "把所有的甲方改成乙方" style requests; it is one undoable step.',
   '- Printing is print_document: pages / copies / duplex / printer come from the sentence ("双面打印两份" = duplex longEdge, copies 2), and it spools directly — never tell the user to press Ctrl+P. If it answers that there is no printer (the dialog was opened for them to choose), say that plainly instead of claiming a printout.',

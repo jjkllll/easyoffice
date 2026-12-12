@@ -191,3 +191,49 @@ P1 起，`tools/check-ai-coverage.mjs` 增加每个 app 的**命令→工具映�
 - 单测 `print-job.test.ts` **7 通过**：默认打印机、全名/显示名/子串匹配、无打印机、无匹配、页码 1-based 解析、越界报 invalid、混合列表只保留存在页
 - 工具单测 `ai-command-tools.test.ts` **7 通过**（含打印）：`print_document` 把 copies/duplex/pages 传给 host；无打印机时回「没有可用的打印机」且不算错误
 - 文档 AI 相关测试合计 **49 通过**；docs typecheck/build 通过
+## P1b 完成：参数层（字号名、单位、消歧）
+
+### 新增 `renderer/ai/units.ts`
+
+| 输入 | 转成 |
+|---|---|
+| `720`（数字） | 720 twips（保持兼容） |
+| `"2.54cm"` / `"1in"` / `"12pt"` / `"10mm"` | 对应 twips |
+| `"2字符"` / `"2char"` | 2 × 12pt 字宽 = 480 twips |
+| `"1.5行"` / `"1.5line"` | 1.5 × 行高（14.4pt）= 432 twips |
+| `"小三"` / `"小四"` / `"三号"` … | 用**界面同一张字号表**（`font-sizes.ts`）换算成 pt |
+| `"15pt"` / `"15磅"` | 15pt |
+
+无法识别的文本返回 null → op 校验直接报错，不会静默写成错值。
+
+### 接到 op 上
+
+- `setFont.fontSize`：接受数字、中文字号名、`"15pt"`/`"15磅"`
+- `setParagraphFormat` 的 `indentLeft / indentRight / indentFirstLine / spaceBefore / spaceAfter`：接受 twips 数字或带单位文本（cm/mm/in/pt/字符/行）
+- `lineSpacing` 原本就支持倍数与 `"20pt"`
+
+### 提示词补规则（`protocol.ts`）
+
+- 列出完整字号对照表，要求**把名字直接传给 fontSize**，不许模型自己心算
+- 段落长度优先用「用户说的单位」；行距用倍数或精确长度
+- 消歧：`标题N` → `setHeadingLevel N`；`N号/小N号` → 字号；`小标题N号` → Heading N + 该字号（有同名样式则 applyStyle）；`首行缩进N字符` → `indentFirstLine`
+- 颜色名自行转 `#RRGGBB` 并说明
+- **回报换算后的实际值**（如「标题 1 级 ×3 段，小三(15pt)，首行缩进 2 字符(≈480 twips)」）
+
+### 验证
+
+- `ai-units.test.ts` **7 通过**：字号名（小三 15 / 小四 12 / 初号 42…）、`15pt`/`15磅`、非法文本 null、twips 直传、物理长度换算、字符/行换算
+- `agent-docs.test.ts` 新增一句话用例：`标题 1 级、小三，首行缩进 2 字符` → 断言 level=1、docTextStyle 带字号、`indentFirstLine = 480`
+- 文档 AI 相关测试合计 **59 通过**；typecheck / build 通过
+
+## 进度
+
+| 阶段 | 状态 |
+|---|---|
+| P1a 命令总线 / 查找替换 / 打印 / 自动保存 | ✅ |
+| **P1b 参数层** | ✅ |
+| P1c 文档表格 op（按坐标寻址） | ⏸ 按要求暂缓 |
+| P2 PDF（打印直达、另存为、查找替换边界） | 待做 |
+| P3 表格界面验收 4 条 | 待做 |
+| P4 演示验收/打印 | 待做 |
+| P5 每界面 10 条一句话 e2e + 覆盖率门禁 | 待做 |

@@ -8,6 +8,8 @@ import { t } from '../i18n/locale'
 import { blockRangePositions, isTrackedDeleted, liveText } from './doc-utils'
 import { tabSpecsToStops, validateTabs, type TabSpec } from './tab-stops'
 import { parseExactLineTwips } from './lengths'
+import { resolveFontPt, resolveTwips } from './units'
+import { parseFontSize } from '../font-sizes'
 import { styleOpDefs, type AiStyleAccess } from './style-ops'
 import { fieldOpDefs } from './field-ops'
 import { tableOpDefs } from './table-ops'
@@ -49,8 +51,8 @@ export interface FontFields {
   strike?: boolean
   color?: string | null
   highlight?: string | null
-  /** points */
-  fontSize?: number | null
+  /** points, or a CJK size name ("小三") / a length ("15pt", "15磅") */
+  fontSize?: number | string | null
   fontFamily?: string | null
   baseline?: 'superscript' | 'subscript' | 'none' | null
   link?: { url: string } | null
@@ -210,6 +212,14 @@ const PARA_KEYS = [
   'borders',
   'tabs',
 ] as const
+/** fields measured in twips, which may arrive as "2cm" / "2字符" / "6磅" */
+const PARA_LENGTH_KEYS = [
+  'indentLeft',
+  'indentRight',
+  'indentFirstLine',
+  'spaceBefore',
+  'spaceAfter',
+] as const
 const IMAGE_KEYS = ['widthPx', 'heightPx', 'align'] as const
 
 function validateTarget(target: unknown, where: string): string | null {
@@ -298,16 +308,21 @@ function checkHex(value: unknown, where: string, field: string): string | null {
   }
 }
 
-const isNumberOrNull = (v: unknown) => v === null || (typeof v === 'number' && Number.isFinite(v))
+const isNumberOrNull = (v: unknown) =>
+  v === null || (typeof v === 'number' && Number.isFinite(v)) || resolveTwips(v) !== null || resolveTwips(v) !== null
 /** a present number must be positive; null (= clear) passes */
 const isPositiveOrNull = (v: unknown) =>
   v === null || (typeof v === 'number' && Number.isFinite(v) && v > 0)
 /** Word's w:sz range is 2..3276 half-points. */
 export const MIN_FONT_SIZE_PT = 1
 export const MAX_FONT_SIZE_PT = 1638
-const isFontSizeOrNull = (v: unknown) =>
-  v === null ||
-  (typeof v === 'number' && Number.isFinite(v) && v >= MIN_FONT_SIZE_PT && v <= MAX_FONT_SIZE_PT)
+/** a number, or text the size box understands ("小三", "15pt", "15磅") */
+const resolveFontSizeInput = (v: unknown): number | undefined => {
+  const pt = resolveFontPt(v, (text) => parseFontSize(text, 'zh'))
+  if (pt === null) return undefined
+  return pt >= MIN_FONT_SIZE_PT && pt <= MAX_FONT_SIZE_PT ? pt : undefined
+}
+const isFontSizeOrNull = (v: unknown) => v === null || resolveFontSizeInput(v) !== undefined
 const isStringOrNull = (v: unknown) => v === null || typeof v === 'string'
 
 function validateFontFields(op: Op, where: string): string | null {
@@ -627,7 +642,9 @@ function buildTextMarkPatch(op: Op): Record<string, unknown> {
   if (op.color !== undefined) patch.color = normalizeHex(op.color, op.op, 'color')
   if (op.highlight !== undefined) patch.highlight = op.highlight ?? null
   if (op.fontSize !== undefined) {
-    patch.sizeHalfPoints = op.fontSize === null ? null : Math.round((op.fontSize as number) * 2)
+    // "小三" / "15pt" arrive as text; the patch needs points
+    const pt = resolveFontSizeInput(op.fontSize)
+    patch.sizeHalfPoints = op.fontSize === null ? null : Math.round((pt ?? 0) * 2)
   }
   if (op.baseline !== undefined) {
     const v = op.baseline
@@ -718,7 +735,10 @@ function runSetParagraphFormat(op: Op, env: RunEnv): OpResult {
     } else if (k === 'pageBreakBefore') patch.pageBreakBefore = op.pageBreakBefore === true
     else if (k === 'tabs') patch.tabStops = tabSpecsToStops(op.tabs as TabSpec[] | null)
     else if (k === 'lineSpacing') Object.assign(patch, lineSpacingPatch(op.lineSpacing))
-    else patch[k] = op[k] ?? null
+    else if (PARA_LENGTH_KEYS.includes(k as (typeof PARA_LENGTH_KEYS)[number])) {
+      // "2cm" / "2字符" / "6磅" arrive as text; the attrs want twips
+      patch[k] = op[k] === null || op[k] === undefined ? null : resolveTwips(op[k])
+    } else patch[k] = op[k] ?? null
   }
   return applyParagraphPatch(env, op, patch)
 }

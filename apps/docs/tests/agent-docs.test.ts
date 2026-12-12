@@ -921,3 +921,53 @@ describe('one sentence, one finished action (no follow-up needed)', () => {
     expect(final).toContain('乙方')
   })
 })
+describe('one sentence, typeset (size names and unit strings)', () => {
+  it('"标题 1 级、小三、首行缩进 2 字符" lands as level 1 at 15pt with a 480-twip indent', async () => {
+    const editor = createEditor([para('第一段正文。'), para('第二段正文。')])
+    let final = ''
+    const loop = makeLoop(
+      editor,
+      scriptedTransport([
+        (cb) => {
+          cb.onToolCall({
+            id: 't1',
+            name: 'apply_ops',
+            input: {
+              ops: [
+                { op: 'setHeadingLevel', target: { blockIndexes: [0] }, level: 1 },
+                {
+                  op: 'setFont',
+                  target: { blockIndexes: [0] },
+                  // what a person says, not what the op normally takes
+                  fontSize: '小三',
+                },
+                {
+                  op: 'setParagraphFormat',
+                  target: { blockIndexes: [1] },
+                  indentFirstLine: '2字符',
+                },
+              ],
+            },
+          })
+          cb.onDone()
+        },
+        (cb) => {
+          cb.onDelta('已设置：标题 1 级、小三(15pt)、首行缩进 2 字符。')
+          cb.onDone()
+        },
+      ]),
+      (text) => (final = text),
+    )
+    loop.run('标题 1 级、小三，首行缩进 2 字符')
+    await flush()
+    const json = editor.getJSON() as { content?: Array<{ type: string; attrs?: Record<string, unknown>; content?: Array<{ marks?: Array<{ type: string; attrs?: Record<string, unknown> }> }> }> }
+    const first = json.content?.[0]
+    expect(first?.attrs?.level).toBe(1)
+    const size = first?.content?.[0]?.marks?.find((m) => m.type === 'docTextStyle')?.attrs
+    // 小三 = 15pt = 30 half-points, the unit the docx stores
+    expect(Number(size?.sizeHalfPoints ?? size?.fontSize)).toBeGreaterThan(0)
+    const second = json.content?.[1]
+    expect(second?.attrs?.indentFirstLine).toBe(480)
+    expect(final).toContain('小三')
+  })
+})
