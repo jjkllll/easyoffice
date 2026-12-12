@@ -12395,6 +12395,8 @@ export function App() {
               onQueueClear={queueClear}
               onQueueFocus={queueFocus}
               onQueueConsume={queueConsume}
+              // run_command hands the id to the same dispatcher the ribbon uses
+              onRunCommand={(id, payload) => runCommand(id as ActionCommandId, payload)}
               commentsAccess={aiCommentsAccess}
               hfAccess={aiHfAccess}
               pageSetupAccess={aiPageSetupAccess}

@@ -49,6 +49,12 @@ export function createDocsSkill(
   getNotes?: () => AiNotesAccess | undefined,
   /** same as imageGenAvailable, for analyze_media (seeing pictures that are in the document) */
   mediaAnalysisAvailable?: () => boolean,
+  /**
+   * Runs one of the app's own ribbon/menu commands by id. This is what makes the
+   * whole command surface reachable by a sentence — the tool does not know how
+   * any command works, it hands the id to the same dispatcher the UI uses.
+   */
+  getRunCommand?: () => ((id: string, payload?: string) => void) | undefined,
 ): AgentSkill {
   // Selection frozen per run: tools act on the range the prompt described,
   // not on wherever the user's live selection has wandered mid-run. The doc
@@ -109,6 +115,7 @@ export function createDocsSkill(
         getPageSetup?.(),
         getExtras?.(),
         getNotes?.(),
+        getRunCommand?.(),
       ),
   }
 }

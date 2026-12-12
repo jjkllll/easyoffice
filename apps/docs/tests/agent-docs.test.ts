@@ -888,3 +888,36 @@ describe('partial selection: table cells and code blocks', () => {
     expect(context).toContain('Selected text (7 characters): "b = <2>"')
   })
 })
+describe('one sentence, one finished action (no follow-up needed)', () => {
+  it('"把所有的甲方改成乙方" completes the replace-all and reports the count', async () => {
+    const fixtureWithClient = () => [
+      para('甲方应在 3 日内付款。'),
+      para('甲方与甲方代表签字。'),
+    ]
+    const editor = createEditor(fixtureWithClient())
+    let final = ''
+    const loop = makeLoop(
+      editor,
+      scriptedTransport([
+        (cb) => {
+          cb.onToolCall({
+            id: 't1',
+            name: 'find_replace',
+            input: { find: '甲方', replace: '乙方' },
+          })
+          cb.onDone()
+        },
+        (cb) => {
+          cb.onDelta('已把 3 处甲方改为乙方。')
+          cb.onDone()
+        },
+      ]),
+      (text) => (final = text),
+    )
+    loop.run('把所有的甲方改成乙方')
+    await flush()
+    expect(editor.getText()).not.toContain('甲方')
+    expect(editor.getText().match(/乙方/g)).toHaveLength(3)
+    expect(final).toContain('乙方')
+  })
+})

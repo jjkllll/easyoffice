@@ -5,7 +5,9 @@ import type { ToolDisplay } from '@easyoffice/agent-core'
 import type { AgentToolCall, AgentToolDef, CreateDocumentType } from '../../shared/ipc'
 import { t } from '../i18n/locale'
 import { MIND_MAP_LIMITS, MIND_MAP_TOOL, parseMindMapTree } from '@easyoffice/agent-core/mind-map'
+import { COMMANDS } from '../../shared/commands'
 import { executeOps, opNames } from './ops'
+import { replaceAllInDoc, type ReplaceRequest } from './text-replace'
 import { clipExcerpt, repliesOf, resolveCommentAnchor } from './comment-ops'
 import { redactTextBetween } from './redact-view'
 import { insertPictureAtSelection } from '../editor/insert-picture'
@@ -98,6 +100,52 @@ import {
 const READ_MAX_CHARS = 24_000
 
 export const AGENT_TOOLS: AgentToolDef[] = [
+  {
+    name: 'list_commands',
+    description:
+      'List the editor’s own command ids (the same ones the ribbon and menus use), optionally filtered by a substring. ' +
+      'Use it to find the id for run_command instead of guessing.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        filter: { type: 'string', description: 'substring to match against ids and labels' },
+        limit: { type: 'integer', description: 'default 60' },
+      },
+    },
+  },
+  {
+    name: 'run_command',
+    description:
+      'Run one of the editor’s own commands by id — the same dispatch the ribbon uses, so undo, autosave and the ' +
+      'result are identical. Commands that need a value take it as payload (e.g. a size, a colour, a style name). ' +
+      'Use list_commands when you do not know the id. Returns what ran; a command that opens a dialog says so.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'command id, e.g. "bold", "align-center", "export-pdf"' },
+        payload: { type: 'string', description: 'optional value the command reads' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'find_replace',
+    description:
+      'Find and replace across the whole document in one step, and report how many replacements were made. ' +
+      'mode "literal" (default) matches plain text; "regex" supports $1 captures; "wildcard" is Word’s ^? syntax. ' +
+      'Returns 0 when nothing matched — say so instead of claiming an edit.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        find: { type: 'string', description: 'text or pattern to look for' },
+        replace: { type: 'string', description: 'replacement text (may be empty to delete)' },
+        mode: { type: 'string', enum: ['literal', 'regex', 'wildcard'] },
+        matchCase: { type: 'boolean', description: 'default false' },
+        wholeWord: { type: 'boolean', description: 'default false' },
+      },
+      required: ['find', 'replace'],
+    },
+  },
   {
     name: 'get_document_context',
     description:
@@ -1240,6 +1288,7 @@ export function executeTool(
   pageSetup?: AiPageSetupAccess,
   extras?: AiDocExtras,
   notes?: AiNotesAccess,
+  runCommand?: (id: string, payload?: string) => void,
 ): ToolExecution | Promise<ToolExecution> {
   const scope = frozen && frozen.doc === editor.state.doc ? frozen.scope : null
   const staleSummary = staleSummaryOf(call)
@@ -1281,7 +1330,19 @@ export function executeTool(
   if (call.name === 'set_watermark' && typeof call.input.image === 'string')
     return setPictureWatermark(call, signal, extras)
   return settle(
-    executeSyncTool(editor, call, numIds, track, scope, comments, hf, pageSetup, extras, notes),
+    executeSyncTool(
+      editor,
+      call,
+      numIds,
+      track,
+      scope,
+      comments,
+      hf,
+      pageSetup,
+      extras,
+      notes,
+      runCommand,
+    ),
   )
 }
 
@@ -1391,8 +1452,73 @@ function executeSyncTool(
   pageSetup?: AiPageSetupAccess,
   extras?: AiDocExtras,
   notes?: AiNotesAccess,
+  runCommand?: (id: string, payload?: string) => void,
 ): ToolExecution {
   switch (call.name) {
+    case 'list_commands': {
+      const filter = String(call.input.filter ?? '').toLowerCase()
+      const limit = Math.max(1, Math.min(200, Number(call.input.limit ?? 60)))
+      const ids = Object.keys(COMMANDS)
+        .filter((id) => {
+          const def = (COMMANDS as Record<string, { planned?: boolean }>)[id]
+          if (def?.planned) return false
+          return filter ? id.toLowerCase().includes(filter) : true
+        })
+        .sort()
+      const shown = ids.slice(0, limit)
+      return {
+        output: shown.length
+          ? `${shown.length}${ids.length > shown.length ? `/${ids.length}` : ''} 个命令：${shown.join(', ')}`
+          : `没有匹配「${filter}」的命令`,
+        mutated: false,
+        summary: `列出命令 ${shown.length} 个`,
+      }
+    }
+
+    case 'run_command': {
+      const id = String(call.input.id ?? '').trim()
+      const def = (COMMANDS as Record<string, { planned?: boolean; role?: string }>)[id]
+      if (!def) return fail('执行命令', `没有「${id}」这个命令（先用 list_commands 查）`)
+      if (def.planned) return fail('执行命令', `「${id}」是计划中的命令，还没有实现`)
+      if (!runCommand) return fail('执行命令', '当前界面没有接上命令总线')
+      const payload = typeof call.input.payload === 'string' ? call.input.payload : undefined
+      runCommand(id, payload)
+      return {
+        output: `已执行命令 ${id}${payload !== undefined ? `（参数：${payload}）` : ''}。`,
+        mutated: true,
+        summary: `执行 ${id}`,
+      }
+    }
+
+    case 'find_replace': {
+      const request: ReplaceRequest = {
+        find: String(call.input.find ?? ''),
+        replace: String(call.input.replace ?? ''),
+        mode:
+          call.input.mode === 'regex'
+            ? 'regex'
+            : call.input.mode === 'wildcard'
+              ? 'wildcard'
+              : 'literal',
+        matchCase: call.input.matchCase === true,
+        wholeWord: call.input.wholeWord === true,
+      }
+      const outcome = replaceAllInDoc(editor, request)
+      if (outcome.error) return fail('查找替换', outcome.error)
+      if (outcome.count === 0) {
+        return {
+          output: `没有找到「${request.find}」，文档未改动。`,
+          mutated: false,
+          summary: '查找替换：0 处',
+        }
+      }
+      return {
+        output: `已替换 ${outcome.count} 处（"${request.find}" → "${request.replace}"），可撤销。`,
+        mutated: true,
+        summary: `查找替换 ${outcome.count} 处`,
+      }
+    }
+
     case 'get_document_context':
       return {
         // the still-valid frozen scope keeps the reported selection consistent

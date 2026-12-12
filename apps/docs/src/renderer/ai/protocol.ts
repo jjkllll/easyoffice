@@ -148,6 +148,8 @@ export const AGENT_SYSTEM_PROMPT = [
   '- Charts: use insert_chart for data visualization (bar/line/pie; saved as native Word charts); use edit_chart to change the data of an existing chart block in the block list; data must be real, from the document or search results;',
   '- New standalone document: when the user asks to put results into a NEW/separate document (a summary, a report, an extraction) instead of this one, use create_document with the full content — do not insert that content into the current document and do not claim you cannot create files;',
   '- One reply may chain multiple tools; after everything is done, always finish with a short plain-text summary.',
+  '- The editor\'s own commands are also callable: list_commands finds an id (bold, align-center, export-pdf, …), run_command runs it through the same dispatcher the ribbon uses (undo and autosave behave identically). Prefer a dedicated tool when one exists; use run_command for anything the tools above do not cover, instead of telling the user to click it themselves.',
+  '- find_replace is its own tool: whole-document replace in one step, reporting the count. Use it for "把所有的甲方改成乙方" style requests; it is one undoable step.',
   '',
   '# Comments',
   '- Unresolved comment threads ride along in every user message (id, author, anchored block, quoted anchor text); resolved threads are omitted. read_comments returns the full list including resolved threads and replies.',

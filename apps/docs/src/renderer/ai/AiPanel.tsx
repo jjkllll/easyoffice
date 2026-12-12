@@ -310,6 +310,11 @@ interface AiPanelProps {
   onOpenMacroEditor?: (draft?: string | null) => void
   /** opens this app's macro manager (list/reorder/delete) */
   onOpenMacroManager?: () => void
+  /**
+   * Runs one of the app's own commands by id (the ribbon's dispatcher). This is
+   * what lets the agent reach the whole command surface, not just the tools.
+   */
+  onRunCommand?: (id: string, payload?: string) => void
   /** the pending revisions one by one (Reviewing Pane data) for the expandable list under the bar */
   reviewEntries?: ReviewEntry[]
   activeReviewIndex?: number
@@ -381,6 +386,7 @@ export function AiPanel({
   onQueueClear,
   onQueueFocus,
   onQueueConsume,
+  onRunCommand,
   commentsAccess,
   hfAccess,
   pageSetupAccess,
@@ -398,6 +404,11 @@ export function AiPanel({
   onRevisionRange,
 }: AiPanelProps) {
   const { t, lang } = useI18n()
+  /** the ribbon dispatcher, kept fresh for the skill that was built once */
+  const runCommandRef = useRef(onRunCommand)
+  useEffect(() => {
+    runCommandRef.current = onRunCommand
+  }, [onRunCommand])
   // Panel chrome follows the UI language; message text follows its own content (dir=auto below)
   const isRtl = lang === 'ar' || lang === 'he'
   const [input, setInput] = useState('')
@@ -894,6 +905,8 @@ export function AiPanel({
           () => docExtrasRef.current,
           () => notesAccessRef.current,
           () => mediaAnalysisAvailable(settingsRef.current, gskLoggedInRef.current),
+          // the ribbon's dispatcher, so run_command reaches every menu/ribbon action
+          () => runCommandRef.current ?? undefined,
         ),
         createFilesSkill(availableAttachments),
         createSkillsSkill(),

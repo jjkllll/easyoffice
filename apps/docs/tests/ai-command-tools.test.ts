@@ -1,0 +1,121 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Editor } from '@tiptap/core'
+import { editorExtensions } from '../src/renderer/editor/extensions'
+import { executeTool } from '../src/renderer/ai/tools'
+
+/**
+ * The two tools that make the command surface reachable by a sentence:
+ *  - find_replace replaces every match in one undoable step and reports the count,
+ *  - run_command hands an id to the app's own dispatcher (spied here).
+ */
+
+const liveEditors: Editor[] = []
+
+function createEditor(lines: string[]): Editor {
+  const editor = new Editor({
+    element: document.createElement('div'),
+    extensions: editorExtensions,
+    content: {
+      type: 'doc',
+      content: lines.map((line) => ({
+        type: 'docParagraph',
+        attrs: { docxIndex: null },
+        content: [{ type: 'text', text: line }],
+      })),
+    },
+  })
+  liveEditors.push(editor)
+  return editor
+}
+
+afterEach(() => {
+  for (const editor of liveEditors.splice(0)) editor.destroy()
+})
+
+const NUM_IDS = { bullet: null, ordered: null }
+
+describe('find_replace', () => {
+  it('replaces every match across paragraphs and reports the count', async () => {
+    const editor = createEditor(['甲方要付款。', '甲方和甲方都要签字。', '与甲方无关。'])
+    const result = await executeTool(
+      editor,
+      { id: 'r1', name: 'find_replace', input: { find: '甲方', replace: '乙方' } },
+      NUM_IDS,
+    )
+    expect(result.isError).toBeFalsy()
+    expect(result.mutated).toBe(true)
+    expect(editor.getText()).not.toContain('甲方')
+    expect(editor.getText().match(/乙方/g)).toHaveLength(4)
+    expect(result.summary).toContain('4')
+    editor.commands.undo()
+    expect(editor.getText()).toContain('甲方')
+  })
+
+  it('says nothing matched instead of claiming an edit', async () => {
+    const editor = createEditor(['nothing here'])
+    const result = await executeTool(
+      editor,
+      { id: 'r2', name: 'find_replace', input: { find: '甲方', replace: '乙方' } },
+      NUM_IDS,
+    )
+    expect(result.mutated).toBe(false)
+    expect(result.output).toContain('没有找到')
+  })
+})
+
+describe('run_command', () => {
+  it('hands a known command id to the app dispatcher', async () => {
+    const editor = createEditor(['text'])
+    const run = vi.fn()
+    const result = await executeTool(
+      editor,
+      { id: 'c1', name: 'run_command', input: { id: 'align-center' } },
+      NUM_IDS,
+      undefined,
+      undefined,
+      null,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      run,
+    )
+    expect(run).toHaveBeenCalledWith('align-center', undefined)
+    expect(result.mutated).toBe(true)
+  })
+
+  it('refuses an unknown id and never pretends to have run it', async () => {
+    const editor = createEditor(['text'])
+    const run = vi.fn()
+    const result = await executeTool(
+      editor,
+      { id: 'c2', name: 'run_command', input: { id: 'not-a-command' } },
+      NUM_IDS,
+      undefined,
+      undefined,
+      null,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      run,
+    )
+    expect(run).not.toHaveBeenCalled()
+    expect(result.isError).toBe(true)
+  })
+
+  it('lists command ids for the model without dumping the catalogue', async () => {
+    const editor = createEditor(['text'])
+    const result = await executeTool(
+      editor,
+      { id: 'c3', name: 'list_commands', input: { filter: 'align', limit: 10 } },
+      NUM_IDS,
+    )
+    expect(result.output).toContain('align-center')
+    expect(result.output.split(',').length).toBeLessThanOrEqual(10)
+  })
+})
