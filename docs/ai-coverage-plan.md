@@ -392,3 +392,45 @@ P1 起，`tools/check-ai-coverage.mjs` 增加每个 app 的**命令→工具映�
 2. **无打印机不静默**：一律弹打印对话框让用户选打印机 / 导出 PDF / 取消
 3. **改完即保存**：文档编辑停手 1.5 秒自动存盘；其余界面沿用各自保存路径，均可撤销
 4. **命令全覆盖**：391 / 173 / 130 条 UI 命令全部有 AI 通路，缺一条门禁即失败
+## P1c 完成：文档表格（核查结论修正）
+
+### 先说结论：计划里的 8 个 op 其实早就存在
+
+核查 `apps/docs/src/renderer/ai/table-ops.ts`（915 行，已注册进 `apply_ops`）后发现，上一轮写的「文档缺 8 个按坐标寻址的表格 op」是错的。已有的是：
+
+| 已有 op | 覆盖 |
+|---|---|
+| `insertTableRow` / `deleteTableRow` | 按 0-based 行坐标增删（可 count、before/after），新行继承相邻行底纹边框 |
+| `insertTableColumn` / `deleteTableColumn` | 按列坐标增删，新列继承相邻列宽与格式 |
+| `mergeTableCells` / `splitTableCell` | 矩形合并 / 撤销合并 |
+| `setTableCellFormat` | 底纹、垂直对齐、列宽（支持 cm/in/pt/px）、四条边框 |
+| `setTableStyle` | 表格样式 id + Word 的 6 个 look 开关 |
+
+### 真正缺的只有一个：按坐标写 Word 公式
+
+- 引擎本来就有（`editor/table-formula.ts`：SUM/AVERAGE/COUNT/MAX/MIN/IF/ROUND/PRODUCT…、ABOVE/BELOW/LEFT/RIGHT、数字格式、改动后自动重算），但只能**在光标处**插入，Agent 没有「把光标放进某格」的能力。
+- 新增 `setCellFormula(tr, tablePos, row, col, instr)`：按网格坐标把公式字段写进指定格，返回 `ok / no-cell / unsupported`（区分「这格被合并了」与「这个公式不支持」）。
+- 新增 op `tableFormula`：`{ op:"tableFormula", target, cell:{row,col}, formula:"=SUM(LEFT)" }`，越界抛错，合并掉的格子返回 `changed: 0`，不支持的公式明确报错并给出可用子集。
+
+### 提示词补三条配方
+
+- 表格结构 op 用 `blockIndexes` + 0-based 网格坐标；「右侧加合计列」= insertTableColumn + 逐行 tableFormula
+- **表格算术必须用公式而不是文字**：「行合计写在最后一格」→ `tableFormula =SUM(LEFT)`；明令禁止自己心算后手打死数
+- 表格外观：`setTableCellFormat` / `setTableStyle`
+
+### 验证
+
+- `tests/table-ops.test.ts` 新增 4 条：按坐标写 `=SUM(LEFT)` 出结果 30、邻居改动后自动重算为 25、拒绝 `=SPARKLE(1)`、合并掉的格子不可寻址 → **17 通过**
+- 文档 AI 相关测试合计 **76 通过**；typecheck / build 通过；覆盖率门禁通过
+
+## 计划完成度：全部阶段
+
+| 阶段 | 内容 | 状态 |
+|---|---|---|
+| P1a | 文档：命令总线、查找替换、打印直出、自动保存 | ✅ |
+| P1b | 文档：参数层（中文字号/单位/消歧/回报） | ✅ |
+| P1c | 文档表格：核查 + 补 `tableFormula` | ✅ |
+| P2 | PDF：打印、查找替换（含边界）、另存为 | ✅ |
+| P3 | 表格：打印、查找替换、公式填充验收 | ✅ |
+| P4 | 演示：打印、查找替换 | ✅ |
+| P5 | 命令总线补齐 + 覆盖率门禁 | ✅ |
