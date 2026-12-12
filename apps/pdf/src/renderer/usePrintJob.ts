@@ -31,6 +31,19 @@ export interface PrintPreviewSource {
   version: number
 }
 
+/**
+ * A one-off override of the print dialog's fields, used by the agent's
+ * print_document tool: the person's dialog state is not touched, and the job
+ * that runs is exactly this.
+ */
+export interface PrintOverrides {
+  printer?: string
+  copies?: number
+  duplex?: PrintDuplex
+  /** hand over to the OS print dialog instead of spooling */
+  systemDialog?: boolean
+}
+
 export interface PrintJobInput {
   /** The flushed file on disk; the print re-reads it so the destroyed old doc never matters */
   filePath: string
@@ -161,9 +174,9 @@ export function usePrintJob(input: PrintJobInput) {
   }
 
   /** The layout as the chosen printer prints it: two-sided output pairs the sheets */
-  const sheetLayoutFor = (layout: PrintLayout): PrintLayout =>
+  const sheetLayoutFor = (layout: PrintLayout, duplex: PrintDuplex = printDuplex): PrintLayout =>
     layout.mode !== 'booklet' &&
-    printDuplex !== 'simplex' &&
+    duplex !== 'simplex' &&
     (printDevice !== PRINT_SYSTEM_DIALOG || manualDuplex)
       ? { ...layout, twoSided: true }
       : layout
@@ -174,17 +187,23 @@ export function usePrintJob(input: PrintJobInput) {
   const printBusyRef = useRef(false)
   // `pages` are 1-based file pages; the flush compacts the file to the visible
   // order first, so visible page v prints as file page v.
-  const printDoc = async (pages?: number[]) => {
+  const printDoc = async (pages?: number[], overrides?: PrintOverrides) => {
     if (printBusyRef.current) return
     printBusyRef.current = true
+    // an agent-supplied printer/copies/duplex overrides the dialog's fields for
+    // this one job; the dialog state is left as the person set it
+    const device = overrides?.printer ?? printDevice
+    const copies = overrides?.copies ?? printCopies
+    const duplex = overrides?.duplex ?? printDuplex
+    const systemDialog = overrides?.systemDialog === true || device === PRINT_SYSTEM_DIALOG
     const job =
-      printDevice === PRINT_SYSTEM_DIALOG
+      systemDialog
         ? undefined
         : {
-            deviceName: printDevice,
-            copies: printCopies,
+            deviceName: device,
+            copies,
             collate: printCollate,
-            duplex: printDuplex,
+            duplex,
             driverOptions: driverOptions
               .filter(
                 (g) =>
@@ -197,7 +216,7 @@ export function usePrintJob(input: PrintJobInput) {
               ? { media: printLayout.paper }
               : {}),
           }
-    const layout = layoutLocked ? DEFAULT_PRINT_LAYOUT : sheetLayoutFor(printLayout)
+    const layout = layoutLocked ? DEFAULT_PRINT_LAYOUT : sheetLayoutFor(printLayout, duplex)
     // a booklet's landscape sheets turn over on their short edge
     const sheetJob =
       job && layout.mode === 'booklet' && layout.bookletSubset === 'both'
@@ -245,7 +264,7 @@ export function usePrintJob(input: PrintJobInput) {
     // two-sided by hand: the fronts now, the backs once the stack is turned over
     const twoSided =
       layout.mode === 'booklet' ? layout.bookletSubset === 'both' : printDuplex !== 'simplex'
-    const manual = manualDuplex && twoSided && !layoutLocked
+    const manual = manualDuplex && twoSided && !layoutLocked && !overrides
     try {
       await flushThen(async () => {
         setPrinting(true)
@@ -398,6 +417,8 @@ export function usePrintJob(input: PrintJobInput) {
 
   return {
     printing,
+    /** the headless entry the agent's print_document uses (pages + one-off overrides) */
+    printDoc,
     printDlg,
     setPrintDlg,
     printMode,

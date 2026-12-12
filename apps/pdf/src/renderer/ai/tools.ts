@@ -60,6 +60,20 @@ export interface PdfAiDeps {
   /** Original page number of the currently visible page (1-based) */
   currentPage(): number
   readOnly(): boolean
+  /** Save a copy of this PDF at `path` (Save As); resolves false when the write failed */
+  saveAs?(path: string): Promise<boolean>
+  /**
+   * Print without the dialog (the agent's print_document): the host runs the
+   * same job the print dialog would, with these settings for this one job.
+   * Resolves with what happened so the tool never claims a printout it lacks.
+   */
+  print?(request: {
+    pages?: number[]
+    copies?: number
+    duplex?: 'simplex' | 'longEdge' | 'shortEdge'
+    printer?: string
+    systemDialog?: boolean
+  }): Promise<{ ok: boolean; error?: string; noPrinter?: boolean }>
   /** OCR-recovered text of a scanned page; null when the page was not OCR'd */
   ocrText(origIdx: number): string | null
   /** Text selection cached at mouseup (native DOM selections collapse when focus moves
@@ -239,6 +253,52 @@ export type SplitPdfOutcome =
 export type PdfAppDeps = Omit<PdfAiDeps, 'confirmFileOp'>
 
 export const AGENT_TOOLS: AgentToolDef[] = [
+  {
+    name: 'print_document',
+    description:
+      'Print the open PDF, one sentence, no dialog. pages "all" (default) or "1-3,5"; copies 1..99; ' +
+      'duplex "simplex" | "longEdge" | "shortEdge"; printer by name (omit = system default). ' +
+      'Unsaved edits are saved first, exactly like the print dialog. When the machine has no printer the ' +
+      'print dialog opens so the person chooses a printer, exports a PDF, or cancels — say so, never claim a printout.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pages: { type: 'string' },
+        copies: { type: 'integer' },
+        duplex: { type: 'string', enum: ['simplex', 'longEdge', 'shortEdge'] },
+        printer: { type: 'string' },
+        systemDialog: { type: 'boolean' },
+      },
+    },
+  },
+  {
+    name: 'save_as',
+    description:
+      'Save a copy of the PDF at an explicit path (Save As). Ask the user for the path first — there is no default. ' +
+      'Use this for "另存为/导出副本"; it does not change which file the editor has open.',
+    inputSchema: {
+      type: 'object',
+      properties: { path: { type: 'string', description: 'absolute path ending in .pdf' } },
+      required: ['path'],
+    },
+  },
+  {
+    name: 'find_replace',
+    description:
+      'Find and replace text across the whole open PDF, in place (a PDF page never reflows). ' +
+      'Returns how many replacements landed and how many the text layer refused (a run split by the ' +
+      'file layout cannot be replaced in one piece — use edit_block for those). Everything stays ' +
+      'unsaved until the user saves.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        find: { type: 'string' },
+        replace: { type: 'string' },
+        max_pages: { type: 'integer', description: 'stop after this many pages (default 200)' },
+      },
+      required: ['find', 'replace'],
+    },
+  },
   {
     name: 'read_pages',
     description:
@@ -2112,6 +2172,67 @@ function setHeaderFooterTool(deps: PdfAiDeps, input: Record<string, unknown>): T
   }
 }
 
+/**
+ * find_replace for a PDF: the page has no reflow, so this edits each matching
+ * run in place (the same path edit_text uses) and reports both what it replaced
+ * and what the text layer refused to part with. PDF runs are fragmented by the
+ * file's own layout, so "N of M" is the honest answer, not a silent partial.
+ */
+async function findReplaceTool(
+  deps: PdfAiDeps,
+  input: Record<string, unknown>,
+): Promise<ToolExecution> {
+  const find = String(input.find ?? '').trim()
+  const replace = String(input.replace ?? '')
+  const summary = '查找替换'
+  if (!find) return err('find must not be empty', summary)
+  if (deps.readOnly()) return err(READONLY_OUTPUT, summary)
+  const indexPromise = deps.searchIndex()
+  if (!indexPromise) return err('Document not ready', summary)
+  const index = await indexPromise
+  const needle = foldCase(find)
+  const maxPages = Math.max(1, Math.min(500, Number(input.max_pages ?? 200)))
+  let replaced = 0
+  let pagesTouched = 0
+  let failed = 0
+  for (let pageIndex = 0; pageIndex < Math.min(index.length, maxPages); pageIndex++) {
+    const entry = index[pageIndex]
+    if (!entry) continue
+    // from the last occurrence backwards: earlier offsets stay valid as text is edited
+    const total = countOccurrences(entry, find)
+    if (total === 0) continue
+    let pageChanged = false
+    for (let n = total; n >= 1; n--) {
+      const located = locateOccurrence(entry, find, n)
+      if (!located) {
+        if (needle) failed++
+        continue
+      }
+      const reason = await deps.editText({
+        pageIndex,
+        rect: located.rect,
+        oldText: located.oldText,
+        newText: replace,
+        fontSize: located.fontSize,
+      })
+      if (reason) failed++
+      else {
+        replaced++
+        pageChanged = true
+      }
+    }
+    if (pageChanged) pagesTouched++
+  }
+  if (replaced === 0 && failed === 0) {
+    return { output: `没有找到「${find}」，文档未改动。`, mutated: false, summary: '查找替换：0 处' }
+  }
+  const tail = failed > 0 ? `；${failed} 处因 PDF 文本层被拆段未能替换，可用 edit_block 逐段处理` : ''
+  return {
+    output: `已替换 ${replaced} 处（${pagesTouched} 页），"${find}" → "${replace}"${tail}（未保存，⌘S 保存）`,
+    mutated: replaced > 0,
+    summary: `查找替换 ${replaced} 处`,
+  }
+}
 async function editText(deps: PdfAiDeps, input: Record<string, unknown>): Promise<ToolExecution> {
   const summary = t('aiToolEditText', { page: Number(input.page) })
   if (deps.readOnly()) return err(READONLY_OUTPUT, summary)
@@ -3607,6 +3728,48 @@ export async function executePdfTool(
 ): Promise<ToolExecution> {
   const input = call.input
   switch (call.name) {
+    case 'print_document': {
+      if (!deps.print) return err('打印不可用', 'print_document')
+      const pages =
+        typeof input.pages === 'string' && input.pages.trim() && input.pages.trim() !== 'all'
+          ? parsePageRanges(String(input.pages), deps.pageCount())
+          : undefined
+      if (pages === null) {
+        return err(`页码范围无效：文档共 ${deps.pageCount()} 页`, 'print_document')
+      }
+      const outcome = await deps.print({
+        pages: pages ?? undefined,
+        copies: Number(input.copies ?? 1),
+        duplex:
+          input.duplex === 'longEdge'
+            ? 'longEdge'
+            : input.duplex === 'shortEdge'
+              ? 'shortEdge'
+              : 'simplex',
+        printer: typeof input.printer === 'string' ? input.printer : undefined,
+        systemDialog: input.systemDialog === true,
+      })
+      if (outcome.noPrinter) {
+        return {
+          output: '没有可用的打印机：已打开打印对话框，请让用户选择打印机 / 导出 PDF / 取消。',
+          mutated: false,
+          summary: '无打印机，已打开对话框',
+        }
+      }
+      if (!outcome.ok) return err(outcome.error ?? '打印失败', 'print_document')
+      return { output: '已提交打印，任务已进入打印队列。', mutated: false, summary: '打印' }
+    }
+    case 'save_as': {
+      const path = String(input.path ?? '').trim()
+      if (!path) return err('保存副本需要明确的目标路径', 'save_as')
+      if (!/\.pdf$/i.test(path)) return err('目标文件名要以 .pdf 结尾', 'save_as')
+      if (!deps.saveAs) return err('保存副本不可用', 'save_as')
+      const ok = await deps.saveAs(path)
+      if (!ok) return err('保存副本失败', 'save_as')
+      return { output: `已保存副本：${path}`, mutated: false, summary: '保存副本' }
+    }
+    case 'find_replace':
+      return findReplaceTool(deps, input)
     case 'read_pages':
       return readPages(deps, input)
     case 'search_text':

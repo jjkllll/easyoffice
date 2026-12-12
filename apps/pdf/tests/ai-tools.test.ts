@@ -2924,3 +2924,84 @@ describe('file-level page operations', () => {
     expect(result.output).toContain('boom')
   })
 })
+
+describe('one sentence, finished (print / replace / save a copy)', () => {
+  it('print_document passes pages, copies and duplex to the host and reports the spool', async () => {
+    const print = vi.fn(async (_request: unknown) => ({ ok: true }))
+    const deps = makeDeps({ print })
+    const result = await executePdfTool(deps, {
+      id: 'p1',
+      name: 'print_document',
+      input: { pages: '1-2', copies: 2, duplex: 'longEdge' },
+    })
+    expect(print).toHaveBeenCalledWith(
+      expect.objectContaining({ copies: 2, duplex: 'longEdge', pages: [1, 2] }),
+    )
+    expect(result.output).toContain('已提交打印')
+  })
+
+  it('print_document says the person must choose when there is no printer', async () => {
+    const deps = makeDeps({ print: vi.fn(async () => ({ ok: false, noPrinter: true })) })
+    const result = await executePdfTool(deps, { id: 'p2', name: 'print_document', input: {} })
+    expect(result.output).toContain('没有可用的打印机')
+    expect(result.isError).toBeFalsy()
+  })
+
+  it('print_document refuses an out-of-range page request instead of printing everything', async () => {
+    const print = vi.fn(async (_request: unknown) => ({ ok: true }))
+    const deps = makeDeps({ print })
+    const result = await executePdfTool(deps, {
+      id: 'p3',
+      name: 'print_document',
+      input: { pages: '4-9' },
+    })
+    expect(print).not.toHaveBeenCalled()
+    expect(result.isError).toBe(true)
+  })
+
+  it('find_replace replaces every occurrence in place and reports the count', async () => {
+    const edits: string[] = []
+    const deps = makeDeps({
+      editText: vi.fn(async (input: TextEditInput) => {
+        edits.push(input.oldText)
+        return null
+      }),
+    })
+    const result = await executePdfTool(deps, {
+      id: 'f1',
+      name: 'find_replace',
+      input: { find: 'foo', replace: 'baz' },
+    })
+    // page 2 of the fixture is "foo bar foo"
+    expect(edits).toHaveLength(2)
+    expect(result.mutated).toBe(true)
+    expect(result.output).toContain('2')
+  })
+
+  it('find_replace says nothing matched rather than claiming an edit', async () => {
+    const deps = makeDeps()
+    const result = await executePdfTool(deps, {
+      id: 'f2',
+      name: 'find_replace',
+      input: { find: 'absent', replace: 'x' },
+    })
+    expect(result.mutated).toBe(false)
+    expect(result.output).toContain('没有找到')
+  })
+
+  it('save_as needs an explicit .pdf path and writes it', async () => {
+    const saveAs = vi.fn(async (_path: string) => true)
+    const deps = makeDeps({ saveAs })
+    const bad = await executePdfTool(deps, { id: 's1', name: 'save_as', input: { path: 'x' } })
+    expect(bad.isError).toBe(true)
+    expect(saveAs).not.toHaveBeenCalled()
+    const ok = await executePdfTool(deps, {
+      id: 's2',
+      name: 'save_as',
+      input: { path: 'D:/out/copy.pdf' },
+    })
+    expect(saveAs).toHaveBeenCalledWith('D:/out/copy.pdf')
+    expect(ok.output).toContain('D:/out/copy.pdf')
+  })
+})
+

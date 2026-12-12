@@ -6893,6 +6893,26 @@ export default function App() {
     pageCount: pageCountNow,
     currentPage: () => (visList[currentPage - 1] ?? 0) + 1,
     readOnly: () => readOnly,
+    /**
+     * print_document: save pending edits (printDoc's flush does that), then run
+     * the print dialog's own job with these settings. No printer installed means
+     * the dialog opens so the person picks — reported, never papered over.
+     */
+    saveAs: (path) => saveAsTo(path),
+    print: async (request) => {
+      const printers = await window.pdfApi.listPrinters().catch(() => [])
+      if (printers.length === 0 && !request.systemDialog) {
+        print.openPrintDlg()
+        return { ok: false, noPrinter: true }
+      }
+      await print.printDoc(request.pages, {
+        printer: request.printer,
+        copies: request.copies,
+        duplex: request.duplex,
+        systemDialog: request.systemDialog,
+      })
+      return { ok: true }
+    },
     ocrText: (origIdx) => ocrPages.get(origIdx)?.entry.text ?? null,
     selection: () => aiSelection,
     pendingSummary: aiPendingSummary,
