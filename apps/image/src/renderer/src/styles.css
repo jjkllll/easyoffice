@@ -1337,3 +1337,16 @@ html.easyoffice-popover-open .ribbon-tabs {
   height: 1px;
   opacity: 0;
 }
+/* the 文字 / 贴纸 sections are siblings of 轨迹 and 裁剪 */
+.image-mark-group .image-adjust-head {
+  margin: 0;
+  padding: 0 0 4px;
+}
+
+.image-mark-group .image-mark-tool {
+  margin-left: auto;
+}
+
+.image-mark-group .image-mark-stickers {
+  padding: 0;
+}

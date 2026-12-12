@@ -342,3 +342,44 @@ function pruneRunLogs(dir: string): void {
     }
   }
 }
+
+/** Saved display order per app: `{ docs: ["id", …], sheets: [...] }` beside the macros. */
+const ORDER_FILE = 'order.json'
+const MAX_ORDER_IDS = 500
+
+function orderPath(): string {
+  return join(macrosRoot(), ORDER_FILE)
+}
+
+export function readMacroOrder(app: string): string[] {
+  if (typeof app !== 'string' || app.length === 0 || app.length > 32) return []
+  try {
+    const raw: unknown = JSON.parse(readFileSync(orderPath(), 'utf8'))
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return []
+    const list = (raw as Record<string, unknown>)[app]
+    return Array.isArray(list)
+      ? list.filter((id): id is string => typeof id === 'string').slice(0, MAX_ORDER_IDS)
+      : []
+  } catch {
+    return []
+  }
+}
+
+export function writeMacroOrder(app: string, ids: unknown): void {
+  if (typeof app !== 'string' || app.length === 0 || app.length > 32) return
+  const clean = Array.isArray(ids)
+    ? [...new Set(ids.filter((id): id is string => typeof id === 'string'))].slice(0, MAX_ORDER_IDS)
+    : []
+  let current: Record<string, unknown> = {}
+  try {
+    const raw: unknown = JSON.parse(readFileSync(orderPath(), 'utf8'))
+    if (raw && typeof raw === 'object' && !Array.isArray(raw))
+      current = raw as Record<string, unknown>
+  } catch {
+    current = {}
+  }
+  current[app] = clean
+  mkdirSync(macrosRoot(), { recursive: true })
+  writeAtomic(orderPath(), JSON.stringify(current, null, 2))
+  broadcastChanged()
+}

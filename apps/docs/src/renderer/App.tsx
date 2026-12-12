@@ -737,6 +737,7 @@ import {
 import type { PageLayout } from './editor/goto'
 import { Ribbon } from './components/Ribbon'
 import { MacroEditor } from './macros/MacroEditor'
+import { MacroManager } from '@easyoffice/ui/macro-manager'
 import { BookmarkModal, CaptionModal, CrossRefModal } from './components/ReferenceDialogs'
 import { fieldLinkBookmark, refreshNoteRefFields } from './editor/note-ref-fields'
 import { refreshNumberRefs } from './editor/number-refs'
@@ -1405,6 +1406,7 @@ export function App() {
   /** this window's macro editor modal: opened from the ribbon's 宏 tab or the AI panel */
   const [macroEditorOpen, setMacroEditorOpen] = useState(false)
   const [macroDraft, setMacroDraft] = useState<string | null>(null)
+  const [macroManagerOpen, setMacroManagerOpen] = useState(false)
   const [aiPanelKey, setAiPanelKey] = useState(0)
   const [ribbonTabRequest, setRibbonTabRequest] = useState<{
     tab: string
@@ -12257,7 +12259,19 @@ export function App() {
         lang={lang}
         onClose={() => setMacroEditorOpen(false)}
       />
+      {macroManagerOpen && (
+        <MacroManager
+          app="docs"
+          lang={lang}
+          onClose={() => setMacroManagerOpen(false)}
+          onEdit={(draft) => {
+            setMacroDraft(draft ?? null)
+            setMacroEditorOpen(true)
+          }}
+        />
+      )}
       <Ribbon
+        onOpenMacroManager={() => setMacroManagerOpen(true)}
         onOpenMacroEditor={() => {
           setMacroDraft(null)
           setMacroEditorOpen(true)
@@ -12361,6 +12375,7 @@ export function App() {
                 setMacroDraft(draft ?? null)
                 setMacroEditorOpen(true)
               }}
+              onOpenMacroManager={() => setMacroManagerOpen(true)}
               editor={editor}
               blocks={doc.parsed.blocks}
               settings={settings}

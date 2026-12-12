@@ -27,9 +27,12 @@ import {
 
 
 /**
- * The marking page: pick a tool, a colour, a width and an opacity; the drawing
- * itself happens on the canvas overlay. Shapes and text use the same controls,
- * so there is one place to look for "how thick / what colour".
+ * The 操作 page. Four siblings, the same level as 裁剪 above them:
+ *
+ *  - 轨迹 / 内容: the two choices a paint stroke needs (path, then what paints
+ *    along it), with the shared width and opacity;
+ *  - 文字 / 贴纸: placed objects. They are not painted along a path, so each
+ *    carries its own colour, size and opacity.
  */
 export function MarkPanel({
   tool,
@@ -49,6 +52,10 @@ export function MarkPanel({
   onSize,
   onOpacity,
   onText,
+  textStyle,
+  onTextStyle,
+  stickerStyle,
+  onStickerStyle,
   onClear,
   onUndoStroke,
   crop,
@@ -77,6 +84,12 @@ export function MarkPanel({
   onSize: (size: number) => void
   onOpacity: (opacity: number) => void
   onText: (text: string) => void
+  /** text is placed, so it carries its own colour, size and opacity */
+  textStyle: { color: string; size: number; opacity: number }
+  onTextStyle: (next: Partial<{ color: string; size: number; opacity: number }>) => void
+  /** stickers are placed too, and style independently of the text */
+  stickerStyle: { color: string; size: number; opacity: number }
+  onStickerStyle: (next: Partial<{ color: string; size: number; opacity: number }>) => void
   onClear: () => void
   onUndoStroke: () => void
   /** the crop frame currently on the canvas, or null */
@@ -91,6 +104,8 @@ export function MarkPanel({
 }): React.JSX.Element {
   const drawn = strokes.filter(hasGeometry).length
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [textPalette, setTextPalette] = useState(false)
+  const [stickerPalette, setStickerPalette] = useState(false)
   return (
     <div className="image-mark">
       <div className="image-adjust-head">
@@ -152,7 +167,7 @@ export function MarkPanel({
         </button>
       </div>
 
-      {/* two independent choices: the path, and what is painted along it */}
+      {/* 轨迹: what the pointer traces */}
       <div className="image-mark-group" role="group" aria-label="轨迹">
         <span className="image-mark-group-label">轨迹</span>
         <div className="image-mark-tools">
@@ -170,6 +185,7 @@ export function MarkPanel({
         </div>
       </div>
 
+      {/* 内容: what is painted along the path */}
       <div className="image-mark-group" role="group" aria-label="内容">
         <span className="image-mark-group-label">内容</span>
         <div className="image-mark-tools">
@@ -181,7 +197,6 @@ export function MarkPanel({
               aria-pressed={tool === 'paint' && paint === entry.id}
               onClick={() => onPaint(entry.id)}
             >
-              {/* the colour entry carries its own box: click the box to choose */}
               {entry.id === 'color' ? (
                 <span
                   className="image-mark-colour-box"
@@ -189,8 +204,7 @@ export function MarkPanel({
                   aria-label="当前颜色"
                   title="点击选择颜色"
                   onClick={(event) => {
-                    // picking a colour must not change the active tool: a sticker
-                    // or text the user is placing stays selected
+                    // choosing a colour must not change the active tool
                     event.stopPropagation()
                     setPaletteOpen((open) => !open)
                   }}
@@ -200,92 +214,7 @@ export function MarkPanel({
             </button>
           ))}
         </div>
-        {paletteOpen ? (
-          <div className="image-mark-palette" role="listbox" aria-label="色板">
-            {MARK_COLORS.map((swatch) => (
-              <button
-                key={swatch}
-                type="button"
-                role="option"
-                aria-selected={swatch === color}
-                className={`image-mark-swatch${swatch === color ? ' on' : ''}`}
-                style={{ background: swatch }}
-                aria-label={swatch}
-                onClick={() => {
-                  onColor(swatch)
-                  setPaletteOpen(false)
-                }}
-              />
-            ))}
-            <label className="image-mark-swatch-custom" title="自定义颜色">
-              <input
-                type="color"
-                aria-label="自定义颜色"
-                value={color}
-                onChange={(event) => onColor(event.target.value)}
-              />
-              +
-            </label>
-          </div>
-        ) : null}
-      </div>
-
-      {/* text and stickers are placed, not painted: their own entries */}
-      <div className="image-mark-tools">
-        {[
-          { tool: 'text' as const, label: '文字' },
-          { tool: 'sticker' as const, label: '贴纸' },
-        ].map((entry) => (
-          <button
-            key={entry.tool}
-            type="button"
-            className={`image-mark-tool${tool === entry.tool ? ' on' : ''}`}
-            onClick={() => onTool(entry.tool)}
-          >
-            {entry.label}
-          </button>
-        ))}
-      </div>
-
-      {tool === 'sticker' && (
-        <div className="image-mark-stickers">
-          {STICKERS.map((entry) => (
-            <button
-              key={entry.id}
-              type="button"
-              className={`image-mark-sticker${sticker === entry.id ? ' on' : ''}`}
-              onClick={() => onSticker(entry.id)}
-            >
-              {entry.label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {tool === 'text' && (
-        <label className="image-adjust-row">
-          <span className="image-adjust-label">文字</span>
-          <input
-            className="image-mark-text"
-            value={text}
-            placeholder="输入后点击图片放置"
-            aria-label="标记文字"
-            onChange={(event) => onText(event.target.value)}
-          />
-        </label>
-      )}
-
-      <div className="image-mark-colors">
-        {MARK_COLORS.map((swatch) => (
-          <button
-            key={swatch}
-            type="button"
-            className={`image-mark-swatch${color === swatch ? ' on' : ''}`}
-            style={{ background: swatch }}
-            aria-label={`颜色 ${swatch}`}
-            onClick={() => onColor(swatch)}
-          />
-        ))}
+        {paletteOpen ? <ColourPalette colour={color} onColour={onColor} onDone={() => setPaletteOpen(false)} /> : null}
       </div>
 
       <label className="image-adjust-row">
@@ -314,6 +243,142 @@ export function MarkPanel({
         <em>{Math.round(opacity * 100)}</em>
       </label>
 
+      {/* 文字: a placed object, with its own colour, size and opacity */}
+      <div className="image-mark-group" role="group" aria-label="文字">
+        <div className="image-adjust-head">
+          <span>文字</span>
+          <button
+            type="button"
+            className={`image-mark-tool${tool === 'text' ? ' on' : ''}`}
+            aria-pressed={tool === 'text'}
+            onClick={() => onTool('text')}
+          >
+            {tool === 'text' ? '放置中…' : '用文字'}
+          </button>
+        </div>
+        <label className="image-adjust-row">
+          <span className="image-adjust-label">内容</span>
+          <input
+            className="image-mark-text"
+            value={text}
+            placeholder="输入后点击图片放置"
+            aria-label="标记文字"
+            onChange={(event) => onText(event.target.value)}
+          />
+        </label>
+        <label className="image-adjust-row">
+          <span className="image-adjust-label">颜色</span>
+          <span
+            className="image-mark-colour-box"
+            style={{ background: textStyle.color }}
+            aria-label="文字颜色"
+            title="点击选择文字颜色"
+            onClick={() => setTextPalette((open) => !open)}
+          />
+          <em>{textStyle.color}</em>
+        </label>
+        {textPalette ? (
+          <ColourPalette
+            colour={textStyle.color}
+            onColour={(next) => onTextStyle({ color: next })}
+            onDone={() => setTextPalette(false)}
+          />
+        ) : null}
+        <label className="image-adjust-row">
+          <span className="image-adjust-label">大小</span>
+          <input
+            type="range"
+            min={1}
+            max={40}
+            value={textStyle.size}
+            aria-label="文字大小"
+            onChange={(event) => onTextStyle({ size: Number(event.target.value) })}
+          />
+          <em>{textStyle.size}</em>
+        </label>
+        <label className="image-adjust-row">
+          <span className="image-adjust-label">不透明度</span>
+          <input
+            type="range"
+            min={10}
+            max={100}
+            value={Math.round(textStyle.opacity * 100)}
+            aria-label="文字不透明度"
+            onChange={(event) => onTextStyle({ opacity: Number(event.target.value) / 100 })}
+          />
+          <em>{Math.round(textStyle.opacity * 100)}</em>
+        </label>
+      </div>
+
+      {/* 贴纸: also a placed object, with its own styling */}
+      <div className="image-mark-group" role="group" aria-label="贴纸">
+        <div className="image-adjust-head">
+          <span>贴纸</span>
+          <button
+            type="button"
+            className={`image-mark-tool${tool === 'sticker' ? ' on' : ''}`}
+            aria-pressed={tool === 'sticker'}
+            onClick={() => onTool('sticker')}
+          >
+            {tool === 'sticker' ? '放置中…' : '用贴纸'}
+          </button>
+        </div>
+        <div className="image-mark-stickers">
+          {STICKERS.map((entry) => (
+            <button
+              key={entry.id}
+              type="button"
+              className={`image-mark-sticker${sticker === entry.id ? ' on' : ''}`}
+              onClick={() => onSticker(entry.id)}
+            >
+              {entry.label}
+            </button>
+          ))}
+        </div>
+        <label className="image-adjust-row">
+          <span className="image-adjust-label">颜色</span>
+          <span
+            className="image-mark-colour-box"
+            style={{ background: stickerStyle.color }}
+            aria-label="贴纸颜色"
+            title="点击选择贴纸颜色"
+            onClick={() => setStickerPalette((open) => !open)}
+          />
+          <em>{stickerStyle.color}</em>
+        </label>
+        {stickerPalette ? (
+          <ColourPalette
+            colour={stickerStyle.color}
+            onColour={(next) => onStickerStyle({ color: next })}
+            onDone={() => setStickerPalette(false)}
+          />
+        ) : null}
+        <label className="image-adjust-row">
+          <span className="image-adjust-label">大小</span>
+          <input
+            type="range"
+            min={1}
+            max={40}
+            value={stickerStyle.size}
+            aria-label="贴纸大小"
+            onChange={(event) => onStickerStyle({ size: Number(event.target.value) })}
+          />
+          <em>{stickerStyle.size}</em>
+        </label>
+        <label className="image-adjust-row">
+          <span className="image-adjust-label">不透明度</span>
+          <input
+            type="range"
+            min={10}
+            max={100}
+            value={Math.round(stickerStyle.opacity * 100)}
+            aria-label="贴纸不透明度"
+            onChange={(event) => onStickerStyle({ opacity: Number(event.target.value) / 100 })}
+          />
+          <em>{Math.round(stickerStyle.opacity * 100)}</em>
+        </label>
+      </div>
+
       <div className="image-mark-actions">
         <button type="button" className="image-dialog-btn" disabled={drawn === 0} onClick={onUndoStroke}>
           撤销一笔
@@ -321,8 +386,48 @@ export function MarkPanel({
       </div>
 
       <p className="image-adjust-hint">
-        在图片上拖动即可画；形状与文字点一下生效。已画 {drawn} 笔，撤销会整体清除标记。
+        先选轨迹（画什么形状），再选内容（用什么画），然后在图片上拖动。文字与贴纸点一下放置。
+        已画 {drawn} 笔。
       </p>
+    </div>
+  )
+}
+/** the swatch grid + the OS colour picker, shared by the three colour boxes */
+function ColourPalette({
+  colour,
+  onColour,
+  onDone,
+}: {
+  colour: string
+  onColour: (colour: string) => void
+  onDone: () => void
+}): React.JSX.Element {
+  return (
+    <div className="image-mark-palette" role="listbox" aria-label="色板">
+      {MARK_COLORS.map((swatch) => (
+        <button
+          key={swatch}
+          type="button"
+          role="option"
+          aria-selected={swatch === colour}
+          className={`image-mark-swatch${swatch === colour ? ' on' : ''}`}
+          style={{ background: swatch }}
+          aria-label={swatch}
+          onClick={() => {
+            onColour(swatch)
+            onDone()
+          }}
+        />
+      ))}
+      <label className="image-mark-swatch-custom" title="自定义颜色">
+        <input
+          type="color"
+          aria-label="自定义颜色"
+          value={colour}
+          onChange={(event) => onColour(event.target.value)}
+        />
+        +
+      </label>
     </div>
   )
 }

@@ -488,3 +488,168 @@
 .macro-rb-status.error {
   color: var(--danger);
 }
+
+/* Macro manager dialog: this app's macros in their saved order. */
+.macro-mgr-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--color-text-primary) 24%, transparent);
+}
+
+.macro-mgr {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(620px, 92vw);
+  max-height: min(560px, 86vh);
+  padding: 16px;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-12);
+  background: var(--color-bg-page);
+  box-shadow: var(--shadow-composer);
+  overflow: auto;
+}
+
+.macro-mgr-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.macro-mgr-head h2 {
+  flex: 1;
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.macro-mgr-hint {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.macro-mgr-empty {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 12.5px;
+}
+
+.macro-mgr-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.macro-mgr-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-6);
+  background: var(--surface);
+}
+
+.macro-mgr-index {
+  width: 18px;
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  text-align: right;
+}
+
+.macro-mgr-name {
+  flex: 1;
+  overflow: hidden;
+  color: var(--color-text-primary);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.macro-mgr-badge {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 99px;
+  background: var(--surface-subtle);
+  color: var(--color-text-secondary);
+  font-size: 10px;
+}
+
+.macro-mgr-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.macro-mgr-btn {
+  padding: 3px 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-6);
+  background: var(--color-bg-page);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.macro-mgr-btn:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.macro-mgr-btn.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--color-bg-page);
+}
+
+.macro-mgr-btn.danger {
+  color: var(--danger);
+}
+
+.macro-mgr-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.macro-mgr-icon {
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-6);
+  background: var(--color-bg-page);
+  color: var(--color-text-primary);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.macro-mgr-icon:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.macro-mgr-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 11.5px;
+}
+
+.macro-mgr-errors {
+  color: var(--color-text-secondary);
+  font-size: 11.5px;
+}
+
+.macro-mgr-errors summary {
+  cursor: pointer;
+}

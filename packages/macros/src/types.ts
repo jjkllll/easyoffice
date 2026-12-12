@@ -227,6 +227,10 @@ export interface MacroBridge {
   pickDir(): Promise<MacroPickDirResult>
   /** append one run record to the local ndjson log */
   logRun(entry: unknown): Promise<void>
+  /** saved display order of one app's macros (ids); unknown ids are dropped */
+  getOrder(app: string): Promise<string[]>
+  /** persist that order; later lists follow it */
+  setOrder(app: string, ids: string[]): Promise<void>
   /** reveal the macro folder (or its logs subfolder) in the OS file manager */
   openFolder(which?: 'macros' | 'logs'): Promise<void>
   onChanged(handler: () => void): () => void
@@ -244,4 +248,6 @@ export const MACRO_CHANNELS = {
   pickDir: 'macros:pick-dir',
   logRun: 'macros:log-run',
   openFolder: 'macros:open-folder',
+  getOrder: 'macros:get-order',
+  setOrder: 'macros:set-order',
 } as const

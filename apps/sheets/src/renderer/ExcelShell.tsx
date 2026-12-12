@@ -136,7 +136,7 @@ import { MacroRibbonTab, type MacroRibbonAdapter } from '@easyoffice/ui/macro-ri
 import { readMacroBarHidden, setMacroBarHidden } from '@easyoffice/ui/macro-bar'
 import '@easyoffice/ui/macro-bar.css'
 import { runSheetsMacro, validateSheetsMacro } from './macros/host'
-import { getSheetsMacroRuntime, openMacroEditor } from './macros/registry'
+import { getSheetsMacroRuntime, openMacroEditor, openMacroManager } from './macros/registry'
 
 // No File tab: file commands live in the macOS
 // application menu (File → Open/Save/Save As) and the toolbar icons.
@@ -2185,6 +2185,8 @@ function Ribbon({
         }
         return runSheetsMacro(macro, runtime)
       },
+      onManage: () => openMacroManager(),
+      orderKey: 'sheets',
       onNew: () => openMacroEditor(),
       onEdit: async (macro) => {
         if (!macro) {

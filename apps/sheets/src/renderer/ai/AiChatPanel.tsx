@@ -20,7 +20,8 @@ import { GensparkMark } from '../ribbon-icons'
 import '@easyoffice/ui/macro-bar.css'
 import { SheetsMacroBar } from '../macros/SheetsMacroBar'
 import { SheetsMacroEditor } from '../macros/SheetsMacroEditor'
-import { setMacroEditorOpener } from '../macros/registry'
+import { setMacroEditorOpener, setMacroManagerOpener } from '../macros/registry'
+import { MacroManager } from '@easyoffice/ui/macro-manager'
 import type { ChangePlan } from '@easyoffice/xlsx-gateway/domain/workbook.types'
 import { ATTACHMENT_IMAGE_EXTS, type AttachmentMeta } from '../../shared/desktop-api'
 import {
@@ -209,10 +210,15 @@ export function AiChatPanel({
     open: false,
     draft: null,
   })
+  const [macroManagerOpen, setMacroManagerOpen] = useState(false)
   // the ribbon's 宏 tab opens this modal through the registry
   useEffect(() => {
     setMacroEditorOpener((draft) => setMacroEditor({ open: true, draft: draft ?? null }))
-    return () => setMacroEditorOpener(null)
+    setMacroManagerOpener(() => setMacroManagerOpen(true))
+    return () => {
+      setMacroEditorOpener(null)
+      setMacroManagerOpener(null)
+    }
   }, [])
   const asideRef = useRef<HTMLElement | null>(null)
   const [resizing, setResizing] = useState(false)
@@ -660,6 +666,14 @@ export function AiChatPanel({
           app="sheets"
           onOpenEditor={() => setMacroEditor({ open: true, draft: null })}
         />
+        {macroManagerOpen && (
+          <MacroManager
+            app="sheets"
+            lang={lang}
+            onClose={() => setMacroManagerOpen(false)}
+            onEdit={(draft) => setMacroEditor({ open: true, draft: draft ?? null })}
+          />
+        )}
         <SheetsMacroEditor
           open={macroEditor.open}
           lang={lang}

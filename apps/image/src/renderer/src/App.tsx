@@ -141,6 +141,9 @@ export function App(): React.JSX.Element {
   const [markSize, setMarkSize] = useState(8)
   const [markOpacity, setMarkOpacity] = useState(0.9)
   const [markText, setMarkText] = useState('')
+  /** text and stickers are placed objects: each carries its own styling */
+  const [textStyle, setTextStyle] = useState({ color: '#e53935', size: 8, opacity: 1 })
+  const [stickerStyle, setStickerStyle] = useState({ color: '#e53935', size: 8, opacity: 1 })
   const [markSticker, setMarkSticker] = useState<StickerId>('star')
   const [strokes, setStrokes] = useState<Stroke[]>([])
   /** the stroke being drawn right now (preview layer only) */
@@ -221,16 +224,19 @@ export function App(): React.JSX.Element {
     if (filterPreset !== 'original') {
       list.push({ kind: 'filter', preset: filterPreset, strength: filterStrength })
     }
-    if (strokes.length > 0) {
+    // the stroke in flight is rendered by the same pipeline as the committed
+    // ones, so erasing and mosaicking show their real result while dragging
+    const live = draftStroke && draftStroke.tool === 'paint' ? [...strokes, draftStroke] : strokes
+    if (live.length > 0) {
       // the stroke being dragged must not also appear at its old place
       const shown =
         movingTextIndex === null
-          ? strokes
-          : strokes.filter((_, index) => index !== movingTextIndex)
+          ? live
+          : live.filter((_, index) => index !== movingTextIndex)
       if (shown.length > 0) list.push({ kind: 'mark', strokes: shown })
     }
     return list
-  }, [ops, adjust, filterPreset, filterStrength, strokes, movingTextIndex])
+  }, [ops, adjust, filterPreset, filterStrength, strokes, movingTextIndex, draftStroke])
 
   /** a small copy of the geometry-only picture, for the filter thumbnails */
   const thumbnail = useMemo<PixelImage | null>(() => {
@@ -284,7 +290,9 @@ export function App(): React.JSX.Element {
       paintCropBox(ctx, layer, cropBox, processed, docSize)
       return
     }
-    if (draftStroke) drawStroke(ctx, draftStroke, processed)
+    // paint drafts are rendered by the main pipeline (see effectiveOps), so the
+    // overlay only ever carries the crop chrome here
+    if (draftStroke && draftStroke.tool !== 'paint') drawStroke(ctx, draftStroke, processed)
   }, [cropBox, draftStroke, docSize, processed])
 
   // Test hook: the e2e probes read the mark stack to tell "placed twice" from
@@ -500,9 +508,11 @@ export function App(): React.JSX.Element {
   const newStroke = useCallback(
     (point: MarkPoint): Stroke => ({
       tool: markTool,
-      color: markColor,
-      size: markSize,
-      opacity: markOpacity,
+      // a placed object paints with its own colour/size/opacity, not the pen's
+      color: markTool === 'text' ? textStyle.color : markTool === 'sticker' ? stickerStyle.color : markColor,
+      size: markTool === 'text' ? textStyle.size : markTool === 'sticker' ? stickerStyle.size : markSize,
+      opacity:
+        markTool === 'text' ? textStyle.opacity : markTool === 'sticker' ? stickerStyle.opacity : markOpacity,
       points: [point],
       ...(markTool === 'text' ? { text: markText } : {}),
       ...(markTool === 'sticker' ? { sticker: markSticker } : {}),
@@ -511,7 +521,18 @@ export function App(): React.JSX.Element {
         ? { cell: Math.max(6, markSize * 2) }
         : {}),
     }),
-    [markColor, markOpacity, markPaint, markShape, markSize, markSticker, markText, markTool],
+    [
+      markColor,
+      markOpacity,
+      markPaint,
+      markShape,
+      markSize,
+      markSticker,
+      markText,
+      markTool,
+      stickerStyle,
+      textStyle,
+    ],
   )
 
   /** document pixel under the pointer (the layer is scaled by the zoom) */
@@ -1416,6 +1437,10 @@ export function App(): React.JSX.Element {
               onSize={setMarkSize}
               onOpacity={setMarkOpacity}
               onText={setMarkText}
+              textStyle={textStyle}
+              onTextStyle={(next) => setTextStyle((current) => ({ ...current, ...next }))}
+              stickerStyle={stickerStyle}
+              onStickerStyle={(next) => setStickerStyle((current) => ({ ...current, ...next }))}
               onClear={clearStrokes}
               onUndoStroke={undoStroke}
               crop={cropRect}

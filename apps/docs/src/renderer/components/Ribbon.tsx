@@ -245,6 +245,8 @@ import {
 interface RibbonProps {
   /** opens this app's macro editor (the modal lives in App) */
   onOpenMacroEditor?: (draft?: string) => void
+  /** opens this app's macro manager (list/reorder/delete) */
+  onOpenMacroManager?: () => void
   /** App keyboard shortcuts reuse ribbon closures through here (font-size stepping keeps its coalescing) */
   actionsRef?: React.MutableRefObject<{
     stepFontSize?: (dir: 1 | -1) => void
@@ -751,6 +753,7 @@ function RibbonInner({
   showGrid,
   splitView,
   onOpenMacroEditor,
+  onOpenMacroManager,
 }: RibbonProps) {
   const { t, lang } = useI18n()
   /** re-render key so the bar-visibility button reflects the new state */
@@ -768,6 +771,8 @@ function RibbonInner({
           .filter((macro) => macro.enabled !== false)
       },
       run: (macro) => runDocsMacro(editor, macro),
+      onManage: () => onOpenMacroManager?.(),
+      orderKey: 'docs',
       onNew: () => onOpenMacroEditor?.(),
       onEdit: async (macro) => {
         if (!macro) {
@@ -788,7 +793,7 @@ function RibbonInner({
         setBarTick((n) => n + 1)
       },
     }),
-    [editor, onOpenMacroEditor, barTick],
+    [editor, onOpenMacroEditor, onOpenMacroManager, barTick],
   )
   const collapse = useRibbonCollapse('aidocs.ribbonCollapsed', {
     collapse: t('ribbonCollapse'),

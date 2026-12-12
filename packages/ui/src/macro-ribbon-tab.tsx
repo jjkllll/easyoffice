@@ -10,6 +10,10 @@ export interface MacroRibbonAdapter {
   onNew(): void
   /** open the editor, optionally on one macro (undefined = pick in the editor) */
   onEdit(macro?: MacroDoc): void | Promise<void>
+  /** open the manager (list, reorder, delete, add) */
+  onManage?(): void
+  /** which app's saved order applies (docs | sheets | …) */
+  orderKey?: string
   /** reveal the macro folder / its logs in the OS file manager */
   openFolder?(which: 'macros' | 'logs'): void
   /** whether the AI panel's quick-run bar is shown for this app */
@@ -17,7 +21,7 @@ export interface MacroRibbonAdapter {
   onToggleBar?(): void
 }
 
-const MAX_CHIPS = 8
+const MAX_CHIPS = 6
 
 /**
  * The body of an editor's own "宏" ribbon tab: this app's macros as run
@@ -33,12 +37,18 @@ export function MacroRibbonTab({
 }): React.JSX.Element {
   const labels = macroLabels(lang)
   const [macros, setMacros] = useState<MacroDoc[]>([])
+  const [order, setOrder] = useState<string[]>([])
   const [busy, setBusy] = useState<string | null>(null)
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null)
 
   const load = useCallback(async (): Promise<void> => {
     try {
-      setMacros(await adapter.list())
+      const listed = await adapter.list()
+      setMacros(listed)
+      // the manager's order is what the ribbon shows; unknown ids fall to the end
+      const api = (globalThis as { macroApi?: { getOrder(app: string): Promise<string[]> } })
+        .macroApi
+      setOrder(api && adapter.orderKey ? await api.getOrder(adapter.orderKey) : [])
     } catch {
       setMacros([])
     }
@@ -81,8 +91,17 @@ export function MacroRibbonTab({
     }
   }
 
-  const shown = macros.slice(0, MAX_CHIPS)
-  const more = macros.length - shown.length
+  const rank = new Map(order.map((id, index) => [id, index]))
+  const ordered = [...macros].sort((a, b) => {
+    const ra = rank.get(a.id)
+    const rb = rank.get(b.id)
+    if (ra !== undefined && rb !== undefined) return ra - rb
+    if (ra !== undefined) return -1
+    if (rb !== undefined) return 1
+    return a.name.localeCompare(b.name)
+  })
+  const shown = ordered.slice(0, MAX_CHIPS)
+  const more = ordered.length - shown.length
   // the ribbon lists and manages this app's macros; running them stays with the
   // AI panel's quick-run bar (and the home library for file macros)
   void run
@@ -130,7 +149,7 @@ export function MacroRibbonTab({
             </span>
             <span className="macro-rb-caption">{labels.newMacro}</span>
           </button>
-          <button type="button" className="macro-rb-big" onClick={() => adapter.onEdit()}>
+          <button type="button" className="macro-rb-big" onClick={() => adapter.onManage?.()}>
             <span className="macro-rb-icon" aria-hidden="true">
               ⚙
             </span>

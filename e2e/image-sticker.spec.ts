@@ -54,7 +54,8 @@ test('a sticker lands on the picture and can be undone', async () => {
     // star, in the third colour (yellow), dropped in the middle-left.
     // The palette lives behind the colour box in 内容 → 颜色.
     await palette.first().click()
-    await page.locator('.image-mark-colour-box').click()
+    // the sticker has its own colour box now (the content one is a different entry)
+    await page.locator('[aria-label="贴纸颜色"]').click()
     await page.locator('.image-mark-swatch').nth(2).click()
     const layer = page.locator('.image-mark-layer')
     const box = (await layer.boundingBox())!

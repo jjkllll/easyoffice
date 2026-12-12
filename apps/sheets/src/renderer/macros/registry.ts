@@ -25,3 +25,13 @@ export function setMacroEditorOpener(fn: ((draft?: string) => void) | null): voi
 export function openMacroEditor(draft?: string): void {
   editorOpener?.(draft)
 }
+
+let managerOpener: (() => void) | null = null
+
+export function setMacroManagerOpener(fn: (() => void) | null): void {
+  managerOpener = fn
+}
+
+export function openMacroManager(): void {
+  managerOpener?.()
+}

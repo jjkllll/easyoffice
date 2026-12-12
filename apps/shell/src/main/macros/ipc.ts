@@ -2,6 +2,8 @@ import { app, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
 import { MACRO_CHANNELS, MACRO_MAX_BYTES } from '../../../../../packages/macros/src'
 import {
+  readMacroOrder,
+  writeMacroOrder,
   appendRunLog,
   deleteMacro,
   listHistory,
@@ -50,6 +52,14 @@ export function registerMacroIpc(): void {
 
   ipcMain.handle(MACRO_CHANNELS.logRun, (_event, raw: unknown) => {
     appendRunLog(raw)
+  })
+
+  ipcMain.handle(MACRO_CHANNELS.getOrder, (_event, app: unknown) =>
+    readMacroOrder(typeof app === 'string' ? app : ''),
+  )
+
+  ipcMain.handle(MACRO_CHANNELS.setOrder, (_event, app: unknown, ids: unknown) => {
+    writeMacroOrder(typeof app === 'string' ? app : '', ids)
   })
 
   ipcMain.handle(MACRO_CHANNELS.openFolder, async (_event, which: unknown) => {

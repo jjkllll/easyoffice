@@ -301,6 +301,8 @@ interface AiPanelProps {
   onRevisions?: (action: 'accept' | 'reject') => void
   /** opens this app's macro editor (the modal lives in App so the ribbon can open it too) */
   onOpenMacroEditor?: (draft?: string | null) => void
+  /** opens this app's macro manager (list/reorder/delete) */
+  onOpenMacroManager?: () => void
   /** the pending revisions one by one (Reviewing Pane data) for the expandable list under the bar */
   reviewEntries?: ReviewEntry[]
   activeReviewIndex?: number
@@ -384,6 +386,7 @@ export function AiPanel({
   onRevisions,
   reviewEntries = EMPTY_REVIEW,
   onOpenMacroEditor,
+  onOpenMacroManager,
   activeReviewIndex = -1,
   onRevisionSelect,
   onRevisionRange,
