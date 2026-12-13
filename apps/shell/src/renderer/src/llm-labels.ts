@@ -61,6 +61,22 @@ export interface LlmLabels {
   priorityNote: string
   kinds: string
   comingSoon: string
+  runtime: string
+  running: string
+  stopped: string
+  runtimeMissing: string
+  runtimeMissingHint: string
+  runtimeHint: string
+  detect: string
+  modelsFolder: string
+  start: string
+  stop: string
+  test: string
+  useLocal: string
+  stageRuntime: string
+  stageConnect: string
+  stageChat: string
+  logs: string
   reason: Record<string, string>
 }
 
@@ -142,6 +158,23 @@ const en: LlmLabels = {
     'Default is "local first": when a local model is ready (downloaded and the runtime passes its self-check) it is used, otherwise the API provider. Takes effect once a local model works.',
   kinds: 'Model kinds',
   comingSoon: 'Coming soon',
+  runtime: 'Runtime',
+  running: 'Running',
+  stopped: 'Not running',
+  runtimeMissing: 'Not found',
+  runtimeMissingHint:
+    'No llama.cpp build found. Point the field below at llama-server.exe, or use a bundled build once it ships.',
+  runtimeHint: 'path to llama-server.exe',
+  detect: 'Detect',
+  modelsFolder: 'Model folder',
+  start: 'Start',
+  stop: 'Stop',
+  test: 'Test',
+  useLocal: 'Use as model',
+  stageRuntime: 'Runtime',
+  stageConnect: 'Server',
+  stageChat: 'Chat',
+  logs: 'Runtime log',
   reason: enReason,
 }
 
@@ -203,6 +236,23 @@ const zh: LlmLabels = {
     '默认「本地优先」：本地模型就绪（已下载且运行时自检通过）时优先使用本地，否则自动使用 API 服务商。此选项在本地模型可用后生效。',
   kinds: '四类本地模型',
   comingSoon: '即将支持',
+  runtime: '运行环境',
+  running: '运行中',
+  stopped: '未运行',
+  runtimeMissing: '未找到',
+  runtimeMissingHint:
+    '没有找到 llama.cpp 运行时。可在下方填入 llama-server.exe 的路径，或等待内置版本随安装包提供。',
+  runtimeHint: 'llama-server.exe 的路径',
+  detect: '检测',
+  modelsFolder: '模型目录',
+  start: '启动',
+  stop: '停止',
+  test: '测试',
+  useLocal: '设为当前模型',
+  stageRuntime: '运行时',
+  stageConnect: '服务',
+  stageChat: '对话',
+  logs: '运行日志',
   reason: zhReason,
 }
 

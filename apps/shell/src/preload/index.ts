@@ -825,6 +825,7 @@ contextBridge.exposeInMainWorld('localModels', {
   }) => ipcRenderer.invoke('local-models:runtime-start', input),
   stopRuntime: () => ipcRenderer.invoke('local-models:runtime-stop'),
   runtimeLog: () => ipcRenderer.invoke('local-models:runtime-log'),
+  endpoint: () => ipcRenderer.invoke('local-models:endpoint'),
   openModels: () => ipcRenderer.invoke('local-models:open-models'),
   test: (input: { modelId: string; context?: number }) =>
     ipcRenderer.invoke('local-models:test', input),

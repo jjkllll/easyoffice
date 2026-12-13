@@ -39,6 +39,7 @@ import {
   type Stroke,
 } from './mark'
 import { renderOps } from './render'
+import { renderDocument, rasterLayer, type LayerDoc } from './layers'
 import { ExportDialog, NewCanvasDialog, SizeDialog, type ExportChoice } from './dialogs'
 import { CROP_CURSOR, paintCropBox, pickCropHandle, resizeCrop, type CropHandle } from './crop-frame'
 import { Icon } from './icons'
@@ -240,6 +241,24 @@ export function App(): React.JSX.Element {
     return list
   }, [ops, adjust, filterPreset, filterStrength, strokes, movingTextIndex, draftStroke])
 
+  /**
+   * The document as the new layer tree sees it: today exactly one raster layer
+   * holding every effective op. Rendering through the tree keeps one pipeline for
+   * preview, export and the layers panel that comes next — with a single layer
+   * the result is pixel-identical to the old direct `renderOps` call.
+   */
+  const layerDoc = useMemo<LayerDoc | null>(() => {
+    if (!source) return null
+    const layer = rasterLayer(source, sourceSize, file?.name ?? '背景', comparing ? ops : effectiveOps)
+    return {
+      size: sourceSize,
+      dpi: 72,
+      nodes: [layer],
+      activeId: layer.id,
+      docOps: [],
+      selection: null,
+    }
+  }, [source, sourceSize, file, comparing, ops, effectiveOps])
   /** a small copy of the geometry-only picture, for the filter thumbnails */
   const thumbnail = useMemo<PixelImage | null>(() => {
     if (!source) return null
@@ -253,9 +272,10 @@ export function App(): React.JSX.Element {
   }, [ops, source, sourceSize])
   /** the fully processed image, used by export and the crop dialog */
   const processed = useMemo(
-    () => (source ? renderOps(source, sourceSize, comparing ? ops : effectiveOps, { scale: displayScale }) : null),
-    [source, sourceSize, ops, effectiveOps, comparing, displayScale],
+    () => (layerDoc ? renderDocument(layerDoc, { scale: displayScale }) : null),
+    [layerDoc, displayScale],
   )
+
 
   /** the crop frame in overlay-canvas pixels (the overlay is the preview size) */
   const cropBox = useMemo(() => {
@@ -509,12 +529,15 @@ export function App(): React.JSX.Element {
    */
   const [exportCanvas, setExportCanvas] = useState<HTMLCanvasElement | null>(null)
   const exportAs = useCallback(async () => {
-    if (!source || !file) return
+    // a new canvas has no file behind it: it still exports
+    if (!source) return
     setExportCanvas(null)
     setDialog('export')
     await new Promise((resolve) => setTimeout(resolve, 0))
-    setExportCanvas(renderOps(source, sourceSize, effectiveOps))
-  }, [effectiveOps, file, source, sourceSize])
+    setExportCanvas(
+      layerDoc ? renderDocument(layerDoc, { scale: 1 }) : renderOps(source, sourceSize, effectiveOps),
+    )
+  }, [effectiveOps, layerDoc, source, sourceSize])
 
   /** one-tap enhance, expressed as slider values so the user can keep tuning */
   const runAutoEnhance = useCallback(() => {

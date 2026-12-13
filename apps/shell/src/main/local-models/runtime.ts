@@ -139,8 +139,28 @@ export function installedModelFile(modelId: string): string | null {
   }
 }
 
+/**
+ * The API key the server demands and the endpoint declaration carries. It has
+ * to survive restarts, or a saved endpoint would stop authenticating after the
+ * app relaunches; it is generated once and kept beside the weights (0600).
+ */
 function apiKey(): string {
-  return randomBytes(24).toString('hex')
+  const path = join(app.getPath('userData'), 'models', '.llm-key')
+  try {
+    const existing = readFileSync(path, 'utf8').trim()
+    if (existing.length >= 32) return existing
+  } catch {
+    // first run
+  }
+  const key = randomBytes(24).toString('hex')
+  mkdirSync(join(app.getPath('userData'), 'models'), { recursive: true })
+  writeFileSync(path, key, { encoding: 'utf8', mode: 0o600 })
+  return key
+}
+
+/** The stable key, for the endpoint declaration the settings page writes. */
+export function localApiKey(): string {
+  return apiKey()
 }
 
 /** Arguments that keep a 16k context inside the memory budget the page showed. */
@@ -256,6 +276,7 @@ export async function startRuntime(options: StartOptions): Promise<{
     stopRuntime()
     throw new Error(
       `${error instanceof Error ? error.message : String(error)}${exited ? ` (${exited})` : ''}\n${logTail.slice(-6).join('\n')}`,
+      { cause: error },
     )
   }
   return { baseUrl: `http://${HOST}:${port}/v1`, apiKey: key, alias }

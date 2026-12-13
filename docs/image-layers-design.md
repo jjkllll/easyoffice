@@ -315,3 +315,37 @@ renderRaster(layer, scale):
 ### 下一步：P1（层/组树 + 合成渲染 + 蒙版渲染 + 撤销改树）
 
 按方案 §2/§3 实施。风险最高的一步，先落模型与渲染，再加面板。
+### P1 第一轮完成：图层模型 + 合成渲染 + 单一渲染管线
+
+新模块 `apps/image/src/renderer/src/layers.ts`（约 330 行）：
+
+| 内容 | 说明 |
+|---|---|
+| `RasterLayer` / `LayerGroup` / `LayerNode` / `LayerDoc` | 与方案 §2 一致：层带 `visible/locked/opacity/blend/ops/mask/maskLinked/editTarget`，组带 `collapsed/children`，文档带 `docOps/size/dpi/activeId/selection` |
+| `BLEND_MODES` + `blendToComposite` | 8 种模式映射到 canvas `globalCompositeOperation`（`add → lighter`） |
+| `paintableLayers` / `flattenLayers` | 前者跳隐藏子树与 0 不透明度（绘制用），后者含全部（面板/计数用） |
+| `findNode` / `replaceNode` | 树内查找与**不可变**替换 |
+| `editAllowed(node, kind)` | 锁语义：`all` 全禁；`position` 只禁 transform；`alpha` 只禁 alpha 型编辑 |
+| `createMask` / `applyMaskToPixels` | 蒙版 = 全尺寸灰度 alpha；乘算规则写成纯函数（可测） |
+| `renderDocument` / `paintNodes` / `layerCanvas` / `groupCanvas` | 自下而上合成：层 = 源图 → 层内 op → 蒙版(`destination-in`)；组 = 子树先合成再按组属性贴；最后应用 `docOps` |
+
+**管线统一**：`App.tsx` 的预览与导出都改成走 `renderDocument(layerDoc, {scale})`；`layerDoc` 是当前单一层的投影（一层 + `effectiveOps`）。单层下与旧的 `renderOps(source, size, effectiveOps)` 逐像素一致，因此行为不变，但**同一条管线**已经就位，后面加面板/多层的改动只落在 `layers.ts` 与面板本身。
+
+顺带修掉一个真实缺陷：**新建画布（无文件）之前不能导出**（`exportAs` 里 `if (!source || !file) return`），现在只要有画布就能导出。
+
+**验证**
+
+| 检查 | 结果 |
+|---|---|
+| 新单测 `tests/layers.test.ts` | **13 通过**：8 种混合映射、不透明度钳制（含 NaN）、隐藏节点/隐藏组不绘制、绘制顺序（底→顶、组内内外）、嵌套查找、不可变替换、三种锁语义、蒙版创建与 alpha 乘算（半透/全黑） |
+| 图片全量单测 | **112 通过** |
+| 真机 e2e | `image-new-canvas` + `image-adjust` **2 passed (35.5s)**：说明换管线后画面照常渲染、调整照常生效 |
+| typecheck / build | 通过 |
+
+> 环境坑（第二次）：`npm run build -w @easyoffice/shell` 又因内存压力挂了（exit 134，esbuild 崩溃），但**上一次成功的 `out` 仍然有效**，e2e 正常。结论：本机构建 shell 要留足内存、别并发跑测试。
+
+### 下一轮：P1 第二轮（把真实状态搬进树）
+
+- `App` 的 `source/ops/adjust/filter/strokes` 收进 `LayerDoc.nodes[0]` + `docOps`；撤销快照换成 `LayerDoc`；
+- 保持所有现有操作（调整/滤镜/标记/裁剪/旋转/画布/去背景）在多层的语义：画布级进 `docOps`，层内进 `layer.ops`；
+- 仍是单层 UI，但数据已经是树 —— 之后 P3（蒙版 UI）、P2（面板）不再动渲染核心。

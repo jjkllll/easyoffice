@@ -13,8 +13,8 @@ import {
   type DownloadProgressEvent,
 } from './download'
 import {
+  localApiKey,
   openModelsFolder,
-  resolveRuntime,
   runningInfo,
   runtimeLogTail,
   runtimeStatus,
@@ -175,6 +175,17 @@ export function registerLocalModelIpc(): void {
   })
 
   ipcMain.handle('local-models:runtime-log', () => runtimeLogTail())
+
+  /** What the settings page needs to write the endpoint declaration. */
+  ipcMain.handle('local-models:endpoint', () => {
+    const info = runningInfo()
+    return {
+      baseUrl: info?.baseUrl ?? `http://127.0.0.1:18321/v1`,
+      apiKey: localApiKey(),
+      model: info?.modelId ?? '',
+      running: info !== null,
+    }
+  })
   ipcMain.handle('local-models:open-models', () => openModelsFolder())
 
   /**

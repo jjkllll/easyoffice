@@ -121,7 +121,7 @@ export async function installModel(spec: ModelSpec, options: InstallOptions): Pr
   const source = chooseSource(options.source, probe, {
     modelscope: Boolean(spec.sources.modelscope),
   })
-  let files = modelFileUrls(spec, source, options.mirrorBase)
+  const files = modelFileUrls(spec, source, options.mirrorBase)
   if (files.length === 0) throw new Error(`no download route for ${spec.id} (${source})`)
 
   const expectedTotal = Math.round(spec.weightGB * 1024 ** 3)
