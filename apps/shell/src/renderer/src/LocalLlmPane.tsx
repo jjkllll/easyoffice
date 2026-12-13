@@ -10,14 +10,11 @@ import {
   type SourceProbe,
 } from '../../../../../packages/local-models/src'
 import type { TFunc } from './locale'
-import { upsertCustomEndpoint } from '@easyoffice/ai-provider/browser'
 import type { AiLocalPriority } from '@easyoffice/ai-provider/browser'
 import { llmFill, llmLabels } from './llm-labels'
+import { LlmModelList } from './LlmModelList'
 
 type LocalPriority = AiLocalPriority
-
-/** The endpoint this page owns in ai-settings.json. */
-const LOCAL_ENDPOINT_ID = 'local-llama'
 
 /** Which platform gets a built-in runtime first. Other two keep their seams. */
 const PLATFORM_SUPPORT: Record<string, 'full' | 'planned'> = {
@@ -97,9 +94,7 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
   const [platform, setPlatform] = useState<string>('')
   const [machine, setMachine] = useState<MachineProfile | null>(null)
   const [probing, setProbing] = useState(false)
-  const [installed, setInstalled] = useState<Array<{ id: string; label: string; sizeGB: number }>>(
-    [],
-  )
+  const [installed] = useState<Array<{ id: string; label: string; sizeGB: number }>>([])
   const [source, setSource] = useState<DownloadSource>('auto')
   const [mirrorBase, setMirrorBase] = useState('')
   const [probeResult, setProbeResult] = useState<SourceProbe | null>(null)
@@ -109,7 +104,6 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
   const [runtime, setRuntime] = useState<RuntimeStatus | null>(null)
   const [priority, setPriority] = useState<LocalPriority>('local-first')
   const [measured, setMeasured] = useState<Record<string, number>>({})
-  const [activeId, setActiveId] = useState('')
   const [execPath, setExecPath] = useState('')
   const [testingRuntime, setTestingRuntime] = useState(false)
   const [testResult, setTestResult] = useState<Array<{
@@ -130,10 +124,8 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
     setProbing(true)
     try {
       setMachine(reprobe ? await bridge.reprobe() : await bridge.machine())
-      setInstalled(await bridge.installed())
       setRuntime(await bridge.runtimeStatus())
       setMeasured(await bridge.measured())
-      setActiveId(await bridge.active())
     } finally {
       setProbing(false)
     }
@@ -225,54 +217,15 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
     }
   }
 
-  const markActive = async (modelId: string): Promise<void> => {
-    const bridge = api()
-    if (!bridge) return
-    setActiveId(await bridge.setActive(modelId))
-  }
-
-  /** Start an installed model; it also becomes the active one. */
+  /** Start an installed model; it also becomes the one this page manages. */
   const startModel = async (modelId: string): Promise<void> => {
     const bridge = api()
     if (!bridge) return
     setNotice(null)
     try {
       await bridge.startRuntime({ modelId, context: 16_384 })
-      setActiveId(await bridge.setActive(modelId))
+      await bridge.setActive(modelId)
       setRuntime(await bridge.runtimeStatus())
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : String(error))
-    }
-  }
-
-  const applyLocalModel = async (modelId: string): Promise<void> => {
-    const bridge = api()
-    const office = window.aiOffice
-    if (!bridge || !office?.getAiSettings || !office.setAiSettings) return
-    setNotice(null)
-    try {
-      const info = await bridge.endpoint()
-      const settings = await office.getAiSettings()
-      // the endpoint carries the three declarations a local server needs;
-      // without them a screenshot or a large max_tokens turns into a 400
-      const next = upsertCustomEndpoint(
-        settings,
-        {
-          id: LOCAL_ENDPOINT_ID,
-          name: 'Local model (llama.cpp)',
-          baseUrl: info.baseUrl,
-          apiKey: info.apiKey,
-          model: modelId,
-          api: 'openai-compatible',
-          idleTimeoutMs: 120_000,
-          compat: { vision: false },
-          modelProfiles: [{ id: modelId, contextWindow: 16_384, maxTokens: 4_096, vision: false }],
-          models: [modelId],
-        },
-        true,
-      )
-      await office.setAiSettings({ ...next, provider: 'custom' })
-      setNotice('已写入模型端点并设为当前模型（如未生效请重新打开对话面板）。')
     } catch (error) {
       setNotice(error instanceof Error ? error.message : String(error))
     }
@@ -468,14 +421,6 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
             >
               {testingRuntime ? labels.testing : labels.test}
             </button>
-            <button
-              type="button"
-              className="set-llm-btn"
-              disabled={!runtime?.running}
-              onClick={() => void applyLocalModel(rec.primary!.spec.id)}
-            >
-              {labels.useLocal}
-            </button>
           </div>
         )}
 
@@ -510,72 +455,8 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
       <section className="set-llm-card">
         <div className="set-llm-card-head">
           <h3>{labels.installedModels}</h3>
-          <span className="set-llm-badge">{installed.length}</span>
         </div>
-        {installed.length === 0 ? (
-          <p className="set-llm-note">{labels.noInstalled}</p>
-        ) : (
-          <ul className="set-llm-models">
-            {installed.map((entry) => {
-              const running = runtime?.running === true && runtime.modelId === entry.id
-              return (
-                <li key={entry.id} className="set-llm-model">
-                  <button
-                    type="button"
-                    className={`set-llm-radio${activeId === entry.id ? ' on' : ''}`}
-                    aria-pressed={activeId === entry.id}
-                    title={labels.setActiveHint}
-                    onClick={() => void markActive(entry.id)}
-                  >
-                    {activeId === entry.id ? '●' : '○'}
-                  </button>
-                  <span className="set-llm-model-name">
-                    {entry.label}
-                    {running && <span className="set-llm-badge ok">{labels.running}</span>}
-                  </span>
-                  <span className="set-llm-model-verdict">
-                    {llmFill(labels.downloadSize, { n: entry.sizeGB })}
-                  </span>
-                  <button
-                    type="button"
-                    className="set-llm-btn"
-                    disabled={running || runtime?.running === true}
-                    onClick={() => void startModel(entry.id)}
-                  >
-                    {labels.start}
-                  </button>
-                  <button
-                    type="button"
-                    className="set-llm-btn"
-                    disabled={!running}
-                    onClick={() => void applyLocalModel(entry.id)}
-                  >
-                    {labels.useLocal}
-                  </button>
-                  <button
-                    type="button"
-                    className="set-llm-btn"
-                    disabled={running}
-                    onClick={() => {
-                      void api()
-                        ?.remove(entry.id)
-                        .then(() => {
-                          setActiveId((current) => (current === entry.id ? '' : current))
-                          return load()
-                        })
-                        .catch((error: unknown) =>
-                          setNotice(error instanceof Error ? error.message : String(error)),
-                        )
-                    }}
-                  >
-                    {labels.remove}
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-        <p className="set-llm-note">{labels.installedHint}</p>
+        <LlmModelList />
       </section>
 
       <section className="set-llm-card">

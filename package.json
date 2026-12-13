@@ -1,6 +1,6 @@
 {
   "name": "easyoffice",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "description": "AI-native office suite (docs, sheets, slides, pdf, markdown, html)",
   "license": "Apache-2.0",

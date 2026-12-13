@@ -77,6 +77,10 @@ export interface LlmLabels {
   stageConnect: string
   stageChat: string
   logs: string
+  notInstalled: string
+  toolCalling: string
+  currentModel: string
+  contextShort: string
   installedModels: string
   noInstalled: string
   installedHint: string
@@ -184,6 +188,10 @@ const en: LlmLabels = {
   stageConnect: 'Server',
   stageChat: 'Chat',
   logs: 'Runtime log',
+  notInstalled: 'not installed',
+  toolCalling: 'tools',
+  currentModel: 'current',
+  contextShort: 'context',
   installedModels: 'Installed models',
   noInstalled: 'Nothing installed yet — pick a model below and download it.',
   installedHint:
@@ -279,6 +287,10 @@ const zh: LlmLabels = {
   stageConnect: '服务',
   stageChat: '对话',
   logs: '运行日志',
+  notInstalled: '未安装',
+  toolCalling: '支持工具',
+  currentModel: '当前',
+  contextShort: '上下文',
   installedModels: '已安装的模型',
   noInstalled: '还没有安装模型——在下方挑选并下载一个。',
   installedHint: '实心圆点表示本页管理的模型：它会被优先启动，「设为当前模型」也让对话使用它。',

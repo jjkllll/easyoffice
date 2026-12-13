@@ -521,8 +521,7 @@ html.easyoffice-popover-open .ribbon-tabs {
  */
 .image-zoom-btn.on,
 .image-crop-ratio.on {
-  border: 2px solid var(--text);
-  padding: 0 7px;
+  border: 1px solid var(--text);
   background: var(--accent-soft);
   font-weight: 600;
 }
@@ -1517,8 +1516,7 @@ html.easyoffice-popover-open .ribbon-tabs {
 /* the active row: a frame you cannot miss, not just a tint */
 .image-layer-row.on {
   background: var(--accent-soft);
-  border: 2px solid var(--text);
-  padding: 3px 5px;
+  border-color: var(--text);
 }
 .image-layer-row.on .image-layer-name {
   font-weight: 600;

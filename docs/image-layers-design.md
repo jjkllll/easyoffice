@@ -681,3 +681,30 @@ background: var(--hover));      // 图层按钮 hover —— 不生效
 | `win-unpacked` | 刷新到 **22:42:34**（含本次选中态样式） |
 | 快捷方式 | 旧的 0.3.1 快捷方式（文件夹内 + 桌面）已删除，新建 `EasyOffice 0.3.2.lnk` 两处，都指向刷新后的 `win-unpacked\EasyOffice.exe` |
 | 启动验证 | 通过桌面快捷方式启动，14 秒后仍在运行 |
+### P10 修正：边框从 2px 收成 1px（正常粗细）
+
+| 位置 | 改动 |
+|---|---|
+| 新建画布 · 预设/背景 chip、裁剪比例 chip | `border: 2px solid var(--text)` → **1px**，并去掉为 2px 补偿的内边距（回到 base 的 `0 8px`），尺寸不再跳动 |
+| 图层行 | 去掉 2px 边框与内边距补偿，改为**沿用 base 的 1px 边框、只把颜色换成 `var(--text)`**，行高与未选中行完全一致 |
+
+**验证（computed style，真机）**
+
+| 对象 | 结果 |
+|---|---|
+| 选中的预设 chip | `width=0.667px`（窗口缩放下 1px 的等效值）、`color=rgb(36,36,36)` 深灰近黑、`aria-pressed=true` |
+| 未选中的 chip | 同宽 0.667px，但颜色是 `rgb(227,230,234)` 边框色 |
+| 选中的图层行 | `border=0.667px`，颜色 `rgb(36,36,36)` |
+| 未选中图层行 | 同宽，颜色 `rgba(0,0,0,0)`（透明，只占位） |
+| e2e | `e2e/image-selection-frame.spec.ts` **1 passed (9.6s)**，断言「粗细与未选中一致、颜色必须不同」 |
+
+### 0.3.3 打包
+
+| 项 | 结果 |
+|---|---|
+| 版本 | 0.3.2 → **0.3.3** |
+| 产物 | `EasyOffice Setup 0.3.3.exe`（12-13 23:31）；0.3.2 已删除 |
+| `win-unpacked` | 刷新到 **23:32:07** |
+| 包内 CSS 校验 | `.image-zoom-btn.on { border: 1px solid var(--text) }` **存在**；全包已无 `border: 2px solid var(--text)` |
+| 快捷方式 | 旧的 0.3.2 两处已删；新建 `win-unpacked\EasyOffice 0.3.3.lnk` 与桌面 `EasyOffice 0.3.3.lnk`，均指向刷新后的 exe |
+| 启动验证 | 通过桌面快捷方式启动，14 秒后仍在运行 |

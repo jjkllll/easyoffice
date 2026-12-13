@@ -21,7 +21,17 @@ test('the chosen canvas preset and the active layer both show a frame', async ()
     })
     console.log('CHIP', JSON.stringify(chipStyle))
     expect(chipStyle.pressed).toBe('true')
-    expect(parseFloat(chipStyle.width)).toBeGreaterThanOrEqual(2)
+    // one hairline (the window's zoom makes 1px read as 0.667 device px), and a
+    // real dark frame rather than an idle chip's invisible border
+    expect(parseFloat(chipStyle.width)).toBeLessThanOrEqual(1)
+    expect(chipStyle.color).not.toBe('rgba(0, 0, 0, 0)')
+    const idleChip = await dialog.getByRole('button', { name: '1080 × 1080' }).evaluate((el) => {
+      const s = getComputedStyle(el)
+      return { width: s.borderTopWidth, color: s.borderTopColor }
+    })
+    console.log('CHIP-IDLE', JSON.stringify(idleChip))
+    expect(parseFloat(chipStyle.width)).toBe(parseFloat(idleChip.width))
+    expect(chipStyle.color).not.toBe(idleChip.color)
 
     // another preset moves the frame
     const other = dialog.getByRole('button', { name: '1080 × 1080' })
@@ -38,16 +48,18 @@ test('the chosen canvas preset and the active layer both show a frame', async ()
       list.map((el) => ({
         active: el.classList.contains('on'),
         border: getComputedStyle(el).borderTopWidth,
-        inset: getComputedStyle(el).boxShadow,
+        color: getComputedStyle(el).borderTopColor,
       })),
     )
     console.log('ROWS', JSON.stringify(widths))
     const active = widths.find((row) => row.active)
     const idle = widths.find((row) => !row.active)
     expect(active).toBeTruthy()
-    // the frame is heavier than an unselected row's, and it is the text colour
-    expect(parseFloat(active!.border)).toBeGreaterThan(parseFloat(idle!.border))
-    expect(parseFloat(active!.border)).toBeGreaterThanOrEqual(2)
+    // same thickness, but the frame is drawn for the active row and only
+    // reserved (transparent) for the others: 1px, normal weight
+    expect(parseFloat(active!.border)).toBeLessThanOrEqual(1)
+    expect(parseFloat(active!.border)).toBe(parseFloat(idle!.border))
+    expect(active!.color).not.toBe(idle!.color)
     console.log('FRAME-OK')
   } finally {
     await closeAndSaveVideo(launched, 'selection-frame').catch(() => undefined)
