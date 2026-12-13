@@ -870,7 +870,9 @@ export const TableFormulaExtension = Extension.create({
           const tables = editedTables(transactions, newState.doc)
           if (tables.size === 0) return null
           const tr = newState.tr
-          refreshTableFormulas(tr, (pos) => pos !== null && tables.has(pos))
+          // a formula may read another table's cells (SUM(Sales A1:B2)): an edit
+          // anywhere refreshes every table, so the summary follows its source
+          refreshTableFormulas(tr)
           if (!tr.docChanged) return null
           return tr.setMeta(tableFormulaKey, true).setMeta(TRACK_IGNORE, true)
         },

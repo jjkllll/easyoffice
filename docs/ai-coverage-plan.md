@@ -590,3 +590,41 @@ P1 起，`tools/check-ai-coverage.mjs` 增加每个 app 的**命令→工具映�
 ### 电子表格（xlsx）
 
 本来就能做，而且更直接：`set_formula` 逐格写 `=B2*0.13`、`fill_range` 整列填充（相对引用自动平移）、`propose_operations` 批量；表头名映射由模型 `read_range` 读表头后自己完成。
+## P10：三项待办 + 自然语言操作表格（跨行 / 跨表）
+
+### 待办 1：断开 `editor → ai` 的最后一条表格边 —— 完成
+
+`editor/indent.ts` 只为两个缩进 op 调 `runUiOps`，却让 editor 层依赖 agent 层。已把它移到 `renderer/indent-steps.ts`（渲染层，App 与命令层共用，editor 不再引用 ai）。
+
+现在 editor 层只剩与表格无关的既有引用（grammar / redact / note-ops），表格这条链**完全在 editor 内部**。
+
+### 待办 2+3：是否再加 `tableFormula` op —— 已评估，结论是**不加**
+
+命令 `table-formula-set` 已经提供了唯一入口（一条命令、一个 payload），再加一个 op 等于给同一动作开第二扇门，还要让 ai 层重新 import editor 层。因此 `tableFormula` op 不再实施；能力已经具备。
+
+### 跨表计算（同一文件不同表格）—— 引擎已支持，本轮修好重算
+
+| 能力 | 写法 | 状态 |
+|---|---|---|
+| 跨表累加 | `=SUM(Sales B2:B3)`（Sales 是**源表内**的某个书签） | ✅ 测试通过，得 350 |
+| 跨表比较取值 | `=MAX(Sales B2:B3)` / `=MIN(...)` | ✅ 测试通过（250 / 100） |
+| 源表改动后自动跟随 | —— | ✅ 修好后通过：插件原来只重算「被编辑的那张表」，改为**任意表格编辑后重算所有表**（跨表公式才会跟着变） |
+| 跨表单格比较（`IF(其他表 B2>…)`） | 不支持 | 引擎只在聚合函数的范围参数里解析 `Name A1:B2`；单格跨表读取需先把值引用到本表辅助列再比较（提示词已写明） |
+| VLOOKUP / XLOOKUP | 不支持（Word 表格公式没有） | 用 `MAX/MIN` 取范围里的值，或 `IF` 在本表比较；**电子表格（xlsx）原生支持 VLOOKUP**，这类需求应引导到表格应用 |
+
+### 自然语言操作表格的现状（逐项）
+
+| 用户说法 | 实现方式 | 状态 |
+|---|---|---|
+| 「结果 = 数量 × 个数 + 余额」 | 读表头 → 列映射 → `table-formula-set` 写 `=A2*B2+C2` | ✅ 已验证（35，改数后自动 9） |
+| 「上一行的合计加到这一行」 | A1 引用本身就能跨行：`=C1+B2` | ✅ 引擎天然支持 |
+| 「纵向/横向标题定位」 | `read_blocks` 把表格显示成 `<table>`，模型据此把「数量/个数」映射到 A/B 列 | ✅ 模型侧完成，提示词已写明规则 |
+| 「累加另一张表」 | 源表内书签 + `=SUM(名称 B2:B3)` | ✅ |
+| 「比较两张表取大/小」 | `=MAX/MIN(名称 范围)` | ✅ |
+| 「两张表按 key 取值（vlookup）」 | docs 无此函数；改用 xlsx 的 VLOOKUP，或本表辅助列 + IF | ⚠️ 能力边界，已写进提示词 |
+
+### 验证
+
+- `tests/table-ops.test.ts`：**19 通过**（含跨表累加、跨表 MAX/MIN、源表改动后跟随）
+- 相关表格/字段测试：`table-formula-convert`、`field-commands-tables-hf` 一起 **73 通过**
+- docs typecheck / build / **渲染进程启动冒烟**：全通过

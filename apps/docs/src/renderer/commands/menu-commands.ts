@@ -110,7 +110,7 @@ import type { InkTool } from '../editor/ink'
 import { DEFAULT_SPECS, indexOptionsOf } from '../editor/index-tables'
 import { updateTocField } from '../editor/toc-update'
 import { insertCitationField, restyleCitations } from '../editor/source-citations'
-import { stepParagraphIndent } from '../editor/indent'
+import { stepParagraphIndent } from '../indent-steps'
 import {
   TEXT_EDITS,
   deleteWord,

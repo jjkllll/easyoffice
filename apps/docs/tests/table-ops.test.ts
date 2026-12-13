@@ -529,3 +529,74 @@ describe('setFormulaInCell: a formula written into a named cell', () => {
     expect(setFormulaInCell(editor, 1, 1, 2, '=SPARKLE(1)').ok).toBe(false)
   })
 })
+
+describe('cross-table arithmetic (a named table in the same document)', () => {
+  /** table 1 is bookmarked "Sales"; table 2 reports from it */
+  const twoTables = (): JsonNode[] => [
+    para('Intro'),
+    {
+      type: 'docTable',
+      attrs: { docxIndex: 5, widthPx: 300, colWidthsPct: [50, 50] },
+      content: [
+        { type: 'docTableRow', content: [cell('Month'), cell('Amount')] },
+        // the bookmark sits on the paragraph inside the source table: that is how a formula finds it
+        {
+          type: 'docTableRow',
+          content: [
+            cell('Jan'),
+            {
+              type: 'docTableCell',
+              attrs: { colspan: 1, rowspan: 1, colwidth: [100] },
+              content: [
+                {
+                  type: 'docParagraph',
+                  attrs: { docxIndex: null, bookmarks: ['Sales'] },
+                  content: [{ type: 'text', text: '100' }],
+                },
+              ],
+            },
+          ],
+        },
+        { type: 'docTableRow', content: [cell('Feb'), cell('250')] },
+      ],
+    },
+    para('Summary'),
+    {
+      type: 'docTable',
+      attrs: { docxIndex: 7, widthPx: 300, colWidthsPct: [50, 50] },
+      content: [
+        { type: 'docTableRow', content: [cell('Label'), cell('Value')] },
+        { type: 'docTableRow', content: [cell('Total'), cell('')] },
+        { type: 'docTableRow', content: [cell('Best'), cell('')] },
+      ],
+    },
+  ]
+
+  /** the text of a cell in the block-th top-level table */
+  const cellAt = (editor: Editor, block: number, row: number, col: number): string =>
+    editor.state.doc.child(block).child(row).child(col).textContent
+
+  it('sums a cell range of another table through its bookmark', () => {
+    const editor = createEditor(twoTables())
+    // block 3 is the summary table; B2 reads Sales B2:B3 (the amounts column)
+    const r = setFormulaInCell(editor, 3, 1, 1, '=SUM(Sales B2:B3)')
+    expect(r.ok, r.ok ? '' : r.error).toBe(true)
+    expect(cellAt(editor, 3, 1, 1)).toBe('350')
+  })
+
+  it('picks a value across tables with MAX and MIN', () => {
+    const editor = createEditor(twoTables())
+    expect(setFormulaInCell(editor, 3, 2, 1, '=MAX(Sales B2:B3)').ok).toBe(true)
+    expect(cellAt(editor, 3, 2, 1)).toBe('250')
+    expect(setFormulaInCell(editor, 3, 2, 1, '=MIN(Sales B2:B3)').ok).toBe(true)
+    expect(cellAt(editor, 3, 2, 1)).toBe('100')
+  })
+
+  it('follows the other table when its numbers change', () => {
+    const editor = createEditor(twoTables())
+    expect(setFormulaInCell(editor, 3, 1, 1, '=SUM(Sales B2:B3)').ok).toBe(true)
+    expect(cellAt(editor, 3, 1, 1)).toBe('350')
+    executeOps(editor, [{ op: 'findReplace', find: '250', replace: '400', target: { blockIndexes: [1] } }])
+    expect(cellAt(editor, 3, 1, 1)).toBe('500')
+  })
+})
