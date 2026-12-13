@@ -1,7 +1,7 @@
 {
   "name": "@easyoffice/shell",
   "productName": "EasyOffice",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "license": "Apache-2.0",
   "homepage": "https://example.com/easyoffice",
   "private": true,

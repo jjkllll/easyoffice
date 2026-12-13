@@ -614,3 +614,31 @@ renderRaster(layer, scale):
 | P8 验收 | ✅ 5 条 e2e + 131 单测 + 双门禁 |
 
 **未做（明确记录，非遗漏）**：拖拽排序、只看蒙版（Alt）、蒙版缩略图、框选真实交互与生图算法。
+## P9：侧栏「操作」四个折叠改为排他 + 0.3.1 打包与快捷方式
+
+### 排他折叠
+
+`PanelSection` 现在是**可选受控**组件：新增 `open` / `onToggle`，不传就保持原来的内部状态（`图像` 页仍独立折叠）。`MarkPanel` 用一个 `openSection` 状态统管四个区：
+
+- 默认打开「标记」；
+- 打开另一个时前一个自动关闭；
+- 再点已打开的那个则**全部收起**（「一次只能开一个」也允许零个）。
+
+**验证**
+
+| 检查 | 结果 |
+|---|---|
+| 图片全量单测 | **131 通过** |
+| 真机 e2e `e2e/image-mark-sections.spec.ts` | **1 passed (13.5s)**：进入操作页恰好 1 个展开 → 点「裁剪」后只有裁剪展开 → 点「文字」后只有文字展开 → 再点文字则 0 个展开 |
+| typecheck / build | 通过 |
+
+### 0.3.1 打包与快捷方式
+
+| 项 | 结果 |
+|---|---|
+| 版本 | 0.3.0 → 0.3.1 |
+| 打包 | 从根 `npm run dist:win`，成功；`win-unpacked` 时间戳刷新到 **22:06:43** |
+| 包内容校验 | 图片渲染包内含 `image-panel-section` 与 `onToggle/sectionProps/openSection` 标记 ✅ |
+| 产物 | `EasyOffice Setup 0.3.1.exe`（12-13 22:11）；0.3.0 的安装包与 blockmap 已删除 |
+| 快捷方式 | 新建 `win-unpacked\EasyOffice 0.3.1.lnk` 与桌面 `EasyOffice 0.3.1.lnk`，两者都指向刷新后的 `win-unpacked\EasyOffice.exe` |
+| 启动验证 | **通过桌面快捷方式**启动，14 秒后仍在运行（4 个进程） |

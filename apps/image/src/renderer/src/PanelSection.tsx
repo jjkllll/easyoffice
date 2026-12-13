@@ -11,6 +11,8 @@ export function PanelSection({
   action,
   active = false,
   defaultOpen = true,
+  open: controlledOpen,
+  onToggle,
   children,
 }: {
   title: string
@@ -22,9 +24,18 @@ export function PanelSection({
    */
   active?: boolean
   defaultOpen?: boolean
+  /**
+   * Open state, when the parent owns it. The 操作 page passes it so its sections
+   * are exclusive: opening one closes the others. Without it each section keeps
+   * its own state (the 图像 page still wants independent sections).
+   */
+  open?: boolean
+  onToggle?: () => void
   children: ReactNode
 }): React.JSX.Element {
-  const [open, setOpen] = useState(defaultOpen)
+  const [ownOpen, setOwnOpen] = useState(defaultOpen)
+  const open = controlledOpen ?? ownOpen
+  const toggle = () => (onToggle ? onToggle() : setOwnOpen((value) => !value))
   return (
     <section
       className={`image-panel-section${open ? ' open' : ''}${active ? ' active' : ''}`}
@@ -35,7 +46,7 @@ export function PanelSection({
           type="button"
           className="image-panel-section-toggle"
           aria-expanded={open}
-          onClick={() => setOpen((value) => !value)}
+          onClick={toggle}
         >
           <span className="image-panel-section-chevron" aria-hidden="true">
             ▸

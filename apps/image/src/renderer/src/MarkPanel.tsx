@@ -35,6 +35,8 @@ import {
  *  - 文字 / 贴纸: placed objects. They are not painted along a path, so each
  *    carries its own colour, size and opacity.
  */
+type SectionId = 'crop' | 'mark' | 'text' | 'sticker'
+
 export function MarkPanel({
   tool,
   shape,
@@ -107,10 +109,22 @@ export function MarkPanel({
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [textPalette, setTextPalette] = useState(false)
   const [stickerPalette, setStickerPalette] = useState(false)
+  /**
+   * The four sections are exclusive: one open at a time, so the panel never
+   * turns into a long scroll and the canvas only ever shows one tool's settings.
+   * Opening another closes the first; clicking the open one closes it.
+   */
+  const [openSection, setOpenSection] = useState<SectionId | null>('mark')
+  const sectionProps = (id: SectionId) => ({
+    open: openSection === id,
+    // clicking the open section closes it: "one open at a time" includes none
+    onToggle: () => setOpenSection((current) => (current === id ? null : id)),
+  })
   return (
     <div className="image-mark">
       <PanelSection
         title="裁剪"
+        {...sectionProps('crop')}
         action={
           crop ? (
             <button type="button" className="image-adjust-reset" onClick={onCropCancel}>
@@ -164,6 +178,7 @@ export function MarkPanel({
       </PanelSection>
       <PanelSection
         title="标记"
+        {...sectionProps('mark')}
         active={tool === 'paint'}
         action={
           <button
@@ -258,6 +273,7 @@ export function MarkPanel({
 
       <PanelSection
         title="文字"
+        {...sectionProps('text')}
         active={tool === 'text'}
         action={
           <button
@@ -327,6 +343,7 @@ export function MarkPanel({
       {/* 贴纸: also a placed object, with its own styling */}
       <PanelSection
         title="贴纸"
+        {...sectionProps('sticker')}
         active={tool === 'sticker'}
         action={
           <button
