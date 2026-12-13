@@ -22,6 +22,10 @@ import {
   moveIntoGroup,
   moveOutOfGroup,
   updateNode,
+  withMask,
+  withoutMask,
+  editsMask,
+  maskAlphaFromCoverage,
   type LayerNode,
 } from '../src/renderer/src/layers'
 
@@ -223,5 +227,47 @@ describe('tree operations', () => {
     expect(hit?.opacity).toBe(0.5)
     expect(hit?.kind === 'raster' ? hit.blend : null).toBe('multiply')
     expect(findNode(nodes, b.id)?.opacity).toBe(1)
+  })
+})
+
+describe('mask helpers', () => {
+  const layer = () => rasterLayer(picture, size, 'a')
+
+  it('gives a layer a white mask and starts editing it', () => {
+    const withOne = withMask(layer())
+    expect(withOne.mask?.enabled).toBe(true)
+    expect(withOne.editTarget).toBe('mask')
+    expect([...(withOne.mask?.alpha ?? [])].every((value) => value === 255)).toBe(true)
+  })
+
+  it('keeps an existing mask instead of replacing the painter’s work', () => {
+    const once = withMask(layer())
+    const painted = { ...once, mask: { ...once.mask!, alpha: new Uint8Array(once.mask!.alpha.length) } }
+    expect(withMask(painted)).toBe(painted)
+  })
+
+  it('drops the mask and goes back to the pixels', () => {
+    const withOne = withMask(layer())
+    const without = withoutMask(withOne)
+    expect(without.mask).toBeNull()
+    expect(without.editTarget).toBe('pixels')
+  })
+
+  it('knows when a layer paints into its mask', () => {
+    expect(editsMask(layer())).toBe(false)
+    expect(editsMask(withMask(layer()))).toBe(true)
+    expect(editsMask({ ...withMask(layer()), editTarget: 'pixels' })).toBe(false)
+    expect(editsMask(null)).toBe(false)
+  })
+
+  it('reveals only the covered pixels when a stroke paints the mask', () => {
+    // a 3x1 mask with a stroke covering the middle pixel only
+    const alpha = maskAlphaFromCoverage(3, 1, (x) => x === 1, new Uint8Array([0, 0, 0]))
+    expect([...alpha]).toEqual([0, 255, 0])
+  })
+
+  it('leaves the base mask alone where the stroke does not reach', () => {
+    const alpha = maskAlphaFromCoverage(2, 1, (x) => x === 0, new Uint8Array([7, 9]))
+    expect([...alpha]).toEqual([255, 9])
   })
 })

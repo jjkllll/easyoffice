@@ -53,6 +53,8 @@ import {
   renderDocument,
   splitOps,
   updateNode,
+  withMask,
+  withoutMask,
   type LayerDoc,
   type LayerNode,
   type RasterLayer,
@@ -533,6 +535,16 @@ export function App(): React.JSX.Element {
   const patchLayer = useCallback((id: string, patch: Partial<RasterLayer>) => {
     setLayers((current) => updateNode(current, id, patch))
   }, [])
+
+  /** add a white mask to the active layer (and edit it), or drop the one it has */
+  const toggleMask = useCallback(() => {
+    const baked = bakeActiveLayer()
+    const active = baked.find((node) => node.id === activeLayerId)
+    if (!active || active.kind !== 'raster') return
+    const next = active.mask ? withoutMask(active) : withMask(active)
+    setLayers(updateNode(baked, active.id, { mask: next.mask, editTarget: next.editTarget }))
+    pushHistory(next.mask ? '添加蒙版' : '删除蒙版')
+  }, [activeLayerId, bakeActiveLayer, pushHistory])
 
   /** merge the active layer down into the one below it, baking both into one picture */
   const mergeDown = useCallback(() => {
@@ -1752,6 +1764,15 @@ export function App(): React.JSX.Element {
                 setLayers((current) => moveIntoGroup(current, id, group.id))
               }}
               onMoveOutOfGroup={(id) => setLayers((current) => moveOutOfGroup(current, id))}
+              onToggleMask={toggleMask}
+              onToggleCollapsed={(id) =>
+                setLayers((current) =>
+                  updateNode(current, id, (findNode(current, id)?.kind === 'group'
+                    ? { collapsed: !(findNode(current, id) as { collapsed: boolean }).collapsed }
+                    : {}) as never),
+                )
+              }
+              onRename={(id, name) => patchLayer(id, { name })}
             />
           )}
           {sideTab === 'adjust' && (

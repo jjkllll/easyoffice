@@ -487,3 +487,48 @@ export function updateNode(
 ): LayerNode[] {
   return replaceNode(nodes, id, (node) => ({ ...node, ...patch }) as LayerNode)
 }
+
+/** A white (fully visible) mask the size of a layer's picture. */
+export function maskFor(layer: RasterLayer): LayerMask {
+  return createMask(layer.sourceSize)
+}
+
+/** Give a raster layer a fresh white mask; a layer that already has one keeps it. */
+export function withMask(layer: RasterLayer): RasterLayer {
+  if (layer.kind !== 'raster') return layer
+  return layer.mask ? layer : { ...layer, mask: maskFor(layer), editTarget: 'mask' }
+}
+
+/** Drop the mask and go back to editing pixels. */
+export function withoutMask(layer: RasterLayer): RasterLayer {
+  if (layer.kind !== 'raster') return layer
+  return { ...layer, mask: null, editTarget: 'pixels' }
+}
+
+/** Whether this layer paints into its mask rather than its picture. */
+export function editsMask(layer: LayerNode | null): boolean {
+  return Boolean(layer && layer.kind === 'raster' && layer.mask && layer.editTarget === 'mask')
+}
+
+/**
+ * A mask the shape of one brush stroke: white where the stroke covers, black
+ * elsewhere, as plain alpha bytes. The editor uses it to paint into a mask, and
+ * it is expressed on arrays so the rule can be tested without a canvas.
+ */
+export function maskAlphaFromCoverage(
+  width: number,
+  height: number,
+  coverage: (x: number, y: number) => boolean,
+  base?: Uint8Array,
+): Uint8Array {
+  const alpha = new Uint8Array(Math.max(1, width) * Math.max(1, height))
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const index = y * width + x
+      const covered = coverage(x, y)
+      // painting a mask: white reveals, so a covered pixel goes to 255
+      alpha[index] = covered ? 255 : (base?.[index] ?? 0)
+    }
+  }
+  return alpha
+}

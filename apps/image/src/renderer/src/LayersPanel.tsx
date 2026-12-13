@@ -3,6 +3,7 @@
  * person expects from an image editor. Every action is a pure tree operation from
  * `layers.ts`; this component only draws the list and says what was asked for.
  */
+import { useState } from 'react'
 import { BLEND_MODES, type BlendMode, type LayerNode, type RasterLayer } from './layers'
 
 export interface LayersPanelProps {
@@ -21,6 +22,12 @@ export interface LayersPanelProps {
   onDown(): void
   onMoveIntoGroup(id: string): void
   onMoveOutOfGroup(id: string): void
+  /** mask: add or drop on the active layer */
+  onToggleMask(): void
+  /** collapse/expand a group row */
+  onToggleCollapsed(id: string): void
+  /** rename a row */
+  onRename(id: string, name: string): void
 }
 
 /** Display order is top-first; the model stores bottom-first. */
@@ -88,7 +95,11 @@ export function LayersPanel({
   onDown,
   onMoveIntoGroup,
   onMoveOutOfGroup,
+  onToggleMask,
+  onToggleCollapsed,
+  onRename,
 }: LayersPanelProps): React.JSX.Element {
+  const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null)
   const rows = displayRows(layers)
   const active = rows.find((row) => row.node.id === activeId)?.node ?? null
   const locked = active?.locked !== undefined && active.locked !== 'none'
@@ -145,9 +156,64 @@ export function LayersPanel({
               >
                 {node.visible ? '👁' : '–'}
               </button>
+              {node.kind === 'group' ? (
+                <button
+                  type="button"
+                  className="image-layer-eye"
+                  aria-label={node.collapsed ? '展开组' : '折叠组'}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onToggleCollapsed(node.id)
+                  }}
+                >
+                  {node.collapsed ? '▸' : '▾'}
+                </button>
+              ) : null}
               <Thumb node={node} liveSource={isActive ? activeSource : null} />
-              <span className="image-layer-name">{node.name}</span>
+              {isActive &&
+                node.kind === 'raster' &&
+                node.mask &&
+                !node.mask.enabled && <span className="image-layer-tag">蒙版关</span>}
+              {renaming?.id === node.id ? (
+                <input
+                  className="image-layer-rename"
+                  autoFocus
+                  value={renaming.value}
+                  aria-label="图层名称"
+                  onChange={(event) => setRenaming({ id: node.id, value: event.target.value })}
+                  onBlur={() => {
+                    onRename(node.id, renaming.value.trim() || node.name)
+                    setRenaming(null)
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      onRename(node.id, renaming.value.trim() || node.name)
+                      setRenaming(null)
+                    }
+                    if (event.key === 'Escape') setRenaming(null)
+                  }}
+                />) : (
+                <span
+                  className="image-layer-name"
+                  onDoubleClick={() => setRenaming({ id: node.id, value: node.name })}
+                >
+                  {node.name}
+                </span>
+              )}
               {node.kind === 'group' && <span className="image-layer-tag">组</span>}
+              {isActive && node.kind === 'raster' && node.mask ? (
+                <button
+                  type="button"
+                  className={`image-layer-eye${node.mask.enabled ? '' : ' off'}`}
+                  aria-label={node.mask.enabled ? '停用蒙版' : '启用蒙版'}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onPatch(node.id, { mask: { ...node.mask!, enabled: !node.mask!.enabled } })
+                  }}
+                >
+                  蒙
+                </button>
+              ) : null}
               <button
                 type="button"
                 className={`image-layer-lock${locked && isActive ? ' on' : ''}`}
@@ -175,6 +241,14 @@ export function LayersPanel({
         </button>
         <button type="button" onClick={onDelete} title="删除图层" disabled={!active}>
           删除
+        </button>
+        <button
+          type="button"
+          onClick={onToggleMask}
+          title={active?.kind === 'raster' && active.mask ? '删除蒙版' : '添加蒙版'}
+          disabled={!active || active.kind !== 'raster'}
+        >
+          蒙版
         </button>
         <button type="button" onClick={onMergeDown} title="向下合并" disabled={!active}>
           合并
