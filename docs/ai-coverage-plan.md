@@ -515,3 +515,39 @@ P1 起，`tools/check-ai-coverage.mjs` 增加每个 app 的**命令→工具映�
 - `e2e/ai-one-sentence.spec.ts`：**1 passed**（27.3s）
 - 文档渲染进程启动冒烟：**BOOT-OK**（探针 spec，跑完即删）
 - 文档 AI 相关单测回滚后 **72 通过**；docs typecheck / build 通过
+## P8：解开模块环（部分成功）+ 表格公式最终路线
+
+### 已做：把表格几何下移到 editor 层
+
+新建 `apps/docs/src/renderer/editor/table-grid.ts`（208 行，**不 import 任何 ai/ 模块**），收纳：`parseTableLength / MAX_TABLE_TWIPS / columnWidthsPx / derivedWidthsPx / reflowColumns / pctOf / insertColumnAt / copyCellFormatting / insertRowAt`。
+
+改接：`editor/revisions.ts`、`editor/combine.ts`、`editor/table-ops.ts` 改为从 `./table-grid` 取；`ai/table-ops.ts` 从 `../editor/table-grid` 取并重新导出（对外 API 不变）。
+
+**结果：`editor → ai` 的表格依赖彻底消失**，这几个函数不再经过 agent 层。
+
+### 仍未解决：`ai/table-ops → editor/table-formula`
+
+在这之后再试一次 `tableFormula` op（引擎路径 `table-formula → revisions → table-grid` 已是死路），**渲染进程依然白屏**（同一类 TDZ）。说明还有一条我没定位到的初始化顺序问题（`editor/indent.ts → ai/ops → ai/table-ops` 这条既有边仍在）。
+
+**决定：不回滚脚手架，只回滚功能。** 环的清理（table-grid）保留 —— 它是净收益；`tableFormula` op 再次撤下，不再赌第三次。
+
+### 表格公式现在的可用路径
+
+- 用户说「这一格要合计」时：agent 用 `run_command` 打开表格公式对话框（`table-formula` 命令），**或**把算好的数字作为固定值写入并说明「这是固定值，不会随表格重算」。
+- 提示词已按这个事实改写：**禁止**把心算结果说成「文档算出来的」。
+
+### 新增常驻守卫：`e2e/docs-renderer-boot.spec.ts`
+
+打开一份文档 → 断言 `.ProseMirror` 可见 → 断言没有 `before initialization` 的 pageerror。这类「单测全绿但窗口全白」的环，以后由它拦下。
+
+### 验证
+
+- `e2e/docs-renderer-boot.spec.ts`：**1 passed**（29.6s）
+- `tests/table-ops.test.ts`：**13 passed**（回到不含 formula 的表格 op 集）
+- docs typecheck / build：通过
+
+### 待办（表格公式，需要先做架构清理）
+
+1. 定位并断开 `editor/indent.ts → ai/ops`（把 `runUiOps` 的调用改成 editor 层自己实现，或把 ops 的注册表拆成一个不依赖 table-ops 的模块）；
+2. 再评估 `ai/table-ops → editor/table-formula` 是否安全；
+3. 通过后加 `tableFormula`，并用 boot 冒烟 + 现有 4 条公式测试一起验收。
