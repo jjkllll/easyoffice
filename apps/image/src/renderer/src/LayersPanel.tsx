@@ -19,6 +19,7 @@ export interface LayersPanelProps {
   onDelete(): void
   onMergeDown(): void
   onMergeVisible(): void
+  onFlatten(): void
   onUp(): void
   onDown(): void
   onMoveIntoGroup(id: string): void
@@ -93,6 +94,7 @@ export function LayersPanel({
   onDelete,
   onMergeDown,
   onMergeVisible,
+  onFlatten,
   onUp,
   onDown,
   onMoveIntoGroup,
@@ -258,6 +260,9 @@ export function LayersPanel({
         </button>
         <button type="button" onClick={onMergeVisible} title="合并可见图层">
           合理
+        </button>
+        <button type="button" onClick={onFlatten} title="拼合图像（含隐藏层）">
+          拼合
         </button>
         <button type="button" onClick={onUp} title="上移" disabled={!active}>
           ↑

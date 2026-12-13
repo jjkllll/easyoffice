@@ -95,6 +95,9 @@ export interface DocSnapshot {
   filterPreset: string
   filterStrength: number
   strokes: Stroke[]
+  /** the stack as it was: adding, deleting or merging a layer is undoable too */
+  layers: LayerNode[]
+  activeLayerId: string | null
 }
 
 /** What the timeline shows: the source first, then one row per applied op. */
@@ -137,7 +140,15 @@ export function App(): React.JSX.Element {
   const [undoStack, setUndoStack] = useState<DocSnapshot[]>([])
   const [redoStack, setRedoStack] = useState<DocSnapshot[]>([])
   /** the state as of the last commit, i.e. what a new edit should undo back to */
-  const committedRef = useRef<DocSnapshot>({ ops: [], adjust: { ...NEUTRAL }, filterPreset: 'original', filterStrength: 100, strokes: [] })
+  const committedRef = useRef<DocSnapshot>({
+    ops: [],
+    adjust: { ...NEUTRAL },
+    filterPreset: 'original',
+    filterStrength: 100,
+    strokes: [],
+    layers: [],
+    activeLayerId: null,
+  })
   /**
    * Sliders apply live, so by the time the drag ends the state already carries
    * the new value. These hold the values from before the drag started, which is
@@ -376,17 +387,37 @@ export function App(): React.JSX.Element {
   }, [processed])
 
   /** everything an undo must bring back */
+  /** the latest baker, for snapshot(): the helper is declared further down */
+  const bakeActiveLayerRef = useRef<(() => LayerNode[]) | null>(null)
   const snapshot = useCallback(
-    (): DocSnapshot => ({ ops, adjust, filterPreset, filterStrength, strokes }),
-    [adjust, filterPreset, filterStrength, ops, strokes],
+    (): DocSnapshot => ({
+      ops,
+      adjust,
+      filterPreset,
+      filterStrength,
+      strokes,
+      // the live layer's pixels live in the editor state: write them into a copy
+      // of the tree so an undo can put the stack back exactly as it was
+      layers: bakeActiveLayerRef.current?.() ?? layers,
+      activeLayerId,
+    }),
+    [activeLayerId, adjust, filterPreset, filterStrength, layers, ops, strokes],
   )
 
   const restore = useCallback((state: DocSnapshot) => {
+    setLayers(state.layers)
+    setActiveLayerId(state.activeLayerId)
     setOps(state.ops)
     setAdjust(state.adjust)
     setFilterPreset(state.filterPreset)
     setFilterStrength(state.filterStrength)
     setStrokes(state.strokes)
+    // the active row's picture may be a different one after the undo
+    const active = state.activeLayerId ? findNode(state.layers, state.activeLayerId) : null
+    if (active && active.kind === 'raster') {
+      setSource(active.source as HTMLCanvasElement)
+      setSourceSize({ ...active.sourceSize })
+    }
   }, [])
 
   /**
@@ -434,6 +465,8 @@ export function App(): React.JSX.Element {
     )
   }, [activeLayerId, effectiveOps, layers, source, sourceSize])
 
+  bakeActiveLayerRef.current = bakeActiveLayer
+
   /** make `id` the layer being edited; the one being left is written back first */
   const switchLayer = useCallback(
     (id: string) => {
@@ -462,6 +495,8 @@ export function App(): React.JSX.Element {
         filterPreset: 'original',
         filterStrength: 100,
         strokes: [],
+        layers: baked,
+        activeLayerId: id,
       }
       setUndoStack([])
       setRedoStack([])
@@ -469,49 +504,63 @@ export function App(): React.JSX.Element {
     [activeLayerId, bakeActiveLayer],
   )
 
+  /**
+   * Run one layer-stack change as an undoable step: the stack as it is goes on
+   * the undo list, the new stack and its active row become the document. When the
+   * active row changes, its picture is loaded into the editor state.
+   */
+  const commitLayers = useCallback(
+    (next: LayerNode[], nextActiveId: string | null, label: string) => {
+      pushUndo(snapshot())
+      setRedoStack([])
+      setLayers(next)
+      setActiveLayerId(nextActiveId)
+      const active = nextActiveId ? findNode(next, nextActiveId) : null
+      if (active && active.kind === 'raster' && active.id !== activeLayerId) {
+        setSource(active.source as HTMLCanvasElement)
+        setSourceSize({ ...active.sourceSize })
+        setOps(active.ops)
+        setAdjust({ ...NEUTRAL })
+        setFilterPreset('original')
+        setFilterStrength(100)
+        setStrokes([])
+      }
+      committedRef.current = {
+        ops: active && active.kind === 'raster' ? active.ops : committedRef.current.ops,
+        adjust: { ...NEUTRAL },
+        filterPreset: 'original',
+        filterStrength: 100,
+        strokes: [],
+        layers: next,
+        activeLayerId: nextActiveId,
+      }
+      pushHistory(label)
+    },
+    [activeLayerId, pushHistory, pushUndo, snapshot],
+  )
   /** add a blank layer above the active one and edit it */
   const addLayer = useCallback(() => {
     const baked = bakeActiveLayer()
     const blank = blankCanvas(Math.max(1, sourceSize.width), Math.max(1, sourceSize.height), '')
     const layer = rasterLayer(blank, sourceSize, `图层 ${countLayers(baked) + 1}`)
-    const at = layers.findIndex((node) => node.id === activeLayerId)
-    setLayers(addNode(baked, layer, at < 0 ? undefined : at + 1))
-    setActiveLayerId(layer.id)
-    setSource(blank)
-    setOps([])
-    setAdjust({ ...NEUTRAL })
-    setFilterPreset('original')
-    setFilterStrength(100)
-    setStrokes([])
-    committedRef.current = {
-      ops: [],
-      adjust: { ...NEUTRAL },
-      filterPreset: 'original',
-      filterStrength: 100,
-      strokes: [],
-    }
-    setUndoStack([])
-    setRedoStack([])
-    pushHistory('新建图层')
-  }, [activeLayerId, bakeActiveLayer, layers, pushHistory, sourceSize])
+    const at = baked.findIndex((node) => node.id === activeLayerId)
+    commitLayers(addNode(baked, layer, at < 0 ? undefined : at + 1), layer.id, '新建图层')
+  }, [activeLayerId, bakeActiveLayer, commitLayers, sourceSize])
 
   const addGroup = useCallback(() => {
     const baked = bakeActiveLayer()
     const group = groupLayer(`组 ${countLayers(baked) + 1}`)
-    setLayers(addNode(baked, group))
-    setActiveLayerId(group.id)
-    pushHistory('新建图层组')
-  }, [bakeActiveLayer, pushHistory])
+    commitLayers(addNode(baked, group), group.id, '新建图层组')
+  }, [bakeActiveLayer, commitLayers])
 
   const duplicateLayer = useCallback(() => {
     const baked = bakeActiveLayer()
     const active = layers.find((node) => node.id === activeLayerId)
     if (!active) return
     const copy = cloneNode(active)
-    const at = layers.findIndex((node) => node.id === active.id)
-    setLayers(addNode(baked, copy, at + 1))
-    pushHistory('复制图层')
-  }, [activeLayerId, bakeActiveLayer, layers, pushHistory])
+    const at = baked.findIndex((node) => node.id === active.id)
+    commitLayers(addNode(baked, copy, at + 1), copy.id, '复制图层')
+  }, [activeLayerId, bakeActiveLayer, commitLayers, layers])
 
   const deleteLayer = useCallback(() => {
     const baked = bakeActiveLayer()
@@ -520,20 +569,9 @@ export function App(): React.JSX.Element {
       return
     }
     const without = removeNode(baked, activeLayerId ?? '')
-    const next = without.find((node) => node.kind === 'raster') ?? null
-    setLayers(without)
-    if (next && next.kind === 'raster') {
-      setActiveLayerId(next.id)
-      setSource(next.source as HTMLCanvasElement)
-      setSourceSize({ ...next.sourceSize })
-      setOps(next.ops)
-      setAdjust({ ...NEUTRAL })
-      setFilterPreset('original')
-      setFilterStrength(100)
-      setStrokes([])
-    }
-    pushHistory('删除图层')
-  }, [activeLayerId, bakeActiveLayer, pushHistory])
+    const next = flattenLayers(without)[0] ?? null
+    commitLayers(without, next?.id ?? null, '删除图层')
+  }, [activeLayerId, bakeActiveLayer, commitLayers])
 
   /** visible / locked / opacity / blend / name on any row, without touching the picture */
   const patchLayer = useCallback((id: string, patch: Partial<RasterLayer>) => {
@@ -546,9 +584,12 @@ export function App(): React.JSX.Element {
     const active = baked.find((node) => node.id === activeLayerId)
     if (!active || active.kind !== 'raster') return
     const next = active.mask ? withoutMask(active) : withMask(active)
-    setLayers(updateNode(baked, active.id, { mask: next.mask, editTarget: next.editTarget }))
-    pushHistory(next.mask ? '添加蒙版' : '删除蒙版')
-  }, [activeLayerId, bakeActiveLayer, pushHistory])
+    commitLayers(
+      updateNode(baked, active.id, { mask: next.mask, editTarget: next.editTarget }),
+      active.id,
+      next.mask ? '添加蒙版' : '删除蒙版',
+    )
+  }, [activeLayerId, bakeActiveLayer, commitLayers])
 
   /** every visible layer flattened into one, hidden ones kept as they are */
   const mergeVisible = useCallback(() => {
@@ -570,27 +611,31 @@ export function App(): React.JSX.Element {
     }
     const layer = rasterLayer(merged, size, '合并')
     const hidden = baked.filter((node) => !visible.some((each) => each.id === node.id))
-    const next = [...hidden.filter((node) => node.kind === 'group'), layer].length ? [...hidden, layer] : [layer]
-    setLayers(next)
-    setActiveLayerId(layer.id)
-    setSource(merged)
-    setSourceSize(size)
-    setOps([])
-    setAdjust({ ...NEUTRAL })
-    setFilterPreset('original')
-    setFilterStrength(100)
-    setStrokes([])
-    committedRef.current = {
-      ops: [],
-      adjust: { ...NEUTRAL },
-      filterPreset: 'original',
-      filterStrength: 100,
-      strokes: [],
+    const next = [...hidden, layer]
+    commitLayers(next, layer.id, '合并可见')
+  }, [bakeActiveLayer, commitLayers, sourceSize])
+  /** flatten: every layer, hidden included, becomes one — the layers are gone */
+  const flattenImage = useCallback(() => {
+    const baked = bakeActiveLayer()
+    if (baked.length < 2) {
+      setStatus('只有一个图层，无需拼合')
+      return
     }
-    setUndoStack([])
-    setRedoStack([])
-    pushHistory('合并可见')
-  }, [bakeActiveLayer, pushHistory, sourceSize])
+    const size = { width: Math.max(1, sourceSize.width), height: Math.max(1, sourceSize.height) }
+    const merged = blankCanvas(size.width, size.height, '')
+    const ctx = merged.getContext('2d')
+    if (!ctx) return
+    for (const layer of flattenLayers(baked)) {
+      if (!layer.visible) continue
+      const paint = renderOps(layer.source, layer.sourceSize, layer.ops)
+      ctx.globalAlpha = layer.opacity
+      ctx.globalCompositeOperation = blendToComposite(layer.blend)
+      ctx.drawImage(paint, 0, 0)
+    }
+    const layer = rasterLayer(merged, size, '拼合')
+    commitLayers([layer], layer.id, '拼合图像')
+  }, [bakeActiveLayer, commitLayers, sourceSize])
+
   /** merge the active layer down into the one below it, baking both into one picture */
   const mergeDown = useCallback(() => {
     const baked = bakeActiveLayer()
@@ -613,26 +658,8 @@ export function App(): React.JSX.Element {
     const layer = rasterLayer(merged, size, below.name)
     const next = baked.filter((node) => node.id !== above.id && node.id !== below.id)
     next.splice(Math.max(0, index - 1), 0, layer)
-    setLayers(next)
-    setActiveLayerId(layer.id)
-    setSource(merged)
-    setSourceSize(size)
-    setOps([])
-    setAdjust({ ...NEUTRAL })
-    setFilterPreset('original')
-    setFilterStrength(100)
-    setStrokes([])
-    committedRef.current = {
-      ops: [],
-      adjust: { ...NEUTRAL },
-      filterPreset: 'original',
-      filterStrength: 100,
-      strokes: [],
-    }
-    setUndoStack([])
-    setRedoStack([])
-    pushHistory('向下合并')
-  }, [activeLayerId, bakeActiveLayer, pushHistory, sourceSize])
+    commitLayers(next, layer.id, '向下合并')
+  }, [activeLayerId, bakeActiveLayer, commitLayers, sourceSize])
 
   // The stacks are read from state and updated with plain values: calling
   // setState from inside an updater is an error (React 19 crashes the renderer
@@ -690,6 +717,8 @@ export function App(): React.JSX.Element {
       filterPreset: 'original',
       filterStrength: 100,
       strokes: [],
+      layers,
+      activeLayerId,
     }
     setHistory([
       {
@@ -741,6 +770,8 @@ export function App(): React.JSX.Element {
         filterPreset: 'original',
         filterStrength: 100,
         strokes: [],
+        layers: [backgroundLayer],
+        activeLayerId: backgroundLayer.id,
       }
       setHistory([{ id: historyId.current++, label: `打开 ${opened.name}`, at: new Date().toLocaleTimeString() }])
       setFile(opened)
@@ -1825,6 +1856,7 @@ export function App(): React.JSX.Element {
               onDelete={deleteLayer}
               onMergeDown={mergeDown}
               onMergeVisible={mergeVisible}
+              onFlatten={flattenImage}
               onUp={() => activeLayerId && setLayers((current) => moveNode(current, activeLayerId, 'up'))}
               onDown={() =>
                 activeLayerId && setLayers((current) => moveNode(current, activeLayerId, 'down'))
