@@ -113,7 +113,9 @@ import {
 import { OPEN_DOCUMENTS_FILE, clearOpenDocuments, publishOpenDocuments } from './open-documents'
 import {
   consumeLastSessionPlan,
+  LAST_SESSION_ACTIVE_KEY,
   LAST_SESSION_DOCUMENTS_KEY,
+  readLastSessionActivePath,
   LAST_SESSION_RESTORE_IN_FLIGHT_KEY,
   LAST_SESSION_RESTORE_FAILURES_KEY,
   RESTORE_LAST_SESSION_KEY,
@@ -4737,10 +4739,15 @@ function createShellWindow(): void {
       // the close guard has already settled every unsaved tab, so the tabs left are the session
       if (restoreLastSessionEnabled(readAppSettings(APP_SETTINGS_PATH()))) {
         try {
+          const active = manager.activeFilePath()
           writeAppSettings(APP_SETTINGS_PATH(), {
             [LAST_SESSION_DOCUMENTS_KEY]: [...new Set(manager.openFilePaths())].filter(
               (p) => !isUnderExcludedFolder(p, excludedFolderPaths()),
             ),
+            // which tab was in front: the session is not "the same" without it
+            [LAST_SESSION_ACTIVE_KEY]: active && !isUnderExcludedFolder(active, excludedFolderPaths())
+              ? active
+              : undefined,
           })
         } catch (err) {
           console.warn('[shell] could not save the session documents:', err)
@@ -7983,6 +7990,10 @@ function openWithLastSession(launchPaths: readonly string[]): void {
     )
   const knownTabs = new Set((tabManager?.list() ?? []).map((tab) => tab.id))
   openLaunchPaths(paths)
+  // the tab that was in front at close comes back in front; a file that is gone
+  // (or was excluded) leaves the last-opened tab active, as before
+  const active = readLastSessionActivePath(settings)
+  if (active) tabManager?.activateFilePath(active)
   disarmOnceRestoredLoaded(plan, knownTabs)
 }
 

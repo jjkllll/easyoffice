@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   consumeLastSessionPlan,
+  LAST_SESSION_ACTIVE_KEY,
   launchPathsWithLastSession,
+  readLastSessionActivePath,
   readLastSessionDocuments,
   scheduleRestoreRelease,
   watchRestoreLoadSignals,
@@ -27,6 +29,20 @@ describe('readLastSessionDocuments', () => {
   it('caps a hand-edited list', () => {
     const many = Array.from({ length: 500 }, (_, i) => `/doc-${i}.md`)
     expect(readLastSessionDocuments({ lastSessionDocuments: many })).toHaveLength(50)
+  })
+})
+
+describe('readLastSessionActivePath — the tab that was in front', () => {
+  it('returns the stored absolute path', () => {
+    expect(readLastSessionActivePath({ [LAST_SESSION_ACTIVE_KEY]: '/work/notes.docx' })).toBe(
+      '/work/notes.docx',
+    )
+  })
+
+  it('ignores anything that is not an absolute path', () => {
+    expect(readLastSessionActivePath({})).toBeNull()
+    expect(readLastSessionActivePath({ [LAST_SESSION_ACTIVE_KEY]: 'notes.docx' })).toBeNull()
+    expect(readLastSessionActivePath({ [LAST_SESSION_ACTIVE_KEY]: 42 })).toBeNull()
   })
 })
 

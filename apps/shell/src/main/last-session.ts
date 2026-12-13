@@ -24,6 +24,13 @@ export const RESTORE_LAST_SESSION_KEY = 'restoreLastSession'
 export const LAST_SESSION_DOCUMENTS_KEY = 'lastSessionDocuments'
 export const LAST_SESSION_RESTORE_IN_FLIGHT_KEY = 'lastSessionRestoreInFlight'
 export const LAST_SESSION_RESTORE_FAILURES_KEY = 'lastSessionRestoreFailures'
+/** the file the active tab showed at close, so the same tab comes back in front */
+export const LAST_SESSION_ACTIVE_KEY = 'lastSessionActivePath'
+
+export function readLastSessionActivePath(settings: Record<string, unknown>): string | null {
+  const raw = settings[LAST_SESSION_ACTIVE_KEY]
+  return typeof raw === 'string' && isAbsolute(raw) ? raw : null
+}
 
 /** a hand-edited settings file must not open hundreds of tabs at launch */
 const MAX_RESTORED_DOCUMENTS = 50

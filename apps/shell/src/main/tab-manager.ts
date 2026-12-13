@@ -294,6 +294,20 @@ export class TabManager {
     this.layout()
   }
 
+  /** the file the active tab shows; null for Home, help and untitled work */
+  activeFilePath(): string | null {
+    const tab = this.tabs.find((t) => t.id === this.activeId)
+    return tab?.filePath ?? null
+  }
+
+  /** bring the tab showing `path` to the front; false when no tab has it */
+  activateFilePath(path: string): boolean {
+    const tab = this.tabs.find((t) => t.filePath === path)
+    if (!tab) return false
+    this.activateTab(tab.id)
+    return true
+  }
+
   /** files open in any tab, for the open-documents registry */
   openFilePaths(): string[] {
     return this.tabs.flatMap((t) => (t.filePath ? [t.filePath] : []))

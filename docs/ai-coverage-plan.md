@@ -672,3 +672,41 @@ P1 起，`tools/check-ai-coverage.mjs` 增加每个 app 的**命令→工具映�
 ### 剩余（原建议的第 2 项）
 
 会话恢复只存「打开过的文件路径」：未命名/未保存文档、活动标签、每标签滚动/缩放都还没存。下轮做。
+## P12：会话恢复补上「活动标签」（原建议第 2 项，第一步）
+
+### 现状（改前）
+
+关窗时只把 `openFilePaths()`（路径数组）写进 `lastSessionDocuments`，因此恢复后：
+
+- 打开的文件回来了 ✅
+- **哪个标签在最前面**：不知道 —— 恢复后总是最后一个标签在前 ❌
+- 滚动位置 / 缩放 / 面板：不存（各应用视图模型不同，未做）
+- 未命名且选了「不保存」的文档：按设计丢弃（与 Word 一致；脏文档关窗时本来就会提示保存）
+
+### 本轮改动
+
+| 文件 | 改动 |
+|---|---|
+| `tab-manager.ts` | 新增 `activeFilePath()`（活动标签的文件路径，Home/帮助/未命名为 null）与 `activateFilePath(path)`（按路径激活，找不到返回 false） |
+| `last-session.ts` | 新增 `LAST_SESSION_ACTIVE_KEY = 'lastSessionActivePath'` 与 `readLastSessionActivePath()`（只接受绝对路径） |
+| `index.ts` | 关窗时一并写入活动路径（排除文件夹里的不记）；启动时 `openLaunchPaths()` 之后 `activateFilePath(active)`，文件已不存在时保持原行为 |
+
+### 验证
+
+| 检查 | 结果 |
+|---|---|
+| `last-session.test.ts` 新增 2 条（活动路径读回、非绝对路径拒绝） | ✅
+| shell `last-session` + `window-close-guard` | **33 通过** |
+| **真机 e2e** `e2e/session-restore.spec.ts` | **1 passed (44.5s)** |
+
+e2e 实际跑出来的证据（两个文档、第二个在前，关闭后重开）：
+
+```
+SAVED {"docs":["…justify-pagegap-fr.docx","…cover-photo-with-textboxes.docx"],"active":"…cover-photo-with-textboxes.docx"}
+RESTORED-OK   ← 第二次启动没有给任何文件参数，文档由会话恢复打开
+```
+
+### 仍未做（说明理由）
+
+- **滚动位置 / 缩放 / 侧栏面板**：每个应用的视图状态是各自的模型（文档按页滚动、表格 canvas 滚动、PDF 页码），要 7 套 IPC + 状态回填。价值低于「打开的文件 + 活动标签」，暂不铺开。
+- **未命名文档跨会话**：脏文档关窗已有保存提示；选「不保存」即放弃（与 Word/Excel 一致）。图片应用另有 30s 恢复副本（P11）。
