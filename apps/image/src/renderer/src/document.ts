@@ -59,6 +59,18 @@ export type Op =
    * stays non-destructive and undoable (a 1024² mask is 1 MB of memory, no more).
    */
   | { kind: 'aiCutout'; mask: Uint8Array; width: number; height: number }
+  /**
+   * Reserved: a picture generated inside a selection by a local model. Kept as a
+   * record (prompt, model, box) so the history can say where a layer came from;
+   * rendering ignores it — the pixels live in the layer the result landed in.
+   */
+  | {
+      kind: 'generated'
+      prompt: string
+      modelId: string
+      rect: Rect
+      seed?: number
+    }
 
 /** Smallest crop side we accept, so a stray drag cannot produce a 0-pixel image. */
 export const MIN_CROP_SIDE = 8
@@ -185,6 +197,8 @@ export function describeOp(op: Op): string {
       return op.color ? '取色去背景' : '去背景'
     case 'aiCutout':
       return 'AI 去背景'
+    case 'generated':
+      return `生成：${op.prompt.slice(0, 12)}`
   }
 }
 

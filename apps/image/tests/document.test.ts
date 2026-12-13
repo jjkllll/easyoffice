@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { IMAGE_GEN_PLACEHOLDER, availableModels } from '../src/shared/ai-model'
 import {
   applyRatio,
   clampCrop,
@@ -107,5 +108,25 @@ describe('export naming', () => {
   it('renames the output for the chosen format', () => {
     expect(suggestName('holiday.photo.png', 'jpeg')).toBe('holiday.photo.jpg')
     expect(suggestName('no-extension', 'webp')).toBe('no-extension.webp')
+  })
+})
+
+describe('reserved region generation', () => {
+  it('lists the placeholder generator but never offers it for download', () => {
+    expect(IMAGE_GEN_PLACEHOLDER.kind).toBe('imageGen')
+    expect(IMAGE_GEN_PLACEHOLDER.available).toBe(false)
+    // the matting models stay the only ones a user can actually fetch
+    expect(availableModels().every((model) => model.kind === 'matte')).toBe(true)
+    expect(availableModels().map((model) => model.id)).toEqual(['modnet-lite', 'birefnet-lite'])
+  })
+
+  it('records a generated region as a read-only op with a readable label', () => {
+    const op = {
+      kind: 'generated' as const,
+      prompt: 'a red paper plane on white',
+      modelId: 'sd-turbo-lite',
+      rect: { x: 10, y: 20, width: 100, height: 80 },
+    }
+    expect(describeOp(op)).toBe('生成：a red paper ')
   })
 })

@@ -137,6 +137,10 @@ function applyOp(current: HTMLCanvasElement, op: Op, scale: number): HTMLCanvasE
       applyMask(ctx, { data: op.mask, width: op.width, height: op.height }, current.width, current.height)
       return current
     }
+    case 'generated':
+      // reserved: the pixels of a generated region live in the layer that holds
+      // them; this op only records where they came from
+      return current
     case 'adjust': {
       if (isNeutral(op.params)) return current
       const ctx = current.getContext('2d')

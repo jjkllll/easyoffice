@@ -80,6 +80,8 @@ export interface RibbonContext {
   newCanvas: () => void
   /** file properties: size, bytes and EXIF */
   properties: () => void
+  /** reserved: generate a picture inside a selection with a local model */
+  regionGenerate: () => void
   /** the layer-stack actions the panel buttons and the agent share */
   layer: (
     action:

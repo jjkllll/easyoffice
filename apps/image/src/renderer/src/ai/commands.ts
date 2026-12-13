@@ -28,6 +28,15 @@ export const IMAGE_COMMANDS: Record<string, ImageCommandDef> = {
   'layer-merge-visible': { description: '合并可见图层', run: (c) => c.layer('mergeVisible') },
   'layer-flatten': { description: '拼合图像', run: (c) => c.layer('flatten') },
   'layer-mask-toggle': { description: '添加/删除蒙版', run: (c) => c.layer('maskToggle') },
+  /**
+   * Reserved: draw a box and generate a picture inside it with a local model.
+   * The command exists so the wiring point is fixed; it reports why it cannot run
+   * yet instead of pretending a model is installed.
+   */
+  'region-generate': {
+    description: '框选区域内用本地模型生成图片（尚未接入模型）',
+    run: (c) => c.regionGenerate(),
+  },
   undo: { description: '撤销', run: (c) => c.undo() },
   redo: { description: '重做', run: (c) => c.redo() },
   'actual-size': { description: '视图：实际大小', run: (c) => c.actualSize() },

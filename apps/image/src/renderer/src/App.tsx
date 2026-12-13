@@ -1751,6 +1751,9 @@ export function App(): React.JSX.Element {
     showImagePanel: () => setSideTab('image'),
     newCanvas: () => setDialog('newCanvas'),
     properties: () => setDialog('properties'),
+    regionGenerate: () =>
+      setStatus('框选生图：接口已预留，本地生图模型尚未接入（设置 → 本地模型 里可见该项）'),
+
     layer: (action) => {
       switch (action) {
         case 'new':

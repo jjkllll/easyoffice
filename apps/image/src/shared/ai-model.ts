@@ -11,8 +11,18 @@
  * hundred MB and works on an 8 GB laptop with an integrated GPU.
  */
 
+/**
+ * What a local model is for. Only matting runs today; the image-generation kind is
+ * reserved so the region generator (draw a box, generate inside it) can plug in
+ * without changing this registry or its callers.
+ */
+export type ModelKind = 'matte' | 'imageGen'
+
 export interface ModelSpec {
   id: ModelId
+  kind: ModelKind
+  /** false = listed for the roadmap but not offered yet (no download, no run) */
+  available: boolean
   label: string
   /** one line for the panel */
   note: string
@@ -32,11 +42,13 @@ export interface ModelSpec {
   outputIsProbability: boolean
 }
 
-export type ModelId = 'modnet-lite' | 'birefnet-lite'
+export type ModelId = 'modnet-lite' | 'birefnet-lite' | 'sd-turbo-lite'
 
 export const MODELS: readonly ModelSpec[] = [
   {
     id: 'modnet-lite',
+    kind: 'matte',
+    available: true,
     label: 'MODNet 轻量（6 MB）',
     note: '任何人都能跑：512 输入，内存占用小，适合人像/主体抠图',
     repo: 'Xenova/modnet',
@@ -49,6 +61,8 @@ export const MODELS: readonly ModelSpec[] = [
   },
   {
     id: 'birefnet-lite',
+    kind: 'matte',
+    available: true,
     label: 'BiRefNet lite 高质量（214 MB）',
     note: '边缘更准，但 1024 输入需要显存或约 2 GB 空闲内存',
     repo: 'onnx-community/BiRefNet_lite-ONNX',
@@ -60,6 +74,31 @@ export const MODELS: readonly ModelSpec[] = [
     outputIsProbability: false,
   },
 ]
+
+/**
+ * Reserved: the model the "draw a box, generate inside it" feature will use.
+ * Listed so the UI can show what is coming and the region command can report why
+ * it is unavailable, but never downloaded or run by this build.
+ */
+export const IMAGE_GEN_PLACEHOLDER: ModelSpec = {
+  id: 'sd-turbo-lite',
+  kind: 'imageGen',
+  available: false,
+  label: '本地生图（预留）',
+  note: '框选区域内生成图片：接口已预留，模型尚未接入',
+  repo: 'easyoffice/image-gen-placeholder',
+  file: 'model.onnx',
+  minBytes: 0,
+  inputSide: 512,
+  mean: [0.5, 0.5, 0.5],
+  std: [0.5, 0.5, 0.5],
+  outputIsProbability: false,
+}
+
+/** The models this build can actually download and run. */
+export function availableModels(): ModelSpec[] {
+  return MODELS.filter((model) => model.available)
+}
 
 /** The model a fresh install offers: the one that runs everywhere. */
 export const DEFAULT_MODEL_ID: ModelId = 'modnet-lite'
