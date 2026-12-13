@@ -51,10 +51,25 @@ let config = { execPath: '', port: DEFAULT_PORT }
  * or `apps/shell/build/llama/<platform>-<arch>/` in a working tree (that is
  * what tools/fetch-llama-runtime.mjs fills and electron-builder copies).
  */
+export function runtimeKey(): string {
+  return `${process.platform}-${process.arch}`
+}
+
+export function runtimeExeName(): string {
+  return process.platform === 'win32' ? 'llama-server.exe' : 'llama-server'
+}
+
+/** Where the in-app download puts the runtime: user space, so no admin needed. */
+export function userRuntimeDir(): string {
+  return join(app.getPath('userData'), 'llama', runtimeKey())
+}
+
 export function bundledRuntimePath(): string {
-  const name = `${process.platform}-${process.arch}`
-  const exe = process.platform === 'win32' ? 'llama-server.exe' : 'llama-server'
+  const name = runtimeKey()
+  const exe = runtimeExeName()
   const candidates = [
+    // downloaded from the settings page (works in a packaged app, no admin)
+    join(userRuntimeDir(), exe),
     join(process.resourcesPath ?? '', 'llama', name, exe),
     // dev: the build folder sits next to the shell app
     join(app.getAppPath(), '..', '..', 'build', 'llama', name, exe),

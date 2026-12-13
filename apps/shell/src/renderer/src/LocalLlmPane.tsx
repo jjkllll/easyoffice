@@ -57,6 +57,12 @@ interface LocalModelsApi {
   }): Promise<{ baseUrl: string; apiKey: string; alias: string }>
   stopRuntime(): Promise<void>
   runtimeLog(): Promise<string[]>
+  runtimeInfo(): Promise<{ available: boolean; url: string; sizeHint: string; installed: boolean }>
+  fetchRuntime(): Promise<{ ok: boolean; path?: string; error?: string }>
+  pickRuntime(): Promise<{ ok: boolean; path: string }>
+  onRuntimeProgress(
+    handler: (event: { phase: string; received: number; total: number; error?: string }) => void,
+  ): () => void
   measured(): Promise<Record<string, number>>
   active(): Promise<string>
   setActive(modelId: string): Promise<string>
@@ -106,6 +112,11 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
   const [measured, setMeasured] = useState<Record<string, number>>({})
   const [execPath, setExecPath] = useState('')
   const [testingRuntime, setTestingRuntime] = useState(false)
+  const [fetching, setFetching] = useState<{
+    received: number
+    total: number
+    phase: string
+  } | null>(null)
   const [testResult, setTestResult] = useState<Array<{
     stage: 'runtime' | 'connect' | 'chat'
     ok: boolean
@@ -139,6 +150,22 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
 
   useEffect(() => {
     void load()
+  }, [load])
+
+  useEffect(() => {
+    const bridge = api()
+    if (!bridge) return
+    return bridge.onRuntimeProgress((event) => {
+      setFetching({ received: event.received, total: event.total, phase: event.phase })
+      if (event.phase === 'done') {
+        setNotice(null)
+        void load()
+        setFetching(null)
+      } else if (event.phase === 'error') {
+        setNotice(event.error ?? 'runtime download failed')
+        setFetching(null)
+      }
+    })
   }, [load])
 
   useEffect(() => {
@@ -371,6 +398,45 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
             {labels.stop}
           </button>
         </div>
+        {runtime?.source === 'missing' && (
+          <div className="set-llm-row">
+            {fetching ? (
+              <>
+                <span className="set-llm-progress-track">
+                  <span
+                    className="set-llm-progress-fill"
+                    style={{
+                      width: `${fetching.total > 0 ? Math.round((fetching.received / fetching.total) * 100) : 0}%`,
+                    }}
+                  />
+                </span>
+                <span className="set-llm-progress-text">
+                  {fetching.phase === 'verifying'
+                    ? labels.verifying
+                    : fetching.phase === 'extracting'
+                      ? labels.extracting
+                      : `${labels.downloading} ${(fetching.received / 1024 ** 2).toFixed(1)} MB`}
+                </span>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="set-llm-btn primary"
+                onClick={() => {
+                  setNotice(null)
+                  void api()
+                    ?.fetchRuntime()
+                    .then((result) => {
+                      if (!result.ok) setNotice(result.error ?? 'runtime download failed')
+                      else void load()
+                    })
+                }}
+              >
+                {labels.downloadRuntime}
+              </button>
+            )}
+          </div>
+        )}
         <div className="set-llm-row">
           <input
             className="set-llm-input"
@@ -378,6 +444,23 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
             value={execPath}
             onChange={(event) => setExecPath(event.target.value)}
           />
+          <button
+            type="button"
+            className="set-llm-btn"
+            onClick={() =>
+              void api()
+                ?.pickRuntime()
+                .then((result) => {
+                  if (result.ok) {
+                    setExecPath(result.path)
+                    setNotice(null)
+                    return load()
+                  }
+                })
+            }
+          >
+            {labels.chooseFile}
+          </button>
           <button
             type="button"
             className="set-llm-btn"

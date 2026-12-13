@@ -53,6 +53,7 @@ import {
   renderDocument,
   splitOps,
   editsMask,
+  isCanvasOp,
   maskAlphaFromCoverage,
   blendToComposite,
   clampOpacity,
@@ -105,6 +106,8 @@ export interface DocSnapshot {
   /** the stack as it was: adding, deleting or merging a layer is undoable too */
   layers: LayerNode[]
   activeLayerId: string | null
+  /** canvas-level ops (crop / rotate / canvas size …) */
+  docOps: Op[]
 }
 
 /** What the timeline shows: the source first, then one row per applied op. */
@@ -131,6 +134,12 @@ export function App(): React.JSX.Element {
   const [sourceSize, setSourceSize] = useState<Size>({ width: 0, height: 0 })
   const [ops, setOps] = useState<Op[]>([])
   /**
+   * Canvas-level ops (crop / rotate / flip / canvas size / straighten / resize).
+   * They are the document's own geometry, not a layer's: keeping them apart means a
+   * crop survives switching layers and applies to every layer at once.
+   */
+  const [docOps, setDocOps] = useState<Op[]>([])
+  /**
    * The document's layer stack. The layer named by `activeLayerId` is "live": its
    * picture and ops are the editor state above, so every existing tool keeps
    * working untouched. Switching layers bakes the live content back into the
@@ -155,6 +164,7 @@ export function App(): React.JSX.Element {
     strokes: [],
     layers: [],
     activeLayerId: null,
+    docOps: [],
   })
   /**
    * Sliders apply live, so by the time the drag ends the state already carries
@@ -262,7 +272,7 @@ export function App(): React.JSX.Element {
   const stageRef = useRef<HTMLDivElement | null>(null)
   const historyId = useRef(1)
 
-  const docSize = useMemo(() => sizeAfter(sourceSize, ops), [sourceSize, ops])
+  const docSize = useMemo(() => sizeAfter(sourceSize, docOps), [sourceSize, docOps])
 
   /** a slider is being dragged right now (the preview is cheaper until it stops) */
   const [interacting, setInteracting] = useState(false)
@@ -313,10 +323,10 @@ export function App(): React.JSX.Element {
       dpi: 72,
       nodes,
       activeId: activeLayerId ?? '',
-      docOps: split.docOps,
+      docOps,
       selection: null,
     }
-  }, [source, sourceSize, layers, activeLayerId, comparing, ops, effectiveOps])
+  }, [source, sourceSize, layers, activeLayerId, comparing, ops, effectiveOps, docOps])
   /** a small copy of the geometry-only picture, for the filter thumbnails */
   const thumbnail = useMemo<PixelImage | null>(() => {
     if (!source) return null
@@ -407,8 +417,9 @@ export function App(): React.JSX.Element {
       // of the tree so an undo can put the stack back exactly as it was
       layers: bakeActiveLayerRef.current?.() ?? layers,
       activeLayerId,
+      docOps,
     }),
-    [activeLayerId, adjust, filterPreset, filterStrength, layers, ops, strokes],
+    [activeLayerId, adjust, docOps, filterPreset, filterStrength, layers, ops, strokes],
   )
 
   const restore = useCallback((state: DocSnapshot) => {
@@ -419,6 +430,7 @@ export function App(): React.JSX.Element {
     setFilterPreset(state.filterPreset)
     setFilterStrength(state.filterStrength)
     setStrokes(state.strokes)
+    setDocOps(state.docOps)
     // the active row's picture may be a different one after the undo
     const active = state.activeLayerId ? findNode(state.layers, state.activeLayerId) : null
     if (active && active.kind === 'raster') {
@@ -449,6 +461,7 @@ export function App(): React.JSX.Element {
       if (next.filterPreset !== undefined) setFilterPreset(next.filterPreset)
       if (next.filterStrength !== undefined) setFilterStrength(next.filterStrength)
       if (next.strokes) setStrokes(next.strokes)
+      if (next.docOps) setDocOps(next.docOps)
       pushHistory(label)
     },
     [pushHistory],
@@ -456,6 +469,13 @@ export function App(): React.JSX.Element {
 
   const applyOp = useCallback(
     (op: Op, label = describeOp(op)) => {
+      // geometry is the document's, everything else belongs to the active layer
+      if (isCanvasOp(op)) {
+        const next = [...committedRef.current.docOps, op]
+        setDocOps(next)
+        commit({ docOps: next }, label)
+        return
+      }
       commit({ ops: [...committedRef.current.ops, op] }, label)
     },
     [commit],
@@ -504,6 +524,7 @@ export function App(): React.JSX.Element {
         strokes: [],
         layers: baked,
         activeLayerId: id,
+        docOps,
       }
       setUndoStack([])
       setRedoStack([])
@@ -540,6 +561,7 @@ export function App(): React.JSX.Element {
         strokes: [],
         layers: next,
         activeLayerId: nextActiveId,
+        docOps,
       }
       pushHistory(label)
     },
@@ -712,6 +734,7 @@ export function App(): React.JSX.Element {
     setFile(null)
     setExif(null)
     setOps([])
+    setDocOps([])
     setAdjust({ ...NEUTRAL })
     setFilterPreset('original')
     setFilterStrength(100)
@@ -726,6 +749,7 @@ export function App(): React.JSX.Element {
       strokes: [],
       layers,
       activeLayerId,
+      docOps,
     }
     setHistory([
       {
@@ -765,6 +789,7 @@ export function App(): React.JSX.Element {
       setSource(canvas)
       setSourceSize({ width: canvas.width, height: canvas.height })
       setOps([])
+      setDocOps([])
       setAdjust({ ...NEUTRAL })
       setFilterPreset('original')
       setFilterStrength(100)
@@ -779,6 +804,7 @@ export function App(): React.JSX.Element {
         strokes: [],
         layers: [backgroundLayer],
         activeLayerId: backgroundLayer.id,
+        docOps: [],
       }
       setHistory([{ id: historyId.current++, label: `打开 ${opened.name}`, at: new Date().toLocaleTimeString() }])
       setFile(opened)
@@ -1734,10 +1760,23 @@ export function App(): React.JSX.Element {
       return '已重做一步'
     },
     reset: async () => {
+      // the canvas geometry goes back too, not just the layer's pixels
       setOps([])
+      setDocOps([])
       setAdjust({ ...NEUTRAL })
       setFilterPreset('original')
       setStrokes([])
+      setUndoStack([])
+      setRedoStack([])
+      committedRef.current = {
+        ...committedRef.current,
+        ops: [],
+        docOps: [],
+        adjust: { ...NEUTRAL },
+        filterPreset: 'original',
+        filterStrength: 100,
+        strokes: [],
+      }
       pushHistory('重置')
       return '已回到打开时的状态'
     },
@@ -2089,19 +2128,6 @@ export function App(): React.JSX.Element {
           {sideTab === 'image' && (
             <ImagePanel
               size={docSize}
-              pickedColor={pickedColor}
-              picking={picking}
-              onCutoutColor={cutoutByColor}
-              onPick={() => setPicking(true)}
-              models={MODELS}
-              modelId={modelId}
-              modelStates={modelStates}
-              modelProgress={modelProgress}
-              aiBusy={aiBusy}
-              onModelPick={setModelId}
-              onModelDownload={() => void downloadModel()}
-              onModelDelete={() => void deleteModel()}
-              onAiCutout={() => void aiCutout()}
               onCanvas={(next) => {
                 applyOp({ kind: 'canvas', ...next })
               }}
@@ -2151,6 +2177,21 @@ export function App(): React.JSX.Element {
               onCropSelectAll={() =>
                 setCropRect({ x: 0, y: 0, width: docSize.width, height: docSize.height })
               }
+              cutout={{
+                onCutoutColor: cutoutByColor,
+                onPick: () => setPicking(true),
+                pickedColor,
+                picking,
+                models: MODELS,
+                modelId,
+                modelStates,
+                modelProgress,
+                aiBusy,
+                onModelPick: setModelId,
+                onModelDownload: () => void downloadModel(),
+                onModelDelete: () => void deleteModel(),
+                onAiCutout: () => void aiCutout(),
+              }}
             />
           )}
           {sideTab === 'filters' && (

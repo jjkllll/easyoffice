@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { availableParallelism, cpus, totalmem } from 'node:os'
 import { execFile } from 'node:child_process'
 import { statfsSync } from 'node:fs'
@@ -31,8 +31,10 @@ import {
   readMeasured,
   recordMeasured,
   readActiveModel,
+  runtimeExeName,
   setActiveModel,
 } from './runtime'
+import { installRuntime, runtimeDownloadInfo, type RuntimeDownloadProgress } from './runtime-fetch'
 
 /**
  * Machine profile and weight downloads for the local-model pages. Probing is
@@ -203,6 +205,44 @@ export function registerLocalModelIpc(): void {
   })
 
   ipcMain.handle('local-models:runtime-log', () => runtimeLogTail())
+
+  ipcMain.handle('local-models:runtime-info', () => runtimeDownloadInfo())
+
+  /** Pick an existing llama-server: the escape hatch when a download is blocked. */
+  ipcMain.handle('local-models:pick-runtime', async () => {
+    const exe = runtimeExeName()
+    const result = await dialog.showOpenDialog({
+      title: 'llama-server',
+      properties: ['openFile'],
+      filters:
+        process.platform === 'win32'
+          ? [{ name: 'llama-server', extensions: ['exe'] }]
+          : [{ name: 'llama-server', extensions: ['*'] }],
+    })
+    const picked = result.canceled ? '' : (result.filePaths[0] ?? '')
+    if (!picked) return { ok: false, path: '' }
+    setRuntimeConfig({ execPath: picked })
+    return { ok: true, path: picked, expected: exe }
+  })
+
+  /** One-click runtime install: downloads, verifies and unpacks into user space. */
+  ipcMain.handle('local-models:fetch-runtime', async () => {
+    try {
+      const exe = await installRuntime((progress: RuntimeDownloadProgress) => {
+        broadcast('local-models:runtime-progress', progress)
+      })
+      return { ok: true, path: exe }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      broadcast('local-models:runtime-progress', {
+        phase: 'error',
+        received: 0,
+        total: 0,
+        error: message,
+      })
+      return { ok: false, error: message }
+    }
+  })
   ipcMain.handle('local-models:measured', () => readMeasured())
 
   /** What the settings page needs to write the endpoint declaration. */

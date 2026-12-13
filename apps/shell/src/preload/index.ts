@@ -825,6 +825,14 @@ contextBridge.exposeInMainWorld('localModels', {
   }) => ipcRenderer.invoke('local-models:runtime-start', input),
   stopRuntime: () => ipcRenderer.invoke('local-models:runtime-stop'),
   runtimeLog: () => ipcRenderer.invoke('local-models:runtime-log'),
+  runtimeInfo: () => ipcRenderer.invoke('local-models:runtime-info'),
+  fetchRuntime: () => ipcRenderer.invoke('local-models:fetch-runtime'),
+  pickRuntime: () => ipcRenderer.invoke('local-models:pick-runtime'),
+  onRuntimeProgress: (handler: (event: unknown) => void) => {
+    const listener = (_event: unknown, payload: unknown): void => handler(payload)
+    ipcRenderer.on('local-models:runtime-progress', listener)
+    return () => ipcRenderer.removeListener('local-models:runtime-progress', listener)
+  },
   measured: () => ipcRenderer.invoke('local-models:measured'),
   active: () => ipcRenderer.invoke('local-models:active'),
   setActive: (modelId: string) => ipcRenderer.invoke('local-models:set-active', modelId),

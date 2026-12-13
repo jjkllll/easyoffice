@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { PanelSection } from './PanelSection'
+import { CutoutSection } from './CutoutSection'
+import type { ModelId, ModelSpec } from '../../shared/ai-model'
 import { type Rect, type Size } from './document'
 
 /** Crop ratios; `0` means "the picture's own ratio". */
@@ -35,7 +37,7 @@ import {
  *  - 文字 / 贴纸: placed objects. They are not painted along a path, so each
  *    carries its own colour, size and opacity.
  */
-type SectionId = 'crop' | 'mark' | 'text' | 'sticker'
+type SectionId = 'crop' | 'mark' | 'text' | 'sticker' | 'cutout'
 
 export function MarkPanel({
   tool,
@@ -69,6 +71,7 @@ export function MarkPanel({
   onCropCancel,
   onCropRatio,
   onCropSelectAll,
+  cutout,
 }: {
   tool: MarkTool
   shape: MarkShape
@@ -104,6 +107,22 @@ export function MarkPanel({
   onCropCancel: () => void
   onCropRatio: (value: number | null) => void
   onCropSelectAll: () => void
+  /** 去背景: the colour cutout and the local AI matting, now a sibling of 裁剪 */
+  cutout: {
+    onCutoutColor: (tolerance: number) => void
+    onPick: () => void
+    pickedColor: [number, number, number] | null
+    picking: boolean
+    models: readonly ModelSpec[]
+    modelId: ModelId
+    modelStates: Record<string, { downloaded: boolean; size: string }>
+    modelProgress: { received: number; total: number } | null
+    aiBusy: boolean
+    onModelPick: (id: ModelId) => void
+    onModelDownload: () => void
+    onModelDelete: () => void
+    onAiCutout: () => void
+  }
 }): React.JSX.Element {
   const drawn = strokes.filter(hasGeometry).length
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -176,6 +195,15 @@ export function MarkPanel({
         </button>
       )}
       </PanelSection>
+
+      {/* 去背景: same shell as the other four, so the page reads as one list */}
+      <PanelSection
+        title="去背景"
+        {...sectionProps('cutout')}
+      >
+        <CutoutSection {...cutout} />
+      </PanelSection>
+
       <PanelSection
         title="标记"
         {...sectionProps('mark')}

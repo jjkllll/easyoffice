@@ -77,6 +77,9 @@ export interface LlmLabels {
   stageConnect: string
   stageChat: string
   logs: string
+  downloadRuntime: string
+  extracting: string
+  chooseFile: string
   notInstalled: string
   toolCalling: string
   currentModel: string
@@ -176,7 +179,7 @@ const en: LlmLabels = {
   stopped: 'Not running',
   runtimeMissing: 'Not found',
   runtimeMissingHint:
-    'No llama.cpp build found. Point the field below at llama-server.exe, or use a bundled build once it ships.',
+    'No llama.cpp build found yet. Download it below (one click, checksum verified) or point the field at an existing llama-server.exe.',
   runtimeHint: 'path to llama-server.exe',
   detect: 'Detect',
   modelsFolder: 'Model folder',
@@ -188,6 +191,9 @@ const en: LlmLabels = {
   stageConnect: 'Server',
   stageChat: 'Chat',
   logs: 'Runtime log',
+  downloadRuntime: 'Download runtime (~39 MB)',
+  extracting: 'Unpacking',
+  chooseFile: 'Choose file…',
   notInstalled: 'not installed',
   toolCalling: 'tools',
   currentModel: 'current',
@@ -275,7 +281,7 @@ const zh: LlmLabels = {
   stopped: '未运行',
   runtimeMissing: '未找到',
   runtimeMissingHint:
-    '没有找到 llama.cpp 运行时。可在下方填入 llama-server.exe 的路径，或等待内置版本随安装包提供。',
+    '还没有 llama.cpp 运行时。可直接在下方一键下载（带校验），或手动指定已有的 llama-server.exe 路径。',
   runtimeHint: 'llama-server.exe 的路径',
   detect: '检测',
   modelsFolder: '模型目录',
@@ -287,6 +293,9 @@ const zh: LlmLabels = {
   stageConnect: '服务',
   stageChat: '对话',
   logs: '运行日志',
+  downloadRuntime: '下载运行时（约 39 MB）',
+  extracting: '解压中',
+  chooseFile: '选择文件…',
   notInstalled: '未安装',
   toolCalling: '支持工具',
   currentModel: '当前',

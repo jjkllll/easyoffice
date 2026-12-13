@@ -46,3 +46,6 @@ _scratch-*
 # Portable (win-unpacked) copy produced by packaging
 /apps/shell/portable/
 /apps/shell/release2/
+
+# local LLM runtime fetched by tools/fetch-llama-runtime.mjs (large binaries)
+apps/shell/build/llama/
