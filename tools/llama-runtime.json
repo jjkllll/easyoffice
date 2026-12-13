@@ -1,0 +1,24 @@
+{
+  "//": "Pinned llama.cpp runtime builds (platform matrix). Digests come from the GitHub release asset metadata; tools/fetch-llama-runtime.mjs refuses to install without one, so a swapped asset cannot slip in. Update version+urls+digests together.",
+  "version": "b13171",
+  "platforms": {
+    "win32-x64": {
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-win-vulkan-x64.zip",
+      "sha256": "71436f810fce3195ce5f90603184cc14da31f5401c60d1624ef8c723ff74a0cd",
+      "archive": "zip",
+      "binary": "llama-server.exe"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-macos-arm64.tar.gz",
+      "sha256": "2aabc6be47f7287c30c734c6af2118a765b8e1db17bde84af3a34c134561d84b",
+      "archive": "tar.gz",
+      "binary": "llama-server"
+    },
+    "linux-x64": {
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-ubuntu-vulkan-x64.tar.gz",
+      "sha256": "40233e459624654c2d05cc4e43df51c3072be4ac255e3d83e69380fe1a2708b0",
+      "archive": "tar.gz",
+      "binary": "llama-server"
+    }
+  }
+}

@@ -36,6 +36,11 @@ import {
   type GenSparkAccountStatus,
   type LegacyAiSettings,
 } from '@easyoffice/ai-provider'
+import {
+  DEFAULT_LOCAL_PRIORITY,
+  localReady,
+  resolveProvider,
+} from '../../../../packages/local-models/src'
 import { shutdownCodexAppServers } from '@easyoffice/ai-provider/codex-app-server'
 import { startAiTrace } from '@easyoffice/ai-provider/trace'
 import {
@@ -80,7 +85,10 @@ const AI_SETTINGS_PATH = () => join(app.getPath('userData'), 'ai-settings.json')
  * user put next to the deck they are editing, and nothing else.
  */
 function slidesMediaRoots(wcId: number): string[] {
-  return documentMediaRoots(sessions.get(wcId)?.path, join(app.getPath('temp'), 'easyoffice-pasted'))
+  return documentMediaRoots(
+    sessions.get(wcId)?.path,
+    join(app.getPath('temp'), 'easyoffice-pasted'),
+  )
 }
 
 function readJson<T>(path: string, fallback: T): T {
@@ -134,7 +142,15 @@ export function registerAiIpc(): void {
     restrictFileToOwner(AI_SETTINGS_PATH())
     const settings = resolveAiSettings(stored, defaultAiSettings())
     // a stored BYOK provider is honored when usable; half-filled configs fall back to genspark
-    settings.provider = activeProvider(settings)
+    settings.provider = activeProvider(settings) as AiSettings['provider']
+    // local-first replaces only the unconfigured default (see the rule in
+    // packages/local-models/priority); the file on disk is never rewritten here
+    const local = resolveProvider({
+      saved: settings.provider,
+      priority: settings.localLlm?.priority ?? DEFAULT_LOCAL_PRIORITY,
+      ready: localReady(),
+    })
+    if (local) settings.provider = local as AiSettings['provider']
     return settings
   })
 

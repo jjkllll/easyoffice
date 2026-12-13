@@ -305,6 +305,17 @@ export interface AiSettings {
    * (absent = the default, so pre-existing settings files keep working).
    */
   maxOutputTokens?: number | undefined
+  /**
+   * Local LLM preference. Absent (older files) means "local first", which only
+   * ever replaces the unconfigured default — see packages/local-models/priority.
+   */
+  localLlm?: AiLocalLlmSettings | undefined
+}
+
+export type AiLocalPriority = 'cloud-only' | 'cloud-first' | 'local-first' | 'local-only'
+
+export interface AiLocalLlmSettings {
+  priority: AiLocalPriority
 }
 
 /** pre-provider settings shape (single OpenAI-compatible endpoint); migrated into "custom" */

@@ -1,10 +1,10 @@
 import { app, shell } from 'electron'
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { LLM_CATALOG } from '../../../../../packages/local-models/src'
-import { installedModels, llmModelsRoot, modelDir } from './download'
+import { llmModelsRoot, modelDir } from './download'
 
 /**
  * llama.cpp server lifecycle. The weights are already on disk; this module
@@ -46,11 +46,21 @@ interface Running {
 let running: Running | null = null
 let config = { execPath: '', port: DEFAULT_PORT }
 
-/** Where the packaged runtime lives: `resources/llama/<platform>-<arch>/`. */
+/**
+ * Where the runtime lives: `resources/llama/<platform>-<arch>/` when packaged,
+ * or `apps/shell/build/llama/<platform>-<arch>/` in a working tree (that is
+ * what tools/fetch-llama-runtime.mjs fills and electron-builder copies).
+ */
 export function bundledRuntimePath(): string {
-  const dir = join(process.resourcesPath ?? '', 'llama', `${process.platform}-${process.arch}`)
-  const exe = join(dir, process.platform === 'win32' ? 'llama-server.exe' : 'llama-server')
-  return existsSync(exe) ? exe : ''
+  const name = `${process.platform}-${process.arch}`
+  const exe = process.platform === 'win32' ? 'llama-server.exe' : 'llama-server'
+  const candidates = [
+    join(process.resourcesPath ?? '', 'llama', name, exe),
+    // dev: the build folder sits next to the shell app
+    join(app.getAppPath(), '..', '..', 'build', 'llama', name, exe),
+    join(app.getAppPath(), 'build', 'llama', name, exe),
+  ]
+  return candidates.find((path) => path && existsSync(path)) ?? ''
 }
 
 export function resolveRuntime(execPath: string): RuntimeSource {
@@ -283,7 +293,7 @@ export async function startRuntime(options: StartOptions): Promise<{
 }
 
 /** One non-streaming round trip: proves the weights actually answer. */
-export async function smokeChat(): Promise<{ ok: boolean; detail: string }> {
+export async function smokeChat(): Promise<{ ok: boolean; detail: string; tokPerSec?: number }> {
   if (!running) return { ok: false, detail: 'the server is not running' }
   const startedAt = Date.now()
   try {
@@ -314,6 +324,7 @@ export async function smokeChat(): Promise<{ ok: boolean; detail: string }> {
     return {
       ok: text.length > 0,
       detail: `${elapsed}s${rate} · ${text.slice(0, 100) || 'empty answer'}`,
+      ...(tokens && Number(elapsed) > 0 ? { tokPerSec: Math.round(tokens / Number(elapsed)) } : {}),
     }
   } catch (error) {
     return { ok: false, detail: error instanceof Error ? error.message : String(error) }
@@ -347,6 +358,33 @@ export function setRuntimeConfig(input: { execPath?: string; port?: number }): v
   }
 }
 
+/** Real measurements per model, so the recommendation stops guessing. */
+function measuredPath(): string {
+  return join(app.getPath('userData'), 'models', 'llm', 'measured.json')
+}
+
+export function readMeasured(): Record<string, number> {
+  try {
+    const raw: unknown = JSON.parse(readFileSync(measuredPath(), 'utf8'))
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+    const out: Record<string, number> = {}
+    for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof value === 'number' && Number.isFinite(value) && value > 0) out[id] = value
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+/** Record one measurement; the next recommendation prefers it over the estimate. */
+export function recordMeasured(modelId: string, tokPerSec: number): void {
+  if (!Number.isFinite(tokPerSec) || tokPerSec <= 0) return
+  const next = { ...readMeasured(), [modelId]: Math.round(tokPerSec) }
+  mkdirSync(join(app.getPath('userData'), 'models', 'llm'), { recursive: true })
+  writeFileSync(measuredPath(), JSON.stringify(next, null, 2), 'utf8')
+}
+
 export function runtimeLogTail(): string[] {
   return running?.logTail.slice(-8) ?? []
 }
@@ -354,5 +392,3 @@ export function runtimeLogTail(): string[] {
 export function openModelsFolder(): void {
   void shell.openPath(join(app.getPath('userData'), 'models'))
 }
-
-export { installedModels, statSync }

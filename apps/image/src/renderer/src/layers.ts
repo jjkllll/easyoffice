@@ -340,3 +340,150 @@ function createCanvas(width: number, height: number): HTMLCanvasElement {
   canvas.height = Math.max(1, Math.round(height))
   return canvas
 }
+
+/** Op kinds that change the canvas itself; everything else only changes pixels. */
+const CANVAS_OPS = new Set<Op['kind']>(['crop', 'rotate', 'flip', 'resize', 'canvas', 'straighten'])
+
+export function isCanvasOp(op: Op): boolean {
+  return CANVAS_OPS.has(op.kind)
+}
+
+/**
+ * Split one mixed op stack the way a layered document wants it: geometry ops act
+ * on the whole canvas (every layer moves with it), the rest are pixel edits of
+ * the one layer that produced them.
+ */
+export function splitOps(ops: readonly Op[]): { layerOps: Op[]; docOps: Op[] } {
+  return {
+    layerOps: ops.filter((op) => !isCanvasOp(op)),
+    docOps: ops.filter(isCanvasOp),
+  }
+}
+
+/** Insert a node above `atIndex` (default: on top). */
+export function addNode(
+  nodes: readonly LayerNode[],
+  node: LayerNode,
+  atIndex?: number,
+): LayerNode[] {
+  const list = [...nodes]
+  const at = atIndex === undefined ? list.length : Math.min(list.length, Math.max(0, atIndex))
+  list.splice(at, 0, node)
+  return list
+}
+
+/** A copy of a layer or group, with fresh ids (a copied group copies its children). */
+export function cloneNode(node: LayerNode, nameSuffix = ' 副本'): LayerNode {
+  if (node.kind === 'group') {
+    return {
+      ...node,
+      id: newLayerId(),
+      name: node.name + nameSuffix,
+      children: node.children.map((child) => cloneNode(child, '')),
+    }
+  }
+  return { ...node, id: newLayerId(), name: node.name + nameSuffix }
+}
+
+/** Remove a node anywhere in the tree; the caller keeps at least one layer. */
+export function removeNode(nodes: readonly LayerNode[], id: string): LayerNode[] {
+  return nodes
+    .filter((node) => node.id !== id)
+    .map((node) =>
+      node.kind === 'group' ? { ...node, children: removeNode(node.children, id) } : node,
+    )
+}
+
+export function countLayers(nodes: readonly LayerNode[]): number {
+  return flattenLayers(nodes).length
+}
+
+type MoveDirection = 'up' | 'down'
+
+/** Move a node one slot up (towards the top) or down within its parent list. */
+export function moveNode(
+  nodes: readonly LayerNode[],
+  id: string,
+  direction: MoveDirection,
+): LayerNode[] {
+  const index = nodes.findIndex((node) => node.id === id)
+  if (index < 0) {
+    return nodes.map((node) =>
+      node.kind === 'group' ? { ...node, children: moveNode(node.children, id, direction) } : node,
+    )
+  }
+  const target = direction === 'up' ? index + 1 : index - 1
+  if (target < 0 || target >= nodes.length) return [...nodes]
+  const list = [...nodes]
+  const [moved] = list.splice(index, 1)
+  list.splice(target, 0, moved!)
+  return list
+}
+
+/** Put `id` inside the group `groupId` (on top of its children). */
+export function moveIntoGroup(
+  nodes: readonly LayerNode[],
+  id: string,
+  groupId: string,
+): LayerNode[] {
+  if (id === groupId) return [...nodes]
+  const found: { node: LayerNode | null } = { node: null }
+  const pull = (list: readonly LayerNode[]): LayerNode[] => {
+    const out: LayerNode[] = []
+    for (const node of list) {
+      if (node.id === id) {
+        found.node = node
+        continue
+      }
+      out.push(node.kind === 'group' ? { ...node, children: pull(node.children) } : node)
+    }
+    return out
+  }
+  const without = pull(nodes)
+  const moved = found.node
+  if (!moved) return [...nodes]
+  // a group cannot be dropped into itself or into its own subtree
+  if (moved.kind === 'group' && findNode(moved.children, groupId)) return [...nodes]
+  return replaceNode(without, groupId, (node) =>
+    node.kind === 'group' ? { ...node, children: [...node.children, moved] } : node,
+  )
+}
+
+/** Lift a node out of its group, placing it directly above that group. */
+export function moveOutOfGroup(nodes: readonly LayerNode[], id: string): LayerNode[] {
+  const found: { node: LayerNode | null; parent: string | null } = { node: null, parent: null }
+  const pull = (list: readonly LayerNode[], parent: string | null): LayerNode[] => {
+    const out: LayerNode[] = []
+    for (const node of list) {
+      if (node.id === id) {
+        found.node = node
+        found.parent = parent
+        continue
+      }
+      out.push(node.kind === 'group' ? { ...node, children: pull(node.children, node.id) } : node)
+    }
+    return out
+  }
+  const without = pull(nodes, null)
+  const moved = found.node
+  const parentId = found.parent
+  if (!moved || parentId === null) return [...nodes]
+  const list = [...without]
+  const at = list.findIndex((node) => node.id === parentId)
+  list.splice(at < 0 ? list.length : at + 1, 0, moved)
+  return list
+}
+
+/** Every node's pixels as flat layers, for merge operations. */
+export function layerIds(nodes: readonly LayerNode[]): string[] {
+  return flattenLayers(nodes).map((layer) => layer.id)
+}
+
+/** Apply a patch to whichever node carries `id`. */
+export function updateNode(
+  nodes: readonly LayerNode[],
+  id: string,
+  patch: Partial<Omit<RasterLayer, 'kind' | 'id'>> & Partial<Omit<LayerGroup, 'kind' | 'id'>>,
+): LayerNode[] {
+  return replaceNode(nodes, id, (node) => ({ ...node, ...patch }) as LayerNode)
+}

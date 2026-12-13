@@ -248,5 +248,18 @@ export function sanitizeAiSettings(input: unknown): AiSettings | null {
   // speech input: the normalizer owns the enums, the clamps, the URL scheme and
   // the API key length, so a hand-crafted payload cannot widen any of them
   if (raw.voice !== undefined) settings.voice = normalizeAiVoiceSettings(raw.voice)
+  // local preference is an enum only: no path, no key, nothing the renderer
+  // could smuggle into the main process through it
+  if (typeof raw.localLlm === 'object' && raw.localLlm !== null) {
+    const priority = (raw.localLlm as { priority?: unknown }).priority
+    if (
+      priority === 'cloud-only' ||
+      priority === 'cloud-first' ||
+      priority === 'local-first' ||
+      priority === 'local-only'
+    ) {
+      settings.localLlm = { priority }
+    }
+  }
   return settings
 }

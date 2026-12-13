@@ -349,3 +349,35 @@ renderRaster(layer, scale):
 - `App` 的 `source/ops/adjust/filter/strokes` 收进 `LayerDoc.nodes[0]` + `docOps`；撤销快照换成 `LayerDoc`；
 - 保持所有现有操作（调整/滤镜/标记/裁剪/旋转/画布/去背景）在多层的语义：画布级进 `docOps`，层内进 `layer.ops`；
 - 仍是单层 UI，但数据已经是树 —— 之后 P3（蒙版 UI）、P2（面板）不再动渲染核心。
+### P1 第二轮完成：op 分层拆分 + 图层树操作（纯函数，可测）
+
+`layers.ts` 追加（现约 490 行）：
+
+| 内容 | 说明 |
+|---|---|
+| `isCanvasOp` / `splitOps` | 把混合 op 栈拆成**画布级**（crop/rotate/flip/resize/canvas/straighten）与**层内**（adjust/filter/mark/cutout/aiCutout）。单层时结果不变，多层时才正确 |
+| `addNode` / `removeNode` / `countLayers` | 树上的插入（默认置顶/可指定位置）、删除、计数 |
+| `cloneNode` | 复制层或**整组**（子节点递归、全部换新 id） |
+| `moveNode` | 在自己那一层列表里上移/下移（列表是底→顶，`up` = 索引 +1），到边界原样返回 |
+| `moveIntoGroup` / `moveOutOfGroup` | 拖入组（拒绝把组拖进自己子树）、拖出组（落在原组之上） |
+| `updateNode` | 按 id 打补丁（可见/锁/不透明度/混合/名字…），不可变 |
+
+投影接线：`App` 的 `layerDoc` 现在用 `splitOps()` 生成 —— 画布级进 `docOps`、层内进 `layers[0].ops`。**画面不变**（单层下两类 op 可交换），但渲染调用已经在语义正确的位置上。
+
+**验证**
+
+| 检查 | 结果 |
+|---|---|
+| `tests/layers.test.ts` 扩充 | **21 通过**（新增 8 条：拆分、置顶/指定位置插入、整组复制换 id、删嵌套节点、上下移动与边界、拖入/拖出组、拒绝组进自身、属性补丁不可变） |
+| 图片全量单测 | **120 通过** |
+| 真机 e2e | `image-new-canvas` + `image-adjust` + `image-open-crop-export` **3 passed (22.6s)** —— 换拆分后画面、调整、裁剪导出都正常 |
+| typecheck / build | 通过 |
+
+> 过程中两处 TypeScript 陷阱（记下来免得重犯）：闭包里给 `let` 赋值后外层再判空会被推断成 `never`（改用 holder 对象）；`flatMap` 收窄联合类型会失败（改成显式循环）。
+
+### 下一步：P3 蒙版（模型已在，缺 UI 与命令）
+
+- 图层面板底部「蒙版」按钮：添加白蒙版 / 从选区生成 / 删除 / 启用切换；
+- 蒙版缩略图 + `Alt` 只显示蒙版 + `Shift` 停用；
+- `editTarget='mask'` 时画笔/渐变写进 `mask.alpha`（`applyMaskToPixels` 已有纯实现，绘制侧加一条「画到蒙版」分支）；
+- 蒙版与裁剪/旋转同步（蒙版尺寸恒随 `sourceSize`，画布级 op 不碰蒙版）。

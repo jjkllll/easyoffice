@@ -77,6 +77,11 @@ export interface LlmLabels {
   stageConnect: string
   stageChat: string
   logs: string
+  priorityCloudOnly: string
+  priorityCloudFirst: string
+  priorityLocalFirst: string
+  priorityLocalOnly: string
+  priorityHint: Record<string, string>
   reason: Record<string, string>
 }
 
@@ -175,6 +180,18 @@ const en: LlmLabels = {
   stageConnect: 'Server',
   stageChat: 'Chat',
   logs: 'Runtime log',
+  priorityCloudOnly: 'Cloud only',
+  priorityCloudFirst: 'Cloud first',
+  priorityLocalFirst: 'Local first',
+  priorityLocalOnly: 'Local only',
+  priorityHint: {
+    'cloud-only': 'Local models stay configured but are never selected.',
+    'cloud-first': 'The provider you picked stays active; local models stay optional.',
+    'local-first':
+      'When a local model is ready it is used instead of the default provider. A provider you picked explicitly is never replaced.',
+    'local-only':
+      'Always use the local model when it is ready; otherwise the saved provider stands.',
+  },
   reason: enReason,
 }
 
@@ -253,6 +270,16 @@ const zh: LlmLabels = {
   stageConnect: '服务',
   stageChat: '对话',
   logs: '运行日志',
+  priorityCloudOnly: '仅云端',
+  priorityCloudFirst: '云端优先',
+  priorityLocalFirst: '本地优先',
+  priorityLocalOnly: '仅本地',
+  priorityHint: {
+    'cloud-only': '本地模型只保留配置，从不参与选择。',
+    'cloud-first': '保持你选的 API 服务商；本地模型仅作为可选。',
+    'local-first': '本地模型就绪时替代默认服务商；你显式选过的服务商不会被替换。',
+    'local-only': '本地就绪时一律用本地；未就绪时退回已保存的服务商。',
+  },
   reason: zhReason,
 }
 

@@ -39,7 +39,7 @@ import {
   type Stroke,
 } from './mark'
 import { renderOps } from './render'
-import { renderDocument, rasterLayer, type LayerDoc } from './layers'
+import { renderDocument, rasterLayer, splitOps, type LayerDoc } from './layers'
 import { ExportDialog, NewCanvasDialog, SizeDialog, type ExportChoice } from './dialogs'
 import { CROP_CURSOR, paintCropBox, pickCropHandle, resizeCrop, type CropHandle } from './crop-frame'
 import { Icon } from './icons'
@@ -249,13 +249,16 @@ export function App(): React.JSX.Element {
    */
   const layerDoc = useMemo<LayerDoc | null>(() => {
     if (!source) return null
-    const layer = rasterLayer(source, sourceSize, file?.name ?? '背景', comparing ? ops : effectiveOps)
+    // geometry ops belong to the canvas, pixel ops to the layer: with one layer the
+    // picture is identical, and the split is what a second layer will rely on
+    const split = splitOps(comparing ? ops : effectiveOps)
+    const layer = rasterLayer(source, sourceSize, file?.name ?? '背景', split.layerOps)
     return {
       size: sourceSize,
       dpi: 72,
       nodes: [layer],
       activeId: layer.id,
-      docOps: [],
+      docOps: split.docOps,
       selection: null,
     }
   }, [source, sourceSize, file, comparing, ops, effectiveOps])

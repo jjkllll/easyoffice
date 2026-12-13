@@ -58,6 +58,7 @@ import type { AiPageSetupAccess } from './page-setup'
 import type { AiNotesAccess } from './note-ops'
 import { createDocsSkill } from './docs-skill'
 import '@easyoffice/ui/macro-bar.css'
+import { isLocalEndpointFailure } from '../../../../../packages/local-models/src'
 import { MacroBar } from '../macros/MacroBar'
 import { createMacroSkill } from '../macros/create-macro-skill'
 import { runDocsMacro } from '../macros/host'
@@ -1673,7 +1674,26 @@ export function AiPanel({
                 />
               )}
               {entry.error && (
-                <div className="ai-msg-error">{t('aiErrorPrefix', { error: entry.error })}</div>
+                <div className="ai-msg-error">
+                  {t('aiErrorPrefix', { error: entry.error })}
+                  {isLocalEndpointFailure({
+                    endpointId: settingsRef.current.customEndpoint,
+                    error: entry.error,
+                  }) && (
+                    <button
+                      className="ai-login-btn"
+                      onClick={() => {
+                        // leaving the local endpoint is the user's call, never silent
+                        void MODEL_BRIDGE.setSettings({
+                          ...settingsRef.current,
+                          provider: 'genspark',
+                        })
+                      }}
+                    >
+                      本地模型未运行，切换到云端
+                    </button>
+                  )}
+                </div>
               )}
               {entry.loginRequired && (
                 <button className="ai-login-btn" onClick={() => void window.desktop.aiGskLogin()}>

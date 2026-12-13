@@ -25,6 +25,8 @@ export type {
   AiTokenUsage,
   GenSparkAccountStatus,
   LegacyAiSettings,
+  AiLocalLlmSettings,
+  AiLocalPriority,
 } from './types'
 export {
   AI_PROVIDERS,

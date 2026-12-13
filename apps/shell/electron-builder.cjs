@@ -657,6 +657,17 @@ const config = {
       from: 'build/THIRD-PARTY-NOTICES.txt',
       to: 'THIRD-PARTY-NOTICES.txt',
     },
+    // Local LLM runtime (tools/fetch-llama-runtime.mjs). Optional on purpose:
+    // a source checkout without the fetch still packages, and the settings page
+    // then asks for a llama-server path instead of shipping a dead button.
+    ...(existsSync('build/llama')
+      ? [
+          {
+            from: 'build/llama',
+            to: 'llama',
+          },
+        ]
+      : []),
     {
       from: '../../node_modules/electron/dist/LICENSES.chromium.html',
       to: 'LICENSES.chromium.html',

@@ -48,7 +48,9 @@
     "licenses": "node tools/check-licenses.mjs",
     "dist:mac": "npm run notices && npm run build:all && npm run native:build:universal -w @easyoffice/sheets && npm run dist:mac -w @easyoffice/shell",
     "dist:win": "npm run notices && npm run build:all && npm run dist:win -w @easyoffice/shell",
-    "dist:linux": "npm run notices && npm run build:all && npm run dist:linux -w @easyoffice/shell"
+    "dist:linux": "npm run notices && npm run build:all && npm run dist:linux -w @easyoffice/shell",
+    "fetch:llama": "node tools/fetch-llama-runtime.mjs",
+    "check:llama": "node tools/check-llama-runtime.mjs"
   },
   "dependencies": {
     "ws": "^8.23.1"

@@ -287,6 +287,18 @@ GPU 部分卸载 : 系数 0.5–0.7     → 每降一档，预计速度按比例
 | 设置页文案（zh/en，其余回退英文）                                                          | `apps/shell/src/renderer/src/llm-labels.ts`    |
 | 大语言模型分区 + 两个子标签（23 语言文案）                                                 | `SettingsModal.tsx` / `strings.ts`             |
 
+### 12.1 内置运行时怎么来（P5 补充）
+
+```bash
+node tools/fetch-llama-runtime.mjs   # 下载到 apps/shell/build/llama/<platform>-<arch>/
+node tools/check-llama-runtime.mjs   # CI 冒烟：存在就必须能 --version
+```
+
+`tools/llama-runtime.json` 固定版本与每个平台资产的 sha256。**摘要为空时脚本拒绝安装**并打印观测值，
+需要人工核对后提交——自动下载未经验证的二进制正是本地模型页要避免的供应链漏洞。
+electron-builder 只在 `apps/shell/build/llama` 存在时附带该目录；没有构建照常出包，
+设置页则退化为"请指定 llama-server 路径"。
+
 ## 十二、本地模型之间互不冲突（LLM / 语音 / 抠图 / 生图）
 
 四类本地模型将来会同时存在，必须在**第一天就把资源边界定死**，否则后加一类就要迁移。

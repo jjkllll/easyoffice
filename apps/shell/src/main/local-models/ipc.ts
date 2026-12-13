@@ -3,7 +3,11 @@ import { availableParallelism, cpus, totalmem } from 'node:os'
 import { execFile } from 'node:child_process'
 import { statfsSync } from 'node:fs'
 import { probeMachine, type MachineProfile } from '../../../../../packages/local-models/src'
-import { LLM_CATALOG, type DownloadSource } from '../../../../../packages/local-models/src'
+import {
+  LLM_CATALOG,
+  setLocalReadinessProbe,
+  type DownloadSource,
+} from '../../../../../packages/local-models/src'
 import {
   installModel,
   installedModels,
@@ -14,6 +18,7 @@ import {
 } from './download'
 import {
   localApiKey,
+  resolveRuntime,
   openModelsFolder,
   runningInfo,
   runtimeLogTail,
@@ -22,6 +27,8 @@ import {
   smokeChat,
   startRuntime,
   stopRuntime,
+  readMeasured,
+  recordMeasured,
 } from './runtime'
 
 /**
@@ -83,7 +90,19 @@ function broadcast(channel: string, payload: unknown): void {
   }
 }
 
+/**
+ * "Local is ready" = a model is installed and the runtime executable exists.
+ * Registered once for the whole app so the settings handler can ask without
+ * touching Electron or spawning anything.
+ */
+function localModelReady(): boolean {
+  const runtime = resolveRuntime('')
+  if (runtime === 'missing') return false
+  return installedModels().length > 0
+}
+
 export function registerLocalModelIpc(): void {
+  setLocalReadinessProbe(localModelReady)
   ipcMain.handle('local-models:machine', () => cached ?? probeThisMachine())
   ipcMain.handle('local-models:reprobe', () => {
     cached = null
@@ -175,6 +194,7 @@ export function registerLocalModelIpc(): void {
   })
 
   ipcMain.handle('local-models:runtime-log', () => runtimeLogTail())
+  ipcMain.handle('local-models:measured', () => readMeasured())
 
   /** What the settings page needs to write the endpoint declaration. */
   ipcMain.handle('local-models:endpoint', () => {
@@ -238,6 +258,8 @@ export function registerLocalModelIpc(): void {
     if (info) {
       const smoke = await smokeChat()
       stages.push({ stage: 'chat', ok: smoke.ok, detail: smoke.detail })
+      // a real measurement replaces the estimate in the recommendation
+      if (smoke.ok && smoke.tokPerSec !== undefined) recordMeasured(modelId, smoke.tokPerSec)
     }
     if (started) stopRuntime()
     return { ok: stages.every((stage) => stage.ok), stages }

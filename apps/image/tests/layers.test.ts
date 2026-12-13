@@ -13,6 +13,16 @@ import {
   paintableLayers,
   rasterLayer,
   replaceNode,
+  splitOps,
+  addNode,
+  cloneNode,
+  removeNode,
+  countLayers,
+  moveNode,
+  moveIntoGroup,
+  moveOutOfGroup,
+  updateNode,
+  type LayerNode,
 } from '../src/renderer/src/layers'
 
 /**
@@ -130,5 +140,88 @@ describe('masks', () => {
     const pixels = new Uint8ClampedArray([1, 2, 3, 255, 1, 2, 3, 255])
     applyMaskToPixels(pixels, { alpha: new Uint8Array([0, 0]), width: 2, height: 1, enabled: true })
     expect([...pixels]).toEqual([1, 2, 3, 0, 1, 2, 3, 0])
+  })
+})
+
+describe('canvas ops vs layer ops', () => {
+  it('keeps geometry on the document and pixels on the layer', () => {
+    const split = splitOps([
+      { kind: 'crop', rect: { x: 0, y: 0, width: 10, height: 10 } },
+      { kind: 'adjust', params: {} as never },
+      { kind: 'rotate', turns: 1 },
+      { kind: 'mark', strokes: [] },
+      { kind: 'canvas', width: 10, height: 10, anchor: 'center', fill: '' },
+    ])
+    expect(split.docOps.map((op) => op.kind)).toEqual(['crop', 'rotate', 'canvas'])
+    expect(split.layerOps.map((op) => op.kind)).toEqual(['adjust', 'mark'])
+  })
+})
+
+describe('tree operations', () => {
+  const names = (nodes: LayerNode[]): string[] => flattenLayers(nodes).map((l) => l.name)
+  const tree = () => {
+    const a = rasterLayer(picture, size, 'a')
+    const b = rasterLayer(picture, size, 'b')
+    const c = rasterLayer(picture, size, 'c')
+    const group = groupLayer('组', [b, c])
+    return { a, b, c, group, nodes: [a, group] }
+  }
+
+  it('adds on top by default and at an index when asked', () => {
+    const { nodes } = tree()
+    const top = rasterLayer(picture, size, 'top')
+    expect(names(addNode(nodes, top))).toEqual(['a', 'b', 'c', 'top'])
+    const bottom = rasterLayer(picture, size, 'bottom')
+    expect(names(addNode(nodes, bottom, 0))).toEqual(['bottom', 'a', 'b', 'c'])
+  })
+
+  it('clones a group and its children with fresh ids', () => {
+    const { group } = tree()
+    const copy = cloneNode(group)
+    expect(copy.kind).toBe('group')
+    if (copy.kind !== 'group') return
+    expect(copy.id).not.toBe(group.id)
+    expect(copy.name).toBe('组 副本')
+    expect(copy.children.map((child) => child.id)).not.toEqual(group.children.map((child) => child.id))
+  })
+
+  it('removes a nested node and leaves the rest intact', () => {
+    const { nodes, c } = tree()
+    expect(names(removeNode(nodes, c.id))).toEqual(['a', 'b'])
+    expect(countLayers(nodes)).toBe(3)
+  })
+
+  it('moves a node up and down inside its own list', () => {
+    const { nodes, a, group } = tree()
+    // the list is bottom-first, so 'up' means a later index
+    expect(moveNode(nodes, a.id, 'up').map((node) => node.id)).toEqual([group.id, a.id])
+    expect(moveNode(nodes, group.id, 'down').map((node) => node.id)).toEqual([group.id, a.id])
+    // already at the edge: unchanged
+    expect(moveNode(nodes, group.id, 'up').map((node) => node.id)).toEqual([a.id, group.id])
+    expect(moveNode(nodes, a.id, 'down').map((node) => node.id)).toEqual([a.id, group.id])
+  })
+
+  it('moves a layer into a group and back out again', () => {
+    const { nodes, a, group } = tree()
+    const inside = moveIntoGroup(nodes, a.id, group.id)
+    expect(inside).toHaveLength(1)
+    expect(names(inside)).toEqual(['b', 'c', 'a'])
+    const outside = moveOutOfGroup(inside, a.id)
+    expect(names(outside)).toEqual(['b', 'c', 'a'])
+    expect(outside.map((node) => node.id)).toEqual([group.id, a.id])
+  })
+
+  it('refuses to move a group into itself', () => {
+    const { nodes, group } = tree()
+    expect(names(moveIntoGroup(nodes, group.id, group.id))).toEqual(['a', 'b', 'c'])
+  })
+
+  it('patches one node property without touching the others', () => {
+    const { nodes, b } = tree()
+    const patched = updateNode(nodes, b.id, { opacity: 0.5, blend: 'multiply' })
+    const hit = findNode(patched, b.id)
+    expect(hit?.opacity).toBe(0.5)
+    expect(hit?.kind === 'raster' ? hit.blend : null).toBe('multiply')
+    expect(findNode(nodes, b.id)?.opacity).toBe(1)
   })
 })

@@ -11,7 +11,10 @@ import {
 } from '../../../../../packages/local-models/src'
 import type { TFunc } from './locale'
 import { upsertCustomEndpoint } from '@easyoffice/ai-provider/browser'
+import type { AiLocalPriority } from '@easyoffice/ai-provider/browser'
 import { llmFill, llmLabels } from './llm-labels'
+
+type LocalPriority = AiLocalPriority
 
 /** The endpoint this page owns in ai-settings.json. */
 const LOCAL_ENDPOINT_ID = 'local-llama'
@@ -57,6 +60,7 @@ interface LocalModelsApi {
   }): Promise<{ baseUrl: string; apiKey: string; alias: string }>
   stopRuntime(): Promise<void>
   runtimeLog(): Promise<string[]>
+  measured(): Promise<Record<string, number>>
   endpoint(): Promise<{ baseUrl: string; apiKey: string; model: string; running: boolean }>
   test(input: { modelId: string; context?: number }): Promise<{
     ok: boolean
@@ -101,6 +105,8 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
   const [progress, setProgress] = useState<ProgressEvent | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [runtime, setRuntime] = useState<RuntimeStatus | null>(null)
+  const [priority, setPriority] = useState<LocalPriority>('local-first')
+  const [measured, setMeasured] = useState<Record<string, number>>({})
   const [execPath, setExecPath] = useState('')
   const [testingRuntime, setTestingRuntime] = useState(false)
   const [testResult, setTestResult] = useState<Array<{
@@ -123,9 +129,16 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
       setMachine(reprobe ? await bridge.reprobe() : await bridge.machine())
       setInstalled(await bridge.installed())
       setRuntime(await bridge.runtimeStatus())
+      setMeasured(await bridge.measured())
     } finally {
       setProbing(false)
     }
+  }, [])
+
+  useEffect(() => {
+    void window.aiOffice?.getAiSettings?.().then((settings) => {
+      if (settings?.localLlm?.priority) setPriority(settings.localLlm.priority)
+    })
   }, [])
 
   useEffect(() => {
@@ -147,8 +160,8 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
   }, [load])
 
   const rec: Recommendation | null = useMemo(
-    () => (machine ? recommend(machine, LLM_CATALOG) : null),
-    [machine],
+    () => (machine ? recommend(machine, LLM_CATALOG, measured) : null),
+    [machine, measured],
   )
   const budget = useMemo(() => (machine ? budgetFor(machine) : null), [machine])
   const isInstalled = (id: string): boolean => installed.some((entry) => entry.id === id)
@@ -557,7 +570,28 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
         <div className="set-llm-card-head">
           <h3>{labels.priority}</h3>
         </div>
-        <p className="set-llm-note">{labels.priorityNote}</p>
+        <div className="set-llm-row">
+          <select
+            className="set-llm-select"
+            value={priority}
+            onChange={(event) => {
+              const next = event.target.value as LocalPriority
+              setPriority(next)
+              void (async () => {
+                const office = window.aiOffice
+                if (!office?.getAiSettings || !office.setAiSettings) return
+                const settings = await office.getAiSettings()
+                await office.setAiSettings({ ...settings, localLlm: { priority: next } })
+              })()
+            }}
+          >
+            <option value="cloud-only">{labels.priorityCloudOnly}</option>
+            <option value="cloud-first">{labels.priorityCloudFirst}</option>
+            <option value="local-first">{labels.priorityLocalFirst}</option>
+            <option value="local-only">{labels.priorityLocalOnly}</option>
+          </select>
+        </div>
+        <p className="set-llm-note">{labels.priorityHint[priority] ?? labels.priorityNote}</p>
       </section>
 
       <section className="set-llm-card">

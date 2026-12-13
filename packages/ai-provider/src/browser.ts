@@ -9,6 +9,8 @@ export type {
   AiProviderId,
   AiProviderMeta,
   AiSettings,
+  AiLocalLlmSettings,
+  AiLocalPriority,
   CodexModelCatalog,
 } from './types'
 export {
