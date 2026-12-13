@@ -10,7 +10,7 @@ import {
   type Rect,
   type Size,
 } from './document'
-import { blankCanvas, DEFAULT_DPI } from './units'
+import { blankCanvas, DEFAULT_DPI, resolveCanvasSize } from './units'
 import { autoEnhance, isNeutral, NEUTRAL, type AdjustParams } from './adjust'
 import { AdjustPanel } from './AdjustPanel'
 import { FilterPanel } from './FilterPanel'
@@ -55,6 +55,7 @@ import {
   editsMask,
   maskAlphaFromCoverage,
   blendToComposite,
+  clampOpacity,
   flattenLayers,
   updateNode,
   withMask,
@@ -1487,6 +1488,40 @@ export function App(): React.JSX.Element {
     return () => off?.()
   }, [exportAs])
 
+  /** the stack as rows, top first — the same shape photo_info reports */
+  const layerRows = useCallback(
+    () =>
+      (() => {
+        const rows: Array<{
+          name: string
+          kind: 'layer' | 'group'
+          visible: boolean
+          locked: string
+          opacity: number
+          blend: string
+          mask: boolean
+        }> = []
+        const walk = (nodes: LayerNode[], depth: number) => {
+          for (let i = nodes.length - 1; i >= 0; i--) {
+            const node = nodes[i]!
+            rows.push({
+              name: `${'  '.repeat(depth)}${node.name}`,
+              kind: node.kind === 'group' ? 'group' : 'layer',
+              visible: node.visible,
+              locked: node.locked,
+              opacity: node.opacity,
+              blend: node.blend,
+              mask: node.kind === 'raster' && Boolean(node.mask),
+            })
+            if (node.kind === 'group') walk(node.children, depth + 1)
+          }
+        }
+        walk(bakeActiveLayer(), 0)
+        return rows
+      })(),
+    [bakeActiveLayer],
+  )
+
   /** every AI tool lands on an existing command: no second editing path */
   const aiHost: ImageSkillHost = {
     describeDocument: () =>
@@ -1510,6 +1545,121 @@ export function App(): React.JSX.Element {
       return def.description
     },
     commandIds: () => IMAGE_COMMAND_IDS,
+    /** a blank document from a sentence: the units module converts it to pixels */
+    newCanvas: async (request) => {
+      const unit = request.unit ?? 'px'
+      const dpi = request.dpi ?? DEFAULT_DPI
+      const resolved = resolveCanvasSize({
+        width: request.width,
+        height: request.height,
+        unit,
+        dpi,
+      })
+      if (!resolved.ok) return resolved.error
+      createCanvasDoc(
+        { width: resolved.width, height: resolved.height },
+        dpi,
+        request.background ?? '',
+      )
+      return `新建画布 ${resolved.width} × ${resolved.height}（${request.width}×${request.height} ${unit} @${dpi}dpi）`
+    },
+    layers: () => {
+      const rows: Array<{
+        name: string
+        kind: 'layer' | 'group'
+        visible: boolean
+        locked: string
+        opacity: number
+        blend: string
+        hasMask: boolean
+        active: boolean
+      }> = []
+      const walk = (nodes: LayerNode[], depth: number) => {
+        for (let i = nodes.length - 1; i >= 0; i--) {
+          const node = nodes[i]!
+          rows.push({
+            name: `${'  '.repeat(depth)}${node.name}`,
+            kind: node.kind === 'group' ? 'group' : 'layer',
+            visible: node.visible,
+            locked: node.locked,
+            opacity: node.opacity,
+            blend: node.blend,
+            hasMask: node.kind === 'raster' && Boolean(node.mask),
+            active: node.id === activeLayerId,
+          })
+          if (node.kind === 'group') walk(node.children, depth + 1)
+        }
+      }
+      walk(bakeActiveLayer(), 0)
+      return rows
+    },
+    layerCommand: async (action, options) => {
+      switch (action) {
+        case 'new':
+          addLayer()
+          return '已新建图层'
+        case 'duplicate':
+          duplicateLayer()
+          return '已复制图层'
+        case 'delete':
+          deleteLayer()
+          return '已删除图层'
+        case 'up':
+        case 'down':
+          if (activeLayerId) {
+            commitLayers(
+              moveNode(bakeActiveLayer(), activeLayerId, action),
+              activeLayerId,
+              action === 'up' ? '上移图层' : '下移图层',
+            )
+          }
+          return action === 'up' ? '已上移' : '已下移'
+        case 'group':
+          addGroup()
+          return '已新建图层组'
+        case 'ungroup':
+          if (activeLayerId) {
+            commitLayers(moveOutOfGroup(bakeActiveLayer(), activeLayerId), activeLayerId, '移出组')
+          }
+          return '已移出组'
+        case 'mergeDown':
+          mergeDown()
+          return '已向下合并'
+        case 'mergeVisible':
+          mergeVisible()
+          return '已合并可见图层'
+        case 'flatten':
+          flattenImage()
+          return '已拼合图像'
+        case 'maskAdd':
+        case 'maskDelete':
+        case 'maskToggle': {
+          const active = bakeActiveLayer().find((node) => node.id === activeLayerId)
+          if (!active || active.kind !== 'raster') return '当前层不是像素图层'
+          if (action === 'maskToggle' || (action === 'maskAdd' && !active.mask) || (action === 'maskDelete' && active.mask)) {
+            toggleMask()
+          }
+          return active.mask ? '蒙版已处理' : '蒙版已添加'
+        }
+        default:
+          return `未知的图层操作：${action}`
+      }
+    },
+    layerState: async (options) => {
+      const stacks = bakeActiveLayer()
+      const target = options.name
+        ? flattenLayers(stacks).find((layer) => layer.name === options.name)
+        : stacks.find((node) => node.id === activeLayerId)
+      if (!target) return '找不到这个图层'
+      const patch: Partial<RasterLayer> = {}
+      if (options.visible !== undefined) patch.visible = options.visible
+      if (options.locked !== undefined) patch.locked = options.locked as RasterLayer['locked']
+      if (options.opacity !== undefined) patch.opacity = clampOpacity(options.opacity)
+      if (options.blend !== undefined) patch.blend = options.blend as RasterLayer['blend']
+      if (options.name !== undefined) patch.name = options.name
+      setLayers((current) => updateNode(current, target.id, patch))
+      return `已更新 ${target.name}`
+    },
     info: async () => ({
       width: docSize.width,
       height: docSize.height,
@@ -1520,6 +1670,9 @@ export function App(): React.JSX.Element {
       filter: { preset: filterPreset, strength: filterStrength },
       strokes: strokes.length,
       history: history.length,
+      // the stack, so the model knows which layer it is editing and what is locked
+      layers: layerRows(),
+      activeLayer: bakeActiveLayer().find((node) => node.id === activeLayerId)?.name ?? null,
     }),
     adjust: async (param, value) => {
       setAdjust((current) => ({ ...current, [param]: value }))
@@ -1598,6 +1751,39 @@ export function App(): React.JSX.Element {
     showImagePanel: () => setSideTab('image'),
     newCanvas: () => setDialog('newCanvas'),
     properties: () => setDialog('properties'),
+    layer: (action) => {
+      switch (action) {
+        case 'new':
+          return addLayer()
+        case 'duplicate':
+          return duplicateLayer()
+        case 'delete':
+          return deleteLayer()
+        case 'up':
+        case 'down':
+          return activeLayerId
+            ? commitLayers(
+                moveNode(bakeActiveLayer(), activeLayerId, action),
+                activeLayerId,
+                action === 'up' ? '上移图层' : '下移图层',
+              )
+            : undefined
+        case 'group':
+          return addGroup()
+        case 'ungroup':
+          return activeLayerId
+            ? commitLayers(moveOutOfGroup(bakeActiveLayer(), activeLayerId), activeLayerId, '移出组')
+            : undefined
+        case 'mergeDown':
+          return mergeDown()
+        case 'mergeVisible':
+          return mergeVisible()
+        case 'flatten':
+          return flattenImage()
+        case 'maskToggle':
+          return toggleMask()
+      }
+    },
     batch: () => setDialog('batch'),
     showShortcuts: () => setDialog('shortcuts'),
     signature: () => setDialog('signature'),

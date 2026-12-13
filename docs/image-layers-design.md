@@ -537,3 +537,36 @@ renderRaster(layer, scale):
 | P6 框选 + 本地生图预留插桩 | ❌ 未做 |
 | P7 AI 工具与命令总线 | ❌ 未做（`new-canvas`/`properties`/`layer-*` 命令已存在一部分） |
 | P8 验收 | 部分（已有 3 条 e2e：图层、蒙版、撤销/拼合） |
+### P7 完成：AI 能用一句话操作图层
+
+新增 4 个工具（`ai-skill.ts`），每个都落到与面板按钮同一条动作上：
+
+| 工具 | 参数 | 落点 |
+|---|---|---|
+| `photo_new_canvas` | `width`/`height`/`unit`(px\|mm\|cm\|in)/`dpi`/`background` | `createCanvasDoc`（走 units 换算与 20000px 上限） |
+| `photo_layers` | — | 读出图层栈（顶→底，含组缩进、显隐/锁/不透明度/混合/蒙版/是否当前） |
+| `photo_layer` | `action`：new / duplicate / delete / up / down / group / ungroup / mergeDown / mergeVisible / flatten / maskAdd / maskDelete / maskToggle | `addLayer`/`duplicateLayer`/`deleteLayer`/`moveNode`/`addGroup`/`moveOutOfGroup`/`mergeDown`/`mergeVisible`/`flattenImage`/`toggleMask` —— **全部可撤销** |
+| `photo_layer_state` | `name?`、`visible`、`locked`(none/all/position/alpha)、`opacity`、`blend` | `updateNode` |
+
+`photo_info` 现在带 `layers`（同上面板行）与 `activeLayer`，模型知道自己在哪层、哪层被锁。
+
+**命令总线**：新增 11 条命令（`layer-new`、`layer-duplicate`、`layer-delete`、`layer-up`、`layer-down`、`layer-group-new`、`layer-ungroup`、`layer-merge-down`、`layer-merge-visible`、`layer-flatten`、`layer-mask-toggle`），AI 也能 `run_command` 直接触发。
+
+**提示词**：新增第 7 条 —— 图层相关请求先 `photo_layers` 再动手；画布级工具影响所有层、像素工具只影响当前层；新建空白文档用 `photo_new_canvas` 并按用户说的单位；回复时用图层名字说明改了哪层。
+
+**验证**
+
+| 检查 | 结果 |
+|---|---|
+| 图片全量单测 | **126 通过**（新增 3 条 agent 路径：mm 单位新建画布透传、未知 action 拒绝且不调用 host、图层属性一句话一次调用） |
+| `npm run check:ai-coverage` | **通过**（图片命令从 31 增到 42，全部有通路） |
+| typecheck / build | 通过 |
+
+### 方案剩余
+
+| 阶段 | 状态 |
+|---|---|
+| P1–P5、P7 | ✅ |
+| P6 框选 + 本地生图预留插桩 | ❌ |
+| P8 验收 | 已有 4 条 e2e（图层、蒙版、撤销/拼合、侧栏/属性）+ 3 条 agent 单测；组的 e2e 未做 |
+| 未做的小项 | 拖拽排序、只看蒙版（Alt）、蒙版缩略图 |

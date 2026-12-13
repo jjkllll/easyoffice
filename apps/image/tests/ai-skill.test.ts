@@ -34,6 +34,10 @@ function host(): ImageSkillHost & { calls: Array<[string, ...unknown[]]> } {
     info: vi.fn(async () => ({ width: 10, height: 20 })),
     runCommand: record('runCommand'),
     commandIds: () => ['fit', 'panel-mark'],
+    newCanvas: record('newCanvas'),
+    layers: () => [],
+    layerCommand: record('layerCommand'),
+    layerState: record('layerState'),
   }
 }
 
@@ -46,6 +50,10 @@ describe('the image editor agent skill', () => {
     expect(names).toEqual([
       'list_commands',
       'run_command',
+      'photo_new_canvas',
+      'photo_layers',
+      'photo_layer',
+      'photo_layer_state',
       'photo_info',
       'photo_adjust',
       'photo_auto_enhance',
@@ -152,5 +160,43 @@ describe('the image editor agent skill', () => {
     // the double reports 10x20, so half is 5x10
     expect(h.calls).toEqual([['resize', 5, 10]])
     expect(r.mutated).toBe(true)
+  })
+})
+
+describe('one sentence, a layered document (agent path)', () => {
+  it('creates a canvas in millimetres and adds a layer', async () => {
+    const h = host()
+    const skill = createImageSkill(h)
+    const canvas = await skill.executeTool(
+      call('photo_new_canvas', { width: 210, height: 297, unit: 'mm', dpi: 300, background: '#ffffff' }),
+    )
+    expect(canvas.isError).toBeFalsy()
+    // both size and unit reach the host untouched; the host converts and clamps
+    expect(h.calls[0]?.[0]).toBe('newCanvas')
+    expect(h.calls[0]?.[1]).toMatchObject({ width: 210, height: 297, unit: 'mm', dpi: 300 })
+
+    const layer = await skill.executeTool(call('photo_layer', { action: 'new' }))
+    expect(layer.mutated).toBe(true)
+    expect(h.calls[1]?.[0]).toBe('layerCommand')
+    expect(h.calls[1]?.[1]).toBe('new')
+  })
+
+  it('refuses an unknown layer action instead of guessing', async () => {
+    const h = host()
+    const skill = createImageSkill(h)
+    const result = await skill.executeTool(call('photo_layer', { action: 'sparkle' }))
+    expect(result.isError).toBe(true)
+    expect(h.calls).toEqual([])
+  })
+
+  it('turns a sentence about a layer property into one state call', async () => {
+    const h = host()
+    const skill = createImageSkill(h)
+    const result = await skill.executeTool(
+      call('photo_layer_state', { visible: false, opacity: 0.5, blend: 'multiply' }),
+    )
+    expect(h.calls[0]?.[0]).toBe('layerState')
+    expect(h.calls[0]?.[1]).toMatchObject({ visible: false, opacity: 0.5, blend: 'multiply' })
+    expect(result.mutated).toBeFalsy()
   })
 })

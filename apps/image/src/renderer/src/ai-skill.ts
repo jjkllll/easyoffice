@@ -8,6 +8,7 @@ import type { AgentSkill, AgentToolCall, AgentToolDef, ToolExecution } from '@ea
 import { ADJUST_CONTROLS, NEUTRAL, type AdjustParams } from './adjust'
 import { FILTER_PRESETS } from './filters'
 import { EXPORT_FORMATS, type ExportFormat } from './export'
+import { BLEND_MODES } from './layers'
 
 export interface ImageSkillHost {
   /** one line about the open picture, for the per-turn context */
@@ -38,6 +39,54 @@ export interface ImageSkillHost {
   redo(): Promise<string>
   reset(): Promise<string>
   info(): Promise<Record<string, unknown>>
+  /** a blank document sized in the unit the user spoke; returns what was created */
+  newCanvas(request: {
+    width: number
+    height: number
+    unit?: 'px' | 'mm' | 'cm' | 'in'
+    dpi?: number
+    background?: string
+  }): Promise<string>
+  /** the layer stack, top first, with what the model needs to talk about it */
+  layers(): Array<{
+    name: string
+    kind: 'layer' | 'group'
+    visible: boolean
+    locked: string
+    opacity: number
+    blend: string
+    hasMask: boolean
+    active: boolean
+  }>
+  /**
+   * One layer-stack command. Actions mirror the panel's buttons, so a sentence and
+   * a click take the same path.
+   */
+  layerCommand(
+    action:
+      | 'new'
+      | 'duplicate'
+      | 'delete'
+      | 'up'
+      | 'down'
+      | 'group'
+      | 'ungroup'
+      | 'mergeDown'
+      | 'mergeVisible'
+      | 'flatten'
+      | 'maskAdd'
+      | 'maskDelete'
+      | 'maskToggle',
+    options?: { name?: string },
+  ): Promise<string>
+  /** visible / locked / opacity / blend / name on the active (or named) layer */
+  layerState(options: {
+    name?: string
+    visible?: boolean
+    locked?: string
+    opacity?: number
+    blend?: string
+  }): Promise<string>
 }
 
 const NONE = { type: 'object', properties: {} } as const
@@ -68,6 +117,12 @@ const SYSTEM_PROMPT = `You edit pictures in EasyOffice 图片 through the editor
    panel, resetting all adjustments. Never tell the user to click a button you can run; when a
    command only opens a panel, say what to do there (e.g. "标记面板已打开，选好画笔后可以直接在图上画").
 6. "缩小一半" is photo_resize percent 50; "长边不超过 1920" is photo_export maxSide 1920.
+7. Layers: every edit lands on the ACTIVE layer. Call photo_layers first when the request is about
+   layers ("在上面再加一层", "把这个图层隐藏", "合并可见", "加个蒙版"), then photo_layer / photo_layer_state.
+   Canvas-level tools (crop / rotate / flip / canvas size) change all layers at once; adjust / filter /
+   mark / cutout only the active one. A blank document is photo_new_canvas with the unit the user said
+   (px, mm, cm, in; mm/cm/in use dpi, default 72). Layer-stack changes are undoable; say which layer you
+   touched in your reply, by name.
 7. Answer in the user's language.`
 
 /** tools that need one enum-ish value, so the model cannot invent names */
@@ -97,6 +152,75 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
         type: 'object',
         properties: { id: { type: 'string' } },
         required: ['id'],
+      },
+    },
+    {
+      name: 'photo_new_canvas',
+      description:
+        'Start a blank document (replacing what is open). width/height are given in unit (px by default; mm/cm/in need dpi, default 72); background is "" for transparent, "#ffffff" for white, or a hex colour.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          width: { type: 'number' },
+          height: { type: 'number' },
+          unit: { type: 'string', enum: ['px', 'mm', 'cm', 'in'] },
+          dpi: { type: 'number' },
+          background: { type: 'string' },
+        },
+        required: ['width', 'height'],
+      },
+    },
+    {
+      name: 'photo_layers',
+      description: 'List the layer stack (top first): name, kind, visibility, lock, opacity, blend, mask, which one is active.',
+      inputSchema: { ...NONE },
+    },
+    {
+      name: 'photo_layer',
+      description:
+        'Change the layer stack, exactly like the panel buttons: new (blank layer above the active one), duplicate, delete, up, down, group (new group), ungroup (lift the active layer out of its group), mergeDown, mergeVisible, flatten, maskAdd, maskDelete, maskToggle. Everything is undoable except mask painting.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: {
+            type: 'string',
+            enum: [
+              'new',
+              'duplicate',
+              'delete',
+              'up',
+              'down',
+              'group',
+              'ungroup',
+              'mergeDown',
+              'mergeVisible',
+              'flatten',
+              'maskAdd',
+              'maskDelete',
+              'maskToggle',
+            ],
+          },
+          name: { type: 'string', description: 'name for a new or renamed layer' },
+        },
+        required: ['action'],
+      },
+    },
+    {
+      name: 'photo_layer_state',
+      description:
+        'Set properties on the active layer (or the one named): visible, locked (none/all/position/alpha), opacity 0..1, blend (normal/multiply/screen/overlay/darken/lighten/add/difference), name.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'which layer; omit for the active one' },
+          visible: { type: 'boolean' },
+          locked: { type: 'string', enum: ['none', 'all', 'position', 'alpha'] },
+          opacity: { type: 'number' },
+          blend: {
+            type: 'string',
+            enum: BLEND_MODES,
+          },
+        },
       },
     },
     { name: 'photo_info', description: 'Report the open picture: size, format, adjustments, marks.', inputSchema: { ...NONE } },
@@ -241,6 +365,65 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
             }
           }
           return { output: await host.runCommand(id), mutated: true, summary: `执行 ${id}` }
+        }
+        case 'photo_new_canvas': {
+          const unit =
+            input.unit === 'mm' || input.unit === 'cm' || input.unit === 'in' ? input.unit : 'px'
+          const result = await host.newCanvas({
+            width: Number(input.width),
+            height: Number(input.height),
+            unit,
+            ...(Number.isFinite(Number(input.dpi)) ? { dpi: Number(input.dpi) } : {}),
+            ...(typeof input.background === 'string' ? { background: input.background } : {}),
+          })
+          return { output: result, mutated: true, summary: '新建画布' }
+        }
+        case 'photo_layers':
+          return {
+            output: JSON.stringify(host.layers(), null, 0),
+            summary: '读取图层',
+          }
+        case 'photo_layer': {
+          const action = String(input.action ?? '')
+          const allowed = [
+            'new',
+            'duplicate',
+            'delete',
+            'up',
+            'down',
+            'group',
+            'ungroup',
+            'mergeDown',
+            'mergeVisible',
+            'flatten',
+            'maskAdd',
+            'maskDelete',
+            'maskToggle',
+          ]
+          if (!allowed.includes(action)) {
+            return { output: `unknown layer action: ${action}`, isError: true, summary: '参数无效' }
+          }
+          const result = await host.layerCommand(
+            action as Parameters<ImageSkillHost['layerCommand']>[0],
+            typeof input.name === 'string' ? { name: input.name } : undefined,
+          )
+          return { output: result, mutated: true, summary: `图层：${action}` }
+        }
+        case 'photo_layer_state': {
+          const locked =
+            input.locked === 'all' || input.locked === 'position' || input.locked === 'alpha'
+              ? input.locked
+              : input.locked === 'none'
+                ? 'none'
+                : undefined
+          const result = await host.layerState({
+            ...(typeof input.name === 'string' ? { name: input.name } : {}),
+            ...(typeof input.visible === 'boolean' ? { visible: input.visible } : {}),
+            ...(locked ? { locked } : {}),
+            ...(Number.isFinite(Number(input.opacity)) ? { opacity: Number(input.opacity) } : {}),
+            ...(typeof input.blend === 'string' ? { blend: input.blend } : {}),
+          })
+          return { output: result, summary: '更新图层属性' }
         }
         case 'photo_info':
           return { output: JSON.stringify(await host.info()), summary: '读取图片信息' }

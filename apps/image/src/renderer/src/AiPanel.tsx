@@ -111,6 +111,10 @@ export function ImageAiPanel({
           // the ribbon's own callbacks: run_command reaches every entry
           runCommand: (id) => hostRef.current.runCommand(id),
           commandIds: () => hostRef.current.commandIds(),
+          newCanvas: (request) => hostRef.current.newCanvas(request),
+          layers: () => hostRef.current.layers(),
+          layerCommand: (action, options) => hostRef.current.layerCommand(action, options),
+          layerState: (options) => hostRef.current.layerState(options),
         }),
         events: {
           onText: (text: string) => {

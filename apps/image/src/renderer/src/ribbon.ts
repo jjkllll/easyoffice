@@ -80,6 +80,21 @@ export interface RibbonContext {
   newCanvas: () => void
   /** file properties: size, bytes and EXIF */
   properties: () => void
+  /** the layer-stack actions the panel buttons and the agent share */
+  layer: (
+    action:
+      | 'new'
+      | 'duplicate'
+      | 'delete'
+      | 'up'
+      | 'down'
+      | 'group'
+      | 'ungroup'
+      | 'mergeDown'
+      | 'mergeVisible'
+      | 'flatten'
+      | 'maskToggle',
+  ) => void
   open: () => void
   exportAs: () => void
   undo: () => void
