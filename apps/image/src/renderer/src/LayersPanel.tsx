@@ -18,6 +18,7 @@ export interface LayersPanelProps {
   onDuplicate(): void
   onDelete(): void
   onMergeDown(): void
+  onMergeVisible(): void
   onUp(): void
   onDown(): void
   onMoveIntoGroup(id: string): void
@@ -91,6 +92,7 @@ export function LayersPanel({
   onDuplicate,
   onDelete,
   onMergeDown,
+  onMergeVisible,
   onUp,
   onDown,
   onMoveIntoGroup,
@@ -205,6 +207,7 @@ export function LayersPanel({
                 <button
                   type="button"
                   className={`image-layer-eye${node.mask.enabled ? '' : ' off'}`}
+                  title={node.mask.enabled ? '停用蒙版' : '启用蒙版'}
                   aria-label={node.mask.enabled ? '停用蒙版' : '启用蒙版'}
                   onClick={(event) => {
                     event.stopPropagation()
@@ -252,6 +255,9 @@ export function LayersPanel({
         </button>
         <button type="button" onClick={onMergeDown} title="向下合并" disabled={!active}>
           合并
+        </button>
+        <button type="button" onClick={onMergeVisible} title="合并可见图层">
+          合理
         </button>
         <button type="button" onClick={onUp} title="上移" disabled={!active}>
           ↑

@@ -520,14 +520,15 @@ export function maskAlphaFromCoverage(
   height: number,
   coverage: (x: number, y: number) => boolean,
   base?: Uint8Array,
+  /** what a covered pixel becomes: 255 reveals (white brush), 0 hides (eraser) */
+  value = 255,
 ): Uint8Array {
   const alpha = new Uint8Array(Math.max(1, width) * Math.max(1, height))
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const index = y * width + x
       const covered = coverage(x, y)
-      // painting a mask: white reveals, so a covered pixel goes to 255
-      alpha[index] = covered ? 255 : (base?.[index] ?? 0)
+      alpha[index] = covered ? value : (base?.[index] ?? 0)
     }
   }
   return alpha

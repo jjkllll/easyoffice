@@ -445,3 +445,35 @@ renderRaster(layer, scale):
 | 真机 e2e | `image-layers` + `image-new-canvas` **2 passed (22.6s)** |
 
 **仍缺（下一步）**：画笔真正**画进蒙版**需要绘制侧判断 `editTarget`（把笔迹栅格化成 `mask.alpha`）——这一支的纯规则已就位并有测试，接线待做；另缺「只看蒙版（Alt）」「蒙版缩略图」「合并可见 / 拼合」。
+### P3 第二轮完成：蒙版可画 + 合并可见
+
+**画笔接进蒙版**（`commitStroke`）：当前层 `editTarget === 'mask'` 时，笔迹不再进 op 栈，而是
+
+```
+把这一笔 drawStroke 到同尺寸临时画布 → 取 alpha>0 作为覆盖区域
+→ maskAlphaFromCoverage(w, h, covered, 旧 alpha, 值)
+   值 = 255（颜色笔 = 显示） / 0（橡皮擦 = 遮住）
+→ updateNode(activeId, { mask: { ...mask, alpha } }) → 历史「蒙版标记」
+```
+
+**合并可见**（面板「合理」按钮）：所有可见层按 不透明度/混合 逐层合成成一张，隐藏层原样保留，历史「合并可见」。
+
+**验证**
+
+| 检查 | 结果 |
+|---|---|
+| 图片全量单测 | **126 通过** |
+| 真机 e2e `e2e/image-layer-mask.spec.ts` | **1 passed (16.5s)**：白画布 → 新建层 → 添加蒙版 → 切「操作」→ 在覆盖层上画一笔 → 历史出现 **蒙版标记**（不是「标记」）→ 切回「图层」→ 停用蒙版（按钮变「启用」）→ 删除蒙版（按钮变「添加蒙版」）→ 合并可见 → 2 行变 1 行 |
+| typecheck / build | 通过 |
+
+**e2e 踩坑两条**（写下来省下一次）
+
+1. Playwright 的 `mouse.down/move` 在 `WebContentsView` 的覆盖层上不可靠（会「Target page closed」），改为在页面内直接 `dispatchEvent(new PointerEvent(...))` 最稳；
+2. `getByTitle` 默认**子串**匹配，`新建图层` 会同时命中 `新建图层组`；行内按钮只有 `aria-label` 没有 `title` 时要用 `getByLabel`。行内蒙版按钮这轮补了 `title`。
+
+### 仍缺
+
+1. 层的增删/排序 / 合并 仍**不进撤销栈**（撤销只覆盖像素与蒙版）；
+2. 只看蒙版（Alt）、蒙版缩略图、图层蒙版与画布级 op 的联动测试；
+3. 拼合图像（flatten，含隐藏层）；
+4. AI 工具与命令总线（`photo_layer*`、`layer-mask-*`、`new-canvas` 已在命令里）。

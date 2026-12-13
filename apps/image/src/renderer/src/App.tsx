@@ -52,6 +52,10 @@ import {
   removeNode,
   renderDocument,
   splitOps,
+  editsMask,
+  maskAlphaFromCoverage,
+  blendToComposite,
+  flattenLayers,
   updateNode,
   withMask,
   withoutMask,
@@ -546,6 +550,47 @@ export function App(): React.JSX.Element {
     pushHistory(next.mask ? '添加蒙版' : '删除蒙版')
   }, [activeLayerId, bakeActiveLayer, pushHistory])
 
+  /** every visible layer flattened into one, hidden ones kept as they are */
+  const mergeVisible = useCallback(() => {
+    const baked = bakeActiveLayer()
+    const visible = flattenLayers(baked).filter((layer) => layer.visible)
+    if (visible.length < 2) {
+      setStatus('至少要有两个可见图层')
+      return
+    }
+    const size = { width: Math.max(1, sourceSize.width), height: Math.max(1, sourceSize.height) }
+    const merged = blankCanvas(size.width, size.height, '')
+    const ctx = merged.getContext('2d')
+    if (!ctx) return
+    for (const layer of visible) {
+      const paint = renderOps(layer.source, layer.sourceSize, layer.ops)
+      ctx.globalAlpha = layer.opacity
+      ctx.globalCompositeOperation = blendToComposite(layer.blend)
+      ctx.drawImage(paint, 0, 0)
+    }
+    const layer = rasterLayer(merged, size, '合并')
+    const hidden = baked.filter((node) => !visible.some((each) => each.id === node.id))
+    const next = [...hidden.filter((node) => node.kind === 'group'), layer].length ? [...hidden, layer] : [layer]
+    setLayers(next)
+    setActiveLayerId(layer.id)
+    setSource(merged)
+    setSourceSize(size)
+    setOps([])
+    setAdjust({ ...NEUTRAL })
+    setFilterPreset('original')
+    setFilterStrength(100)
+    setStrokes([])
+    committedRef.current = {
+      ops: [],
+      adjust: { ...NEUTRAL },
+      filterPreset: 'original',
+      filterStrength: 100,
+      strokes: [],
+    }
+    setUndoStack([])
+    setRedoStack([])
+    pushHistory('合并可见')
+  }, [bakeActiveLayer, pushHistory, sourceSize])
   /** merge the active layer down into the one below it, baking both into one picture */
   const mergeDown = useCallback(() => {
     const baked = bakeActiveLayer()
@@ -843,13 +888,41 @@ export function App(): React.JSX.Element {
 
   const commitStroke = useCallback(
     (stroke: Stroke) => {
+      // painting into a mask changes what shows, not the picture: the stroke is
+      // rasterised onto the mask's alpha and never enters the op stack
+      const active = layers.find((node) => node.id === activeLayerId)
+      if (active && active.kind === 'raster' && editsMask(active)) {
+        const mask = active.mask!
+        const canvas = document.createElement('canvas')
+        canvas.width = mask.width
+        canvas.height = mask.height
+        const ctx = canvas.getContext('2d')
+        if (!ctx) return
+        drawStroke(ctx, stroke, active.source)
+        const pixels = ctx.getImageData(0, 0, mask.width, mask.height).data
+        // the eraser takes coverage away; every other paint reveals
+        const reveals = stroke.paint !== 'erase'
+        const alpha = maskAlphaFromCoverage(
+          mask.width,
+          mask.height,
+          (x, y) => pixels[(y * mask.width + x) * 4 + 3]! > 0,
+          mask.alpha,
+          reveals ? 255 : 0,
+        )
+        setLayers((current) =>
+          updateNode(current, active.id, { mask: { ...mask, alpha } }),
+        )
+        pushHistory('蒙版标记')
+        setDraftStroke(null)
+        return
+      }
       commit(
         { strokes: [...committedRef.current.strokes, stroke] },
         stroke.tool === 'text' ? '添加文字' : '标记',
       )
       setDraftStroke(null)
     },
-    [commit],
+    [activeLayerId, commit, layers, pushHistory],
   )
 
   /** text metrics from a scratch context, for hit-testing placed text */
@@ -1751,6 +1824,7 @@ export function App(): React.JSX.Element {
               onDuplicate={duplicateLayer}
               onDelete={deleteLayer}
               onMergeDown={mergeDown}
+              onMergeVisible={mergeVisible}
               onUp={() => activeLayerId && setLayers((current) => moveNode(current, activeLayerId, 'up'))}
               onDown={() =>
                 activeLayerId && setLayers((current) => moveNode(current, activeLayerId, 'down'))
