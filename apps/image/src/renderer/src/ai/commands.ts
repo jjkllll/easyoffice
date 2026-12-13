@@ -16,6 +16,7 @@ export const IMAGE_COMMANDS: Record<string, ImageCommandDef> = {
   open: { description: '打开图片（文件对话框）', run: (c) => c.open() },
   export: { description: '导出（格式/质量/尺寸对话框）', run: (c) => c.exportAs() },
   batch: { description: '批量处理对话框（多张压缩 / 转格式）', run: (c) => c.batch() },
+  properties: { description: '文件属性（尺寸 / 大小 / EXIF）', run: (c) => c.properties() },
   undo: { description: '撤销', run: (c) => c.undo() },
   redo: { description: '重做', run: (c) => c.redo() },
   'actual-size': { description: '视图：实际大小', run: (c) => c.actualSize() },

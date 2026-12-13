@@ -64,7 +64,13 @@ import {
   type RasterLayer,
 } from './layers'
 import { LayersPanel } from './LayersPanel'
-import { ExportDialog, NewCanvasDialog, SizeDialog, type ExportChoice } from './dialogs'
+import {
+  ExportDialog,
+  NewCanvasDialog,
+  PropertiesDialog,
+  SizeDialog,
+  type ExportChoice,
+} from './dialogs'
 import { CROP_CURSOR, paintCropBox, pickCropHandle, resizeCrop, type CropHandle } from './crop-frame'
 import { Icon } from './icons'
 import { TABS, ribbonGroups, type RibbonContext, type TabName } from './ribbon'
@@ -159,7 +165,7 @@ export function App(): React.JSX.Element {
   const preFilterRef = useRef<{ preset: string; strength: number } | null>(null)
   const [zoom, setZoom] = useState(1)
   const [dialog, setDialog] = useState<
-    'export' | 'size' | 'batch' | 'shortcuts' | 'signature' | 'newCanvas' | null
+    'export' | 'size' | 'batch' | 'shortcuts' | 'signature' | 'newCanvas' | 'properties' | null
   >(null)
   /** the live slider values; merged into the render as one op */
   const [adjust, setAdjust] = useState<AdjustParams>({ ...NEUTRAL })
@@ -173,7 +179,7 @@ export function App(): React.JSX.Element {
   const [cropRatio, setCropRatio] = useState<number | null>(null)
   /** which side-panel page is showing */
   const [sideTab, setSideTab] = useState<
-    'layers' | 'history' | 'info' | 'adjust' | 'filters' | 'mark' | 'image'
+    'layers' | 'history' | 'adjust' | 'filters' | 'mark' | 'image'
   >('layers')
   /** the chosen preset and how strongly it applies */
   const [filterPreset, setFilterPreset] = useState('original')
@@ -1591,6 +1597,7 @@ export function App(): React.JSX.Element {
     showMark: () => setSideTab('mark'),
     showImagePanel: () => setSideTab('image'),
     newCanvas: () => setDialog('newCanvas'),
+    properties: () => setDialog('properties'),
     batch: () => setDialog('batch'),
     showShortcuts: () => setDialog('shortcuts'),
     signature: () => setDialog('signature'),
@@ -1978,42 +1985,6 @@ export function App(): React.JSX.Element {
               ))}
             </ol>
           )}
-          {sideTab === 'info' && source && (
-            <dl className="image-info">
-              <dt>尺寸</dt>
-              <dd>
-                {docSize.width} × {docSize.height}
-              </dd>
-              <dt>原始</dt>
-              <dd>
-                {sourceSize.width} × {sourceSize.height}
-              </dd>
-              <dt>文件</dt>
-              <dd>{file ? formatBytes(file.size) : '—'}</dd>
-              <dt>格式</dt>
-              <dd>{file?.name.split('.').pop()?.toUpperCase() ?? '—'}</dd>
-              <dt>调整</dt>
-              <dd>{isNeutral(adjust) ? '未调整' : '已调整'}</dd>
-              {exif ? (
-                exifRows(exif).map(([label, value]) => (
-                  <Fragment key={label}>
-                    <dt>{label}</dt>
-                    <dd>{value}</dd>
-                  </Fragment>
-                ))
-              ) : (
-                <>
-                  <dt>拍摄信息</dt>
-                  <dd>{file?.name.toLowerCase().endsWith('.jpg') || file?.name.toLowerCase().endsWith('.jpeg') ? '文件里没有 EXIF' : '仅 JPEG 携带 EXIF'}</dd>
-                </>
-              )}
-              <dt>标记</dt>
-              <dd>{strokes.length === 0 ? '无' : `${strokes.length} 笔`}</dd>
-              <dt>滤镜</dt>
-              <dd>{filterPreset === 'original' ? '无' : `${filterPreset} ${filterStrength}%`}</dd>
-            </dl>
-          )}
-          {sideTab === 'info' && !source && <p className="image-side-empty">还没有打开图片</p>}
         </aside>
 
       </div>
@@ -2029,9 +2000,6 @@ export function App(): React.JSX.Element {
         {/* the transient message: download failures, AI errors, "模型已就绪". It
             used to be stored and never rendered, so a failed action looked like a
             no-op — which is exactly how the first AI run was misread. */}
-        {status && <span className="image-status-message">{status}</span>}
-        {/* the transient message: download failures, AI errors, "模型已就绪" — it
-            used to be set and never shown, so a failed action looked like a no-op */}
         {status && <span className="image-status-message">{status}</span>}
         <span className="image-status-right">
           <button type="button" className="image-zoom-btn" onClick={fit} disabled={!source}>
@@ -2084,6 +2052,17 @@ export function App(): React.JSX.Element {
           initial={exportChoice}
           onCancel={() => setDialog(null)}
           onExport={(choice, blob) => void saveExport(choice, blob)}
+        />
+      )}
+
+      {dialog === 'properties' && (
+        <PropertiesDialog
+          name={file?.name ?? null}
+          size={file?.size ?? null}
+          originalSize={sourceSize}
+          docSize={docSize}
+          exif={exif}
+          onClose={() => setDialog(null)}
         />
       )}
 

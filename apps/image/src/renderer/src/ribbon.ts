@@ -78,6 +78,8 @@ export interface RibbonContext {
   hasAdjust: boolean
   /** a blank canvas, sized in whichever unit the dialog was set to */
   newCanvas: () => void
+  /** file properties: size, bytes and EXIF */
+  properties: () => void
   open: () => void
   exportAs: () => void
   undo: () => void
@@ -119,6 +121,7 @@ export function ribbonGroups(tab: TabName, ctx: RibbonContext): RibbonGroup[] {
       { label: '打开…', icon: 'open', run: ctx.open, tip: 'Ctrl+O' },
       { label: '导出…', icon: 'saveDown', run: ctx.exportAs, disabled: !ctx.hasImage, tip: 'Ctrl+E' },
       { label: '批量…', icon: 'layers', run: ctx.batch, tip: '多张一起压缩 / 转格式' },
+      { label: '属性…', icon: 'help', run: ctx.properties, tip: '尺寸、大小与 EXIF' },
     ],
   }
   const editGroup: RibbonGroup = {
