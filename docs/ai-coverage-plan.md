@@ -551,3 +551,42 @@ P1 起，`tools/check-ai-coverage.mjs` 增加每个 app 的**命令→工具映�
 1. 定位并断开 `editor/indent.ts → ai/ops`（把 `runUiOps` 的调用改成 editor 层自己实现，或把 ops 的注册表拆成一个不依赖 table-ops 的模块）；
 2. 再评估 `ai/table-ops → editor/table-formula` 是否安全；
 3. 通过后加 `tableFormula`，并用 boot 冒烟 + 现有 4 条公式测试一起验收。
+## P9：「描述公式」而不是「指定公式」——已可用的做法
+
+用户要的是：**不预先选定某个公式名，而是把一句描述变成填进格子的公式**，例如
+
+- 「第五格等于第一格乘以第二个的和加上第三格」→ `=(A1+B1)*C1` 这类表达式
+- 「结果要等于数量乘以个数加上余额」→ 读表头把 数量/个数/余额 映射成 A/B/C 列，再写 `=A2*B2+C2`
+
+### 引擎早就支持（无需新解析器）
+
+`apps/docs/src/renderer/editor/table-formula.ts` 已经实现 Word 的公式语言：
+
+- **A1 式单元格引用**（`=A2*B2+C2`）、区域（`=SUM(A1:B2)`）
+- 方向引用 ABOVE / BELOW / LEFT / RIGHT
+- `+ - * / ^ %`、括号、比较运算
+- SUM / AVERAGE / COUNT / MAX / MIN / PRODUCT / ABS / INT / MOD / SIGN / ROUND / IF / AND / OR / NOT
+- `\# "#,##0.00"` 数字格式；表格变动后**自动重算**（`refreshTableFormulas`）
+- 自我引用返回 0（Word 同款），避免环形
+
+### 少的那一环：把公式写进「指定的格子」
+
+引擎只能从光标处插入。本轮补上了**按坐标写入**，且完全走 editor / commands 层（不碰 ai 层，因此不再有模块环）：
+
+- `editor/table-formula.ts` 新增 `setFormulaInCell(editor, blockIndex, row, col, instr)`：解析目标块 → 校验是表格 → 按网格坐标定位 → 计算并写入字段 → 重算该表；失败返回具体原因（不是表格 / 越界 / 被合并 / 公式不支持）。
+- 新命令 `table-formula-set`（无菜单项，给 agent 用），payload 形如 `4,1,3|=A2*B2+C2`。
+- agent 通过既有 `run_command` 调用，**ai 层没有新增任何 import**。
+
+### 验证（真跑）
+
+| 用例 | 结果 |
+|---|---|
+| 表头 数量/个数/余额 + 值 10/3/5，写 `D2 = A2*B2+C2` | 单元格显示 **35** ✓ |
+| 把 A3 的 8 改成 4 | 结果列自动从 **17 → 9** ✓ |
+| 目标块不是表格 / 坐标越界 / `=SPARKLE(1)` | 分别返回 `is not a table` / `outside the grid` / 不受支持 ✓ |
+| `tests/table-ops.test.ts` | **16 通过** |
+| docs typecheck / build / **渲染进程启动冒烟** | 全部通过（34.8s） |
+
+### 电子表格（xlsx）
+
+本来就能做，而且更直接：`set_formula` 逐格写 `=B2*0.13`、`fill_range` 整列填充（相对引用自动平移）、`propose_operations` 批量；表头名映射由模型 `read_range` 读表头后自己完成。

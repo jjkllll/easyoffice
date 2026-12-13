@@ -765,6 +765,64 @@ export function insertTableFormula(editor: Editor, instr: string): FormulaRefusa
   return null
 }
 
+
+/**
+ * Write `instr` into the cell at (row, col) of the document's block `blockIndex`
+ * — the addressable form of insertTableFormula, so an instruction produced from a
+ * sentence ("=A1*B2+C3") lands in a named cell without moving the caret first.
+ * Returns false with the reason when it cannot.
+ */
+export function setFormulaInCell(
+  editor: Editor,
+  blockIndex: number,
+  row: number,
+  col: number,
+  instr: string,
+): { ok: true } | { ok: false; error: string } {
+  const doc = editor.state.doc
+  if (!Number.isInteger(blockIndex) || blockIndex < 0 || blockIndex >= doc.childCount) {
+    return { ok: false, error: `block ${blockIndex} does not exist` }
+  }
+  let tablePos = 0
+  for (let i = 0; i < blockIndex; i++) tablePos += doc.child(i).nodeSize
+  const table = doc.nodeAt(tablePos)
+  if (!table || table.type.name !== 'docTable') {
+    return { ok: false, error: `block ${blockIndex} is not a table` }
+  }
+  const { grid, map } = gridOf(table)
+  if (row < 0 || col < 0 || row >= map.height || col >= map.width) {
+    return { ok: false, error: `cell ${row},${col} is outside the ${map.height}x${map.width} grid` }
+  }
+  const offset = map.map[row * map.width + col]
+  if (offset === undefined) return { ok: false, error: 'that cell is not in the grid' }
+  const continued =
+    (col > 0 && map.map[row * map.width + col - 1] === offset) ||
+    (row > 0 && map.map[(row - 1) * map.width + col] === offset)
+  if (continued) return { ok: false, error: `cell ${row},${col} is merged into a neighbour` }
+  const cell = table.nodeAt(offset)
+  if (!cell || cell.attrs.gridGap || cell.attrs.mergeGap) {
+    return { ok: false, error: `cell ${row},${col} holds no cell of its own` }
+  }
+  const markType = editor.state.schema.marks.instrField
+  if (!markType) return { ok: false, error: 'this document cannot hold fields' }
+  const text = formulaResult(instr, grid, { row, col }, bookmarkContext(doc))
+  if (text === null) {
+    return {
+      ok: false,
+      error: `"${instr}" is not a formula this editor computes (it keeps what the file had); supported: cell references (A1, B2), SUM/AVERAGE/COUNT/MAX/MIN/IF/ROUND/PRODUCT/ABS/INT/MOD/SIGN/AND/OR/NOT, ABOVE/BELOW/LEFT/RIGHT, and a \\# number picture`,
+    }
+  }
+  const from = tablePos + offset + 1
+  const to = from + cell.content.size
+  const tr = editor.state.tr.replaceWith(
+    from,
+    to,
+    editor.state.schema.text(text, [markType.create({ instr: instr.trim(), dirty: false })]),
+  )
+  refreshTableFormulas(tr, (pos) => pos === tablePos)
+  editor.view.dispatch(tr.scrollIntoView())
+  return { ok: true }
+}
 const tableFormulaKey = new PluginKey('tableFormula')
 
 /** the tables an edit touched from the inside or replaced one at a time: loading a document is not one */

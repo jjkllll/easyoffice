@@ -4,6 +4,7 @@ import type { Node as PmNode } from '@tiptap/pm/model'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { executeOps } from '../src/renderer/ai/ops'
 import { describeTable, parseTableLength } from '../src/renderer/ai/table-ops'
+import { setFormulaInCell } from '../src/renderer/editor/table-formula'
 import { pmTableToModel } from '../src/renderer/editor/convert'
 import { setModuleLang } from '../src/renderer/i18n/locale'
 
@@ -483,5 +484,48 @@ describe('table structure ops', () => {
     })
     expect(tableNode(editor).child(0).child(0).attrs.fill).toBe('000000')
     expect(rowTexts(editor)[1]).toEqual(['', 'A1', 'B1', 'C1'])
+  })
+})
+
+describe('setFormulaInCell: a formula written into a named cell', () => {
+  /** 数量 | 个数 | 余额 | 结果, two data rows */
+  const numbers = (): JsonNode[] => [
+    para('Intro'),
+    {
+      type: 'docTable',
+      attrs: { docxIndex: 7, widthPx: 400, colWidthsPct: [25, 25, 25, 25] },
+      content: [
+        {
+          type: 'docTableRow',
+          content: [cell('数量'), cell('个数'), cell('余额'), cell('结果')],
+        },
+        { type: 'docTableRow', content: [cell('10'), cell('3'), cell('5'), cell('')] },
+        { type: 'docTableRow', content: [cell('8'), cell('2'), cell('1'), cell('')] },
+      ],
+    },
+    para('Outro'),
+  ]
+
+  it('computes "结果 = 数量 x 个数 + 余额" from the description the model derived', () => {
+    const editor = createEditor(numbers())
+    // D2 = A2*B2+C2 = 10*3+5
+    const r = setFormulaInCell(editor, 1, 1, 3, '=A2*B2+C2')
+    expect(r.ok, r.ok ? '' : r.error).toBe(true)
+    expect(rowTexts(editor)[1]).toEqual(['10', '3', '5', '35'])
+  })
+
+  it('recomputes when a value it reads changes', () => {
+    const editor = createEditor(numbers())
+    expect(setFormulaInCell(editor, 1, 2, 3, '=A3*B3+C3').ok).toBe(true)
+    expect(rowTexts(editor)[2]).toEqual(['8', '2', '1', '17'])
+    executeOps(editor, [{ op: 'findReplace', find: '8', replace: '4', target: { blockIndexes: [1] } }])
+    expect(rowTexts(editor)[2]?.[3]).toBe('9')
+  })
+
+  it('refuses a block that is not a table, a cell outside the grid, and an unknown function', () => {
+    const editor = createEditor(numbers())
+    expect(setFormulaInCell(editor, 0, 0, 0, '=1+1').ok).toBe(false)
+    expect(setFormulaInCell(editor, 1, 9, 0, '=1+1').ok).toBe(false)
+    expect(setFormulaInCell(editor, 1, 1, 2, '=SPARKLE(1)').ok).toBe(false)
   })
 })

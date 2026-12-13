@@ -176,7 +176,7 @@ import {
   setCellAlignment,
   setCellTextDirection,
 } from '../editor/table-ops'
-import { formulaPlace } from '../editor/table-formula'
+import { formulaPlace, setFormulaInCell } from '../editor/table-formula'
 import { switchBorderPainter } from '../editor/table-border-painter'
 import {
   setTableAutoFit,
@@ -2662,6 +2662,26 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
     const inTable = enterSelectedTable(editor.state, editor.view.dispatch)
     if (inTable || (bodyTarget(host) && formulaPlace(editor.state))) host.openTableDialog('formula')
     else host.notInTable()
+  },
+  // the agent's addressable form: "block,row,col|=A1*B2+C3" writes the field into
+  // that cell, computed from the table around it (no caret needed)
+  'table-formula-set': (host, payload) => {
+    const { editor } = host
+    if (!editor || !host.hasDoc || !editableOrToast(editor)) return
+    const text = String(payload ?? '')
+    const split = text.indexOf('|')
+    const [blockText, rowText, colText] =
+      split < 0 ? ['', '', ''] : text.slice(0, split).split(',')
+    const instr = split < 0 ? '' : text.slice(split + 1).trim()
+    const block = Number(blockText)
+    const row = Number(rowText)
+    const col = Number(colText)
+    if (![block, row, col].every((n) => Number.isInteger(n) && n >= 0) || !instr) {
+      showToast('formula-set expects "block,row,col|=A1*B2+C3"')
+      return
+    }
+    const result = setFormulaInCell(editor, block, row, col, instr)
+    showToast(result.ok ? `formula written into cell ${row},${col}` : result.error)
   },
   'table-gridlines': (host) => host.toggleTableGridlines(),
   'table-properties': tableDialog('properties'),

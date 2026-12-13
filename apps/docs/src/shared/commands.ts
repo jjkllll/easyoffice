@@ -414,6 +414,8 @@ export const COMMANDS = {
   'convert-text-to-table': { menuKey: 'menuTableConvertTextToTable' },
   'table-convert-to-text': { menuKey: 'menuTableConvertTableToText' },
   'table-formula': { menuKey: 'menuTableFormula' },
+  /** the agent's addressable form: payload "block,row,col|=A1*B2+C3" (no menu item) */
+  'table-formula-set': {},
   'table-gridlines': { menuKey: 'menuTableGridlines' },
   'table-properties': { menuKey: 'menuTableProperties' },
   'table-cell-align': {},
