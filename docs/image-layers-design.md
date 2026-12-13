@@ -1,6 +1,8 @@
-# 图片界面：图层 + 新建画布 + 侧栏重整（方案）
+# 图片界面：图层 / 图层组 / 蒙版 + 新建画布 + 侧栏重整（方案 v2）
 
 状态：**方案，未写代码**。基于当前代码实测。
+
+> v2 变更（按你的补充）：图层组**进首版**、图层蒙版**进首版**、新建画布**单位下拉自选**、**预留「框选区域内用本地模型生成图片」**。
 
 ## 0. 现状（证据）
 
@@ -10,171 +12,281 @@
 | 渲染 = 依次重放 op | `render.ts:185` `renderOps(source, sourceSize, ops, {scale})` |
 | 撤销快照 = 参数（无像素） | `App.tsx:66` `DocSnapshot { ops, adjust, filterPreset, filterStrength, strokes }` |
 | 侧栏标签与顺序 | `App.tsx:1433` `['history','adjust','filters','mark','image','info']`，默认 `history`（`App.tsx:130`） |
-| 「信息」页内容 | `App.tsx:1551`：尺寸/原始/文件大小/格式/调整状态/**EXIF**/标记数/滤镜 |
-| 没有「新建画布」 | 打开只有 `openFile`/`openPath`/拖放（`App.tsx:391 load`）；`photo_canvas` op 只是改现有画布尺寸 |
-| 顺带发现的小 bug | 状态栏消息渲染了两次（`App.tsx:1602` 与 `1605`） |
+| 「信息」页内容 | `App.tsx:1551`：尺寸/原始/文件/格式/调整/**EXIF**/标记/滤镜 |
+| 没有「新建画布」 | 只有 `openFile`/`openPath`/拖放（`App.tsx:391 load`）；`photo_canvas` 只是改现有画布尺寸 |
+| 已有本地模型通道（可复用） | `shared/ai-model.ts` + `main` 的 `image:ai-model-*`（下载/校验/推理在渲染进程 onnxruntime-web） |
+| 顺带 bug | 状态栏消息渲染两次（`App.tsx:1602` / `1605`） |
 
-## 1. 目标（按你提出的四条）
+## 1. 目标
 
-1. **新建画布**：可建空白画布（尺寸/背景色），不依赖打开文件。
-2. **侧栏标签**：删除「信息」；「历史」移到最后；最左为「图层」且为默认页。
-3. **图层面板**：新建 / 删除 / 重命名 / 排序 / 显示隐藏 / 锁定 / 复制 / 合并，参考 PS 的图层操作。
-4. **图层能真正参与编辑**：调整、滤镜、标记、裁剪、导出都按图层语义工作。
+1. **图层**（含**图层组**）与**图层蒙版**进首版，操作语义对齐 PS。
+2. **新建画布**：空白画布，尺寸单位**下拉自选**（px / mm / cm / in）+ DPI。
+3. **侧栏**：删「信息」，顺序 `图层 / 调整 / 滤镜 / 操作 / 图像 / 历史`，默认 `图层`，历史最右。
+4. **预留**：画布上**拉框选区**，在框内用**本地模型生成图片**（本次只留接口与数据模型，不做实现）。
 
-## 2. 数据模型（关键改动）
+## 2. 数据模型
 
 ```ts
-// 一层 = 一张位图 + 自己的 op 栈（几何 op 除外，见下）
-interface Layer {
+type LayerLock = 'none' | 'all' | 'position' | 'alpha'
+type BlendMode =
+  | 'normal' | 'multiply' | 'screen' | 'overlay'
+  | 'darken' | 'lighten' | 'add' | 'difference'
+
+/** 叶子：一层位图 + 自己的层内 op 栈 + 可选蒙版 */
+interface RasterLayer {
+  kind: 'raster'
   id: string
   name: string
   visible: boolean
-  locked: 'none' | 'all' | 'position' | 'alpha'   // 全锁 / 只锁位置 / 锁透明像素
-  opacity: number        // 0..1
-  blend: BlendMode       // normal | multiply | screen | overlay | darken | lighten | add | difference
+  locked: LayerLock
+  opacity: number            // 0..1
+  blend: BlendMode
   source: HTMLCanvasElement
   sourceSize: Size
-  ops: Op[]              // 只含层内 op：adjust / filter / mark / cutout / aiCutout / resize(见下)
+  ops: Op[]                  // 层内：adjust/filter/mark/cutout/aiCutout
+  /** 蒙版：只存灰度 alpha（Uint8Array 单通道，尺寸 = sourceSize）；null = 无蒙版 */
+  mask: LayerMask | null
+  /** 蒙版与图层像素是否联动（PS 的链条图标） */
+  maskLinked: boolean
+  /** 当前编辑目标：改像素还是改蒙版（PS 的蒙版选中态） */
+  editTarget: 'pixels' | 'mask'
 }
+interface LayerMask {
+  /** 0..255，0 = 完全隐藏；尺寸与 sourceSize 一致 */
+  alpha: Uint8Array
+  width: number
+  height: number
+  /** 蒙版本身的显示开关（PS：Shift+点击蒙版缩略图） */
+  enabled: boolean
+}
+
+/** 组：只有合成属性，没有像素 */
+interface LayerGroup {
+  kind: 'group'
+  id: string
+  name: string
+  visible: boolean
+  locked: LayerLock
+  opacity: number
+  blend: BlendMode
+  collapsed: boolean
+  children: LayerNode[]     // 自下而上
+}
+type LayerNode = RasterLayer | LayerGroup
+
 interface Doc {
-  size: Size             // 画布尺寸，所有层共用
-  layers: Layer[]        // 自下而上
-  activeId: string
-  docOps: Op[]           // 画布级 op：crop / rotate / flip / canvas / straighten
+  size: Size                // 画布尺寸（px）
+  /** 记录用：新建画布时选的分辨率，导出不改像素 */
+  dpi: number
+  nodes: LayerNode[]        // 自下而上，渲染从底到顶
+  activeId: string          // 当前选中（层或组）
+  docOps: Op[]              // 画布级：crop/rotate/flip/canvas/straighten/resize
+  /** 预留：拉框选区（画布坐标）；生成图片的目标区域 */
+  selection: Rect | null
 }
 ```
 
-**分层原则（重要）**：
+**分层原则**
 
-- **画布级 op**（crop / rotate / flip / canvas / straighten / 整图 resize）作用于合成结果，对全部层一起生效 —— 与 PS 的「图像 > 图像旋转 / 画布大小」一致。
-- **层内 op**（adjust / filter / mark / cutout / aiCutout）只作用于当前层。
-- 这样现有编辑器行为不变：单层时结果与今天逐像素相同（有回归测试兜底）。
+| 级别 | op | 作用范围 |
+|---|---|---|
+| 画布级 `docOps` | 裁剪 / 旋转 / 翻转 / 画布大小 / 任意角度 / 整图缩放 | 全部层一起变（PS「图像」菜单语义） |
+| 层内 `layer.ops` | 调整 / 滤镜 / 标记 / 去背景 / AI 去背景 | 只影响该层（或该层蒙版，取决于 `editTarget`） |
+| 组 | 位移 / 显隐 / 不透明度 / 混合 | 作用于合成后的子树，子层属性仍独立 |
 
-### 渲染
+## 3. 渲染
 
 ```
-composite = 透明画布(size)
-for layer of layers(自下而上):            # 跳过 !visible
-  if layer.ops/图未变 → 用缓存 canvas
-  ctx.globalAlpha = layer.opacity
-  ctx.globalCompositeOperation = blendToCanvas(layer.blend)
-  ctx.drawImage(renderLayer(layer, scale), 0, 0)
-composite = applyOps(composite, docOps)   # 画布级 op
+renderDoc(doc, scale):
+  canvas = 透明层(doc.size * scale)
+  for node of doc.nodes:                       # 自下而上
+    if (!node.visible) continue
+    paint = node.kind === 'group'
+      ? renderNodes(node.children, scale)      # 递归，组内同画布尺寸
+      : renderRaster(node, scale)              # 源图 → 层内 ops → 应用蒙版
+    ctx.globalAlpha     = node.opacity
+    ctx.globalCompositeOperation = blendToCanvas(node.blend)
+    ctx.drawImage(paint, 0, 0)
+  result = applyOps(canvas, doc.docOps, scale) # 画布级 op
 ```
 
-- 每层渲染结果**按 (layerId, op 引用, scale) 缓存**，拖动滑块时只重算当前层，其它层直接贴缓存（否则 5 层 12MP 会卡）。
-- 预览仍沿用 `displayScale`（1200/2400 上限），导出时 `scale=1` 一次。
+**层渲染（含蒙版）**
 
-### 撤销
+```
+renderRaster(layer, scale):
+  base = drawSource(layer.source, layer.sourceSize, scale)
+  base = applyOps(base, layer.ops, scale)
+  if (layer.mask?.enabled):
+    m = maskCanvas(layer.mask, scale)          # alpha → 灰度图（缓存）
+    tmp = 新画布; tmp.drawImage(base)          # 不污染缓存
+    tmp.globalCompositeOperation = 'destination-in'
+    tmp.drawImage(m, 0, 0)
+    return tmp
+  return base
+```
 
-`DocSnapshot` 改为 `{ layers: Layer[], docOps, activeId }`：层里存的是 canvas **引用**（内容不可变，改动产生新 canvas），所以快照仍然很轻。
+**缓存策略（必须，否则卡）**
 
-## 3. 图层面板（PS 对齐）
+- 每层缓存键：`layerId + ops 引用 + mask 引用 + scale`；只重算变化的那一层。
+- 组缓存同理（子树任一变化则失效）。
+- 蒙版灰度 → canvas 的转换单独缓存（`maskAlpha` 引用 + scale）。
+- 预览仍用 `displayScale`（1200/2400 上限），导出 `scale=1`。
+
+**撤销**：`DocSnapshot = { nodes: LayerNode[], docOps, activeId, selection }`。层里存 canvas **引用**（内容不可变，改动产生新 canvas），快照依然轻。
+
+## 4. 图层面板（PS 对齐，含组与蒙版）
 
 | 操作 | 入口 | 说明 |
 |---|---|---|
-| 新建空白图层 | 面板底部 `＋` | 尺寸=画布，透明 |
-| 从文件新建图层 | `＋` 下拉 / 菜单 | 复用现有 `openDialog` 读取 |
-| 复制图层 | 右键 / `Ctrl+J` | 复制 source 与 ops |
-| 删除图层 | 面板底部垃圾桶 / `Del` | 至少保留一层 |
+| 新建空白图层 | `＋` | 尺寸 = 画布，透明 |
+| 新建图层组 | `＋` 下拉 / `Ctrl+G` | 把当前选中层放进新组 |
+| 从文件新建图层 | `＋` 下拉 | 复用 `openDialog` |
+| 复制图层 / 组 | 右键 / `Ctrl+J` | 深拷贝 ops，蒙版一起复制 |
+| 删除 | 垃圾桶 / `Del` | 组删除连子树；至少保留一层 |
 | 重命名 | 双击名字 | 行内编辑 |
-| 显示/隐藏 | 行首眼睛 | 只影响合成 |
-| 锁定 | 行内锁图标（点击循环：无 / 全锁 / 锁位置 / 锁透明像素） | 锁住的层不能画、不能调、不能移动 |
-| 排序 | 拖拽行 | 自下而上，顶部是最上层 |
-| 不透明度 | 面板顶部滑杆 | 0–100% |
-| 混合模式 | 面板顶部下拉 | 首版 8 种（正常/正片叠底/滤色/叠加/变暗/变亮/相加/差值） |
-| 合并向下 | 右键 / `Ctrl+E` | 当前层与下一层合成一层 |
-| 合并可见 | 右键 | 所有可见层合成一层，隐藏层保留 |
-| 拼合图像 | 右键 | 全部合成一层（丢失分层，二次确认） |
-| 图层缩略图 | 行内 | 每层 40×40 预览，随 op 更新 |
-| 画布级 op 提示 | 面板顶部 | 有 docOps 时显示「画布：已裁剪/已旋转」 |
+| 显示/隐藏 | 行首眼睛 | 组隐藏 = 子树整体不渲染 |
+| 锁定 | 行内锁（点击循环 无/全/位置/透明像素） | 组锁 = 子树只读 |
+| 排序 | 拖拽 | 可拖入/拖出组（拖到组行中部 = 放进组） |
+| 不透明度 / 混合 | 面板顶部 | 组与层同样有效 |
+| **添加/删除蒙版** | 面板底部「蒙版」钮 / 右键 | 白蒙版（全显）或从选区生成 |
+| **编辑蒙版** | 点击蒙版缩略图（`Alt+点击` 只显示蒙版） | `editTarget='mask'` 后画笔/渐变直接画蒙版 |
+| 蒙版启用 | `Shift+点击` 缩略图 | `mask.enabled` |
+| 蒙版与像素联动 | 缩略图间链条图标 | 移动层时蒙版是否跟随 |
+| 合并向下 | 右键 / `Ctrl+E` | 层与下一层（或组首层）合并，蒙版烘焙进 alpha |
+| 合并可见 | 右键 | 全部可见合并，隐藏层保留 |
+| 拼合图像 | 右键（二次确认） | 全部合成一层 |
+| 缩略图 | 行内 40×40 | 层显示像素，蒙版另有一格 |
+| 折叠/展开组 | 组行三角 | `collapsed` |
 
-**首版不做**：图层组、智能对象、调整图层、图层蒙版、图层样式、每层独立撤销栈（用全局 undo）。
+**首版不做**：智能对象、调整图层、图层样式、剪贴蒙版、矢量蒙版、每层独立撤销栈（用全局 undo）。
 
-图层组与蒙版留到后续；蒙版是最大的一个（需要灰度通道 + 绘制模式）。
-
-## 4. 侧栏标签重整
+## 5. 侧栏重整
 
 ```
-今天：历史 | 调整 | 滤镜 | 操作 | 图像 | 信息        （默认 历史）
-改成：图层 | 调整 | 滤镜 | 操作 | 图像 | 历史        （默认 图层，历史最右）
+今天：历史 | 调整 | 滤镜 | 操作 | 图像 | 信息      （默认 历史）
+改成：图层 | 调整 | 滤镜 | 操作 | 图像 | 历史      （默认 图层，历史最右）
 ```
 
-「信息」页取消，内容分两处安置：
+「信息」页取消，内容安置：
 
 | 原内容 | 新位置 |
 |---|---|
-| 尺寸 / 原始尺寸 / 文件大小 | 状态栏已有（`App.tsx:1591`），不再重复 |
-| 格式 | 状态栏文件名后缀 + 导出对话框 |
-| **EXIF（相机/镜头/光圈/快门/ISO…）** | **文件菜单「属性…」对话框**（同一份 `exif.ts` 数据） |
-| 调整/标记/滤镜状态 | 各面板自己的状态已经可见（图层行 + 调整面板），不再汇总 |
+| 尺寸 / 原始 / 文件大小 | 状态栏已有 |
+| 格式 | 状态栏文件名后缀 / 导出对话框 |
+| **EXIF** | **文件 → 属性…** 对话框 |
+| 调整/标记/滤镜状态 | 各面板自身状态已可见 |
 
-顺带修掉状态栏消息渲染两次的问题（`App.tsx:1602` / `1605`）。
+同时修掉状态栏消息渲染两次的 bug。
 
-## 5. 新建画布
+## 6. 新建画布（单位下拉）
 
-**入口**：ribbon「文件」组加 `新建画布…`（在 `打开…` 前），快捷键 `Ctrl+N`；命令总线 id `new-canvas`（AI 可 `run_command`）。
+**入口**：文件组 `新建画布…`（`Ctrl+N`），命令 id `new-canvas`（AI 可调）。
 
-**对话框字段**：
-
-| 字段 | 默认 |
+| 字段 | 说明 |
 |---|---|
-| 宽 × 高（px） | 1920 × 1080 |
-| 常用尺寸预设 | 1920×1080 / 1080×1080 / 1200×1600 / 2480×3508(A4@300dpi) / 800×600 |
-| 背景 | 透明（棋盘格）/ 白色 / 自定义色 |
-| 分辨率 | 仅记录（导出不改像素） |
+| 宽 / 高 | 数字输入，按所选单位解释 |
+| **单位下拉** | `px` / `mm` / `cm` / `in`，默认 `px`（记住上次选择） |
+| 分辨率 DPI | 默认 72；`mm/cm/in` 时用于换算 px（`px = 长度 / 25.4 * dpi`，取整） |
+| 常用预设 | 随单位切换：px → 1920×1080 / 1080×1080 / 1200×1600；打印 → A4 210×297mm、A5、Letter 8.5×11in |
+| 背景 | 透明（棋盘格）/ 白 / 自定义色 |
 
-新建后：`file = null`（未命名文档）、`layers = [背景层]`、`docOps = []`、历史首行「新建 1920×1080」。
-导出时若 `file == null`，文件名默认 `未命名.png`，导出成功后提示可另存。
+换算与校验：结果 px 必须 ≥ 1 且 ≤ 20000（上限防误输入）；换算逻辑放纯函数 `units.ts`，单测覆盖。
 
-需要处理的既有假设：`file.size`/EXIF/`suggestedName` 都假设有文件（`App.tsx:1128` 附近），新建画布后要走空值分支。
+新建后：`file = null`（未命名）、`nodes = [背景层]`、`docOps = []`、`selection = null`、历史首行「新建 1920×1080」。
+导出默认名 `未命名.png`；现有各处对 `file` 的假设（`file.size`、EXIF、建议名）要加空值分支。
 
-## 6. AI 与命令总线（保持「一句话能操作」）
+## 7. 预留：框选 + 本地模型在框内生成图片（本期只留接口）
+
+**目标体验（将来）**：在画布上拉一个矩形框 → 输入描述 → 本地模型在框内生成图片 → 作为结果落到**新图层**（可继续编辑、可蒙版）。
+
+本期只做**结构预留**，保证以后加法不改动核心：
+
+| 预留点 | 现在就要有的东西 |
+|---|---|
+| 选区 | `Doc.selection: Rect \| null`；画布上有选区框的绘制层（复用裁剪框的绘制/交互代码 `crop-frame.ts`，抽成通用 `marquee`）；`Shift`/`Alt` 修饰键先留空实现 |
+| 生成结果承载 | 生成结果按「新增一个 RasterLayer」落地（`layer-from-image` 内部命令），不改模型 |
+| 模型注册 | `ai-model.ts` 的模型表加 `kind: 'matte' \| 'imageGen'` 字段；本期只加字段与一条占位模型定义（不下载、不可用） |
+| 命令/工具 | 命令 id `region-generate`（disabled 直到有可用 imageGen 模型）；工具 `photo_region_generate` 同样先不暴露 |
+| 进度/取消 | 复用现有 `image:ai-model-progress` 通道与面板的进度条模式 |
+| 数据可追溯 | 生成结果层的 `name` 记「生成：<描述截断>」，并在 `ops` 里留一条 `{ kind:'generated', prompt, modelId, seed, rect }` 的**只读记录 op**（渲染时是 no-op，只用于显示/回溯） |
+
+> 不做的部分：选区内**生成算法**、模型选择 UI、权重下载策略。等确定用哪个本地生图方案（ComfyUI / SD / Flux 等）再接。
+
+## 8. AI 与命令总线（保持一句话可操作）
 
 新增命令（进 `IMAGE_COMMANDS`，自动被 `list_commands`/`run_command` 覆盖）：
 
-`new-canvas`、`layer-new`、`layer-duplicate`、`layer-delete`、`layer-merge-down`、`layer-merge-visible`、`layer-flatten`、`layer-up`、`layer-down`、`layer-toggle-visible`、`layer-toggle-lock`、`layer-opacity`、`layer-blend`。
+`new-canvas`、`layer-new`、`layer-group-new`、`layer-duplicate`、`layer-delete`、`layer-merge-down`、`layer-merge-visible`、`layer-flatten`、`layer-up`、`layer-down`、`layer-into-group`、`layer-out-of-group`、`layer-toggle-visible`、`layer-toggle-lock`、`layer-opacity`、`layer-blend`、`layer-mask-add`、`layer-mask-delete`、`layer-mask-toggle`、`select-region`、`region-generate`（预留，禁用）。
 
-新增工具（`ai-skill.ts`，与 UI 同一条命令路径）：
+新增工具（`ai-skill.ts`，与 UI 走同一条命令）：
 
 | 工具 | 参数 |
 |---|---|
-| `photo_layer` | `action: new\|duplicate\|delete\|mergeDown\|mergeVisible\|flatten\|up\|down`，`index?` |
+| `photo_layer` | `action: new\|duplicate\|delete\|group\|ungroup\|mergeDown\|mergeVisible\|flatten\|up\|down`，`index?`/`name?` |
 | `photo_layer_state` | `index`, `visible?`, `locked?`, `opacity?`, `blend?`, `name?` |
-| `photo_new_canvas` | `width`, `height`, `background: 'transparent'\|'white'\|#RRGGBB` |
+| `photo_layer_mask` | `index`, `action: add\|delete\|toggle`, `fromSelection?` |
+| `photo_new_canvas` | `width`, `height`, `unit: px\|mm\|cm\|in`, `dpi?`, `background` |
 
-`photo_info` 增加 layers 概览（层数、当前层、每层 name/visible/opacity/blend），让模型知道自己在哪一层。
-覆盖率门禁（`npm run check:ai-coverage`）自动把图片新命令计入，缺通路即失败。
+`photo_info` 增加图层树概览（组/层、可见、锁定、不透明度、混合、是否有蒙版），让模型知道自己在哪层、哪层被锁。
+覆盖率门禁自动纳入这些命令。
 
-## 7. 分阶段（每阶段可独立验收）
+## 9. 分阶段（v2，含组/蒙版）
 
 | 阶段 | 内容 | 风险 | 预估 |
 |---|---|---|---|
-| **P1 模型与渲染** | `Layer`/`Doc` 模型、合成渲染 + 每层缓存、撤销快照改 layers、单层行为不变（回归 88 单测） | **最高**：动的是渲染核心 | 2–3 轮 |
-| **P2 图层面板** | 列表 + 缩略图 + 选择/显隐/锁定/改名/拖排/上下移/复制/删除/合并三件套 | 中 | 2 轮 |
-| **P3 每层属性** | 不透明度 + 8 种混合模式 | 低（canvas `globalCompositeOperation`） | 0.5 轮 |
-| **P4 新建画布** | 命令 + 对话框 + 未命名文档分支 | 低 | 1 轮 |
+| **P1 模型与渲染** | `LayerNode`（层+组）树、合成渲染、每层/每组缓存、蒙版渲染、撤销快照改树 | **最高**（渲染核心） | 3 轮 |
+| **P2 图层面板** | 树列表 + 缩略图 + 选择/显隐/锁/改名/拖排（含拖入组）/上下移/复制/删除/合并三件套 | 中 | 2–3 轮 |
+| **P3 蒙版** | 添加/删除/启用、蒙版编辑模式、画笔/渐变画蒙版、链条联动、蒙版缩略图；与裁剪/旋转同步 | 中高 | 2 轮 |
+| **P4 新建画布** | 命令 + 对话框（单位下拉 + DPI + 预设 + 背景）+ 未命名文档分支 | 低 | 1 轮 |
 | **P5 侧栏重整** | 标签顺序、删信息、EXIF 进属性对话框、状态栏重复消息 | 低 | 0.5 轮 |
-| **P6 AI/命令总线** | `photo_layer*` 工具 + 命令 id + `photo_info` 扩展 + 门禁 | 低 | 1 轮 |
-| **P7 验收** | 单测（模型/合成/混合/锁）+ e2e（新建画布、增删层、拖排、合层、导出合成、AI 一句话加层） | — | 1 轮 |
+| **P6 预留接口** | `Doc.selection` + 通用 marquee 抽象 + 模型表加 `kind` + 禁用态命令/工具 + 只读 `generated` op | 低 | 1 轮 |
+| **P7 AI/命令总线** | `photo_layer*`/`photo_new_canvas` 工具 + 20 条命令 + `photo_info` 扩展 + 门禁 | 低 | 1–1.5 轮 |
+| **P8 验收** | 单测（模型/合成/混合/蒙版/单位换算）+ e2e（新建画布各单位、增删组层、拖排、蒙版、合层、导出、AI 一句话） | — | 1.5 轮 |
 
-顺序建议：**P5（最小、立刻可见）→ P4 → P1 → P2 → P3 → P6 → P7**。先做用户马上能感受到的两项，再做核心重构。
+顺序：**P5 → P4 → P1 → P3 → P2 → P6 → P7 → P8**（先做两项立刻可见的，再做渲染核心，蒙版紧跟核心，面板最后串起来；预留接口在功能稳定后插桩）。合计约 **12–14 轮**。
 
-## 8. 验收清单（做到即勾）
+## 10. 验收清单
 
-- [ ] 文件 → 新建画布：1920×1080 白色 → 画布出现，可直接画标记，导出 PNG 正常
-- [ ] 新建空白层 → 在上面画一笔 → 关掉该层眼睛，笔画消失、底层不变
-- [ ] 锁定的层：画笔无反应、滑块无反应、拖动排序仍可用
-- [ ] 拖动改层序 → 合成结果随之变化
-- [ ] 不透明度 50% / 正片叠底：与 PS 同图观感一致（截图对比）
-- [ ] 合并向下 / 合并可见 / 拼合图像 各一次，结果正确且可撤销
-- [ ] 裁剪 / 旋转：**全部层**一起变；调整 / 滤镜：**只影响当前层**
-- [ ] 侧栏：图层在最左且为默认；历史在最右；无「信息」页；EXIF 在文件 → 属性
-- [ ] 一句话：「新建一个 800×600 白色画布，再加一层，在上面写标题」→ AI 完成
-- [ ] `npm run check:ai-coverage` 通过
+**图层/组**
+- [ ] 新建空白层 → 在上面画 → 关掉眼睛笔画消失、底层不变
+- [ ] 建组 → 拖两层进组 → 隐藏组，两层同时消失，组外不变
+- [ ] 组不透明度 50% / 正片叠底：子树整体受影响，单层自身属性仍生效
+- [ ] 锁定层/组：画笔、滑块无反应；拖排仍可用
+- [ ] 拖出组、拖入组、组内重排都正确
+- [ ] 合并向下 / 合并可见 / 拼合图像各一次，结果正确且可撤销
 
-## 9. 需要你先定的三点
+**蒙版**
+- [ ] 添加白蒙版 → 在黑画笔在蒙版上涂 → 该区域被隐藏（不是变黑）
+- [ ] `Shift+点击` 蒙版缩略图 = 停用/启用；`Alt+点击` = 只显示蒙版
+- [ ] 删除蒙版 → 画面恢复完整；撤销可回
+- [ ] 蒙版与图层一起被裁剪/旋转，位置对齐
+- [ ] 合并到下层时蒙版烘焙进 alpha，视觉不变
 
-1. **图层组**要不要进首版？（不做可省 1–2 轮）
-2. **图层蒙版**要不要？（PS 核心，但需要灰度通道 + 新绘制模式，约 2–3 轮）
-3. **新建画布的尺寸单位**：只 px，还是也要 mm/cm + DPI（印刷用途）？
+**新建画布**
+- [ ] 1920×1080 px 白色 → 可直接画，导出正常
+- [ ] 210×297 mm @300dpi → 2480×3508 px
+- [ ] 8.5×11 in @72dpi → 612×792 px
+- [ ] 单位切换时预设列表随之变化；非法值有提示
+
+**侧栏**：图层在最左且默认；历史最右；无「信息」；EXIF 在 文件 → 属性。
+
+**预留**：`region-generate`/`photo_region_generate` 存在但禁用；拉框后命令可用性由「是否有 imageGen 模型」决定；`generated` op 可见于历史但不影响渲染。
+
+**门禁**：`npm run check:ai-coverage` 通过（新增命令都有通路）。
+
+## 11. 关键风险与对策
+
+| 风险 | 对策 |
+|---|---|
+| 渲染重构引入**模块环**（上次文档白屏那类） | 新模型放 `document.ts` 纯数据；渲染放 `render.ts`；**不新增 editor→ai 方向的 import**；用现有 boot 冒烟 e2e 兜底 |
+| 多图层内存翻倍（每层一张全尺寸 canvas） | 预览按 `displayScale` 渲染；导出才 1:1；层缓存 + 及时释放被删层的 canvas |
+| 蒙版与画布级 op 的坐标系不一致 | 蒙版尺寸恒定跟 `sourceSize`；画布级 op 在合成后统一应用，蒙版不参与 docOps |
+| 拖拽排序（含拖入组）交互复杂 | 先实现「上移/下移 + 拖入组/拖出组」按钮式操作，再做指针拖拽；e2e 用按钮路径验收 |
+| 撤销快照变大 | 快照存引用而非像素；一次拖动只压一个快照（现有 `committedRef` 机制沿用） |
+| 新建画布的未命名文档分支散落各处 | 一次性引入 `isUntitled = file === null`，把 `file.size`/EXIF/建议名集中到一个 `fileMeta()` 帮助函数 |
+
+## 12. 已定（原三问）
+
+1. **图层组**：进首版（模型 + 面板 + 合成属性）。
+2. **图层蒙版**：进首版（灰度 alpha 通道；添加/删除/启用/编辑/联动/合并烘焙）。
+3. **新建画布单位**：下拉自选 `px / mm / cm / in` + DPI，换算到 px；预设随单位切换。
