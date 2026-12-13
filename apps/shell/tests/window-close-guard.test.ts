@@ -87,7 +87,7 @@ class FakeWindow {
   }
 }
 
-type DirtyKinds = 'sheets' | 'pdf' | 'markdown' | 'html' | 'slides' | 'docs'
+type DirtyKinds = 'sheets' | 'pdf' | 'markdown' | 'html' | 'slides' | 'image' | 'docs'
 
 function fakeManager(dirty: Partial<Record<DirtyKinds, TabStub[]>> = {}) {
   return {
@@ -97,6 +97,7 @@ function fakeManager(dirty: Partial<Record<DirtyKinds, TabStub[]>> = {}) {
     dirtyMarkdownTabs: () => dirty.markdown ?? [],
     dirtyHtmlTabs: () => dirty.html ?? [],
     dirtySlidesTabs: () => dirty.slides ?? [],
+    dirtyImageTabs: () => dirty.image ?? [],
     docsTabs: () => dirty.docs ?? [],
   }
 }

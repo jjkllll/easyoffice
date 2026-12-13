@@ -19,6 +19,22 @@ declare global {
         data: Uint8Array
       }) => Promise<{ path: string; size: number } | null>
       print: () => Promise<boolean>
+      /** the close prompt reads this: edits not exported yet */
+      setDirty: (dirty: boolean) => Promise<boolean>
+      onCloseExportRequest: (handler: () => void) => () => void
+      closeExportResult: (ok: boolean) => Promise<boolean>
+      /** 30s snapshot of the ops stack; read back when a picture is reopened */
+      writeRecovery: (payload: {
+        ops: unknown[]
+        sourceDataUrl?: string
+        name?: string
+      }) => Promise<boolean>
+      readRecovery: () => Promise<{
+        ops: unknown[]
+        sourceDataUrl?: string
+        name?: string
+      } | null>
+      clearRecovery: () => Promise<boolean>
       /** AI background-removal weights (downloaded on demand, one file per model) */
       aiModelStatus: (id?: string) => Promise<AiModelStatus[]>
       aiModelDelete: (id: string) => Promise<AiModelStatus>

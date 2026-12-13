@@ -628,3 +628,47 @@ P1 起，`tools/check-ai-coverage.mjs` 增加每个 app 的**命令→工具映�
 - `tests/table-ops.test.ts`：**19 通过**（含跨表累加、跨表 MAX/MIN、源表改动后跟随）
 - 相关表格/字段测试：`table-formula-convert`、`field-commands-tables-hf` 一起 **73 通过**
 - docs typecheck / build / **渲染进程启动冒烟**：全通过
+## P11：修数据丢失 + 重打 release（按建议 1 → 3）
+
+### 1) 图片：关闭守卫 + 未导出标记 + 30 秒恢复副本
+
+问题：窗口关闭守卫只覆盖 docs/sheets/pdf/slides/markdown/html，**图片标签完全不在守卫里**，而图片应用也没有任何 dirty 状态 —— 改完图没导出直接关窗口 = 静默丢失。
+
+改动：
+
+| 层 | 内容 |
+|---|---|
+| 主进程 `image-main.ts` | `dirtyByWc` 记账；`imageIsDirty()`；`requestImageClose()` 走「导出… / 不导出 / 取消」（图片没有就地保存，所以不是 Save）；导出分支让渲染进程跑导出流程并回传结果（120s 超时兜底）；恢复副本 `userData/image-recovery/<wcId>.json`（ops + 未命名时连原图 dataURL） |
+| preload | `setDirty` / `onCloseExportRequest` / `closeExportResult` / `writeRecovery` / `readRecovery` / `clearRecovery` |
+| 渲染进程 | 有 ops 或笔画即 dirty → 上报；每 30 秒写恢复副本；导出/清空后删副本；**重新打开该图时若发现副本，提示「上次关闭时还有未导出的处理（N 步），要恢复吗？」** |
+| 壳 `tab-manager.ts` / `window-close-guard.ts` | 新增 `dirtyImageTabs()`，加入关窗与关标签两条链路 |
+
+验证：image 单测 **91 通过**；shell 的 `window-close-guard` + `last-session` **31 通过**（测试用的假 manager 补了 `dirtyImageTabs`）。
+
+### 3) release 重打（版本抬到 0.2.0）
+
+打包前状况：`EasyOffice Setup 0.1.0.exe` 是 **12-12 17:04** 的产物，`app.asar` 里连 12-12 傍晚之后的改动都没有（`print_document`、`IMAGE_COMMANDS`、`table-formula-set` 全缺）。
+
+这轮：
+
+- 版本 `0.1.0 → 0.2.0`（根 + `apps/shell`），新包名可区分；
+- 从根跑 `npm run dist:win`（= notices → **build:all 七个应用 + cli + shell** → electron-builder）。注意：**只能在根跑**，`apps/shell` 里的 `dist:win` 只编壳，会打进旧的应用产物；
+- 两个坑都踩到了并解决：① 我用 PowerShell 改 `package.json` 时写入了 **UTF-8 BOM**，vite 的 PostCSS 配置加载直接报 `Unexpected token` → 已去掉 BOM（脚本 `strip-bom`）；② 打包时报 `EBUSY: rmdir win-unpacked` —— **之前 e2e 留下的 5 个 EasyOffice.exe 进程**还占着目录，全部结束后重打成功。
+
+产物：`apps/shell/release/EasyOffice Setup 0.2.0.exe`（**192,611,761 字节**，12-13 12:17）。
+
+内容校验（直接查包内文件，不看时间戳）：
+
+| 检查 | 结果 |
+|---|---|
+| `modules/docs/renderer/assets/index-*.js` 含 `find_replace` / `table-formula-set` | ✅ |
+| `modules/image/renderer` 含 `panel-mark` / `panel-adjust` | ✅ |
+| sheets / slides / pdf 渲染包含 `print_document` | ✅ |
+| `app.asar` 含 `image:set-dirty` / `image:write-recovery` / `image:close-export-request` / 「有未导出的修改」 | ✅ |
+| 启动冒烟：`EasyOffice.exe` 启动 14 秒后仍在运行（6 个进程） | ✅ |
+
+> 冒烟第一次误报「退出」：本机环境变量里有 `ELECTRON_RUN_AS_NODE=1`，Electron 被当成 Node 跑。去掉该变量后正常。
+
+### 剩余（原建议的第 2 项）
+
+会话恢复只存「打开过的文件路径」：未命名/未保存文档、活动标签、每标签滚动/缩放都还没存。下轮做。

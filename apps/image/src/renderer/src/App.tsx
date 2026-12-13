@@ -442,9 +442,22 @@ export function App(): React.JSX.Element {
   const openPath = useCallback(
     async (path: string) => {
       const opened = await window.imageApi.read(path)
-      if (opened) await load(opened)
+      if (!opened) return
+      await load(opened)
+      // a crash (or a force-quit) left edits behind: offer them back
+      const recovery = await window.imageApi?.readRecovery?.()
+      if (!recovery || recovery.ops.length === 0) return
+      const restore = window.confirm(
+        `上次关闭时，这张图还有未导出的处理（${recovery.ops.length} 步）。要恢复吗？\n\n选"取消"则丢弃这些处理。`,
+      )
+      if (!restore) {
+        void window.imageApi?.clearRecovery?.()
+        return
+      }
+      setOps(recovery.ops as Op[])
+      pushHistory('恢复未导出的处理')
     },
-    [load],
+    [load, pushHistory],
   )
 
   const fit = useCallback(() => {
@@ -1035,8 +1048,50 @@ export function App(): React.JSX.Element {
     if (saved) pushHistory(`导出 ${choice.format.toUpperCase()}（${formatBytes(saved.size)}）`)
   }
 
-  /** the latest ribbon context, for the agent's run_command */
   const ribbonCtxRef = useRef<RibbonContext | null>(null)
+  /**
+   * Unsaved edits: the close prompt needs to know whether anything was done to
+   * the picture since it was opened or exported, and a crash must not lose that
+   * work. The ops stack is plain JSON, so the recovery copy is the stack itself
+   * plus the picture as opened (untitled work has no file to re-read).
+   */
+  const dirtyNow = Boolean(source) && (ops.length > 0 || strokes.length > 0)
+  useEffect(() => {
+    void window.imageApi?.setDirty?.(dirtyNow)
+  }, [dirtyNow])
+
+  useEffect(() => {
+    if (!source) return
+    // an export or a fresh open settles the picture: the recovery copy goes away
+    if (!dirtyNow) {
+      void window.imageApi?.clearRecovery?.()
+      return
+    }
+    const timer = window.setInterval(() => {
+      const payload: { ops: unknown[]; sourceDataUrl?: string; name?: string } = { ops: [...ops] }
+      // untitled work has no file to re-read, so the opened picture rides along
+      if (!file?.path) payload.sourceDataUrl = source.toDataURL('image/png')
+      if (file?.name) payload.name = file.name
+      void window.imageApi?.writeRecovery?.(payload)
+    }, 30_000)
+    return () => window.clearInterval(timer)
+  }, [dirtyNow, ops, source, file])
+
+  /** the close prompt's "Export…" branch: run the export dialog and report the result */
+  useEffect(() => {
+    const off = window.imageApi?.onCloseExportRequest?.(() => {
+      void (async () => {
+        try {
+          await exportAs()
+          await window.imageApi?.closeExportResult?.(true)
+        } catch {
+          await window.imageApi?.closeExportResult?.(false)
+        }
+      })()
+    })
+    return () => off?.()
+  }, [exportAs])
+
   /** every AI tool lands on an existing command: no second editing path */
   const aiHost: ImageSkillHost = {
     describeDocument: () =>

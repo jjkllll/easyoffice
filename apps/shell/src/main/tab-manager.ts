@@ -15,7 +15,11 @@ import {
   teardownDocsRenderer,
 } from '../../../docs/src/main/docs-main'
 import type { AiDocContent } from '../../../docs/src/shared/ipc'
-import { createImageView } from '../../../image/src/main/image-main'
+import {
+  createImageView,
+  imageIsDirty,
+  requestImageClose,
+} from '../../../image/src/main/image-main'
 import {
   createMarkdownView,
   markdownIsDirty,
@@ -734,6 +738,13 @@ export class TabManager {
       .map((t) => ({ id: t.id, webContents: t.view!.webContents }))
   }
 
+  /** image tabs holding edits that were never exported (shell-close guard) */
+  dirtyImageTabs(): Array<{ id: string; webContents: WebContents }> {
+    return this.tabs
+      .filter((t) => t.kind === 'image' && t.view && imageIsDirty(t.view.webContents.id))
+      .map((t) => ({ id: t.id, webContents: t.view!.webContents }))
+  }
+
   /** all live docs tabs — dirtiness lives renderer-side, caller queries async (shell-close guard) */
   docsTabs(): Array<{ id: string; webContents: WebContents }> {
     return this.tabs
@@ -776,7 +787,9 @@ export class TabManager {
               ? requestHtmlClose
               : tab.kind === 'slides' && slidesIsDirty(tab.view.webContents.id)
                 ? requestSlidesClose
-                : null)
+                : tab.kind === 'image' && imageIsDirty(tab.view.webContents.id)
+                  ? requestImageClose
+                  : null)
     // docs dirty state lives in the renderer and needs an async query; skip the guard when clean (avoids a flash activation)
     if (!closeGuard && tab.kind === 'docs' && tab.view) {
       this.closingIds.add(id)

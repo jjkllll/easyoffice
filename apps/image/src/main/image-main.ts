@@ -53,7 +53,12 @@ export function createImageView(openPath?: string): WebContentsView {
   // webContents, and reading .id inside the handler throws on every quit.
   const webContentsId = view.webContents.id
   allowedByWc.set(webContentsId, '')
-  view.webContents.once('destroyed', () => allowedByWc.delete(webContentsId))
+  view.webContents.once('destroyed', () => {
+    allowedByWc.delete(webContentsId)
+    dirtyByWc.delete(webContentsId)
+    recoveryByWc.delete(webContentsId)
+    closeSaveWaiters.delete(webContentsId)
+  })
   if (openPath) {
     // The renderer subscribes after mount; deliver once the page has loaded.
     const contents = view.webContents
@@ -237,12 +242,141 @@ function registerImageIpc(): void {
     }
   })
 
+  /** the renderer reports whether it holds edits that are not exported yet */
+  ipcMain.handle('image:set-dirty', (event, dirty: unknown) => {
+    if (dirty === true) dirtyByWc.set(event.sender.id, true)
+    else dirtyByWc.delete(event.sender.id)
+    return true
+  })
+
+  /** the close prompt's Export branch finishes here */
+  ipcMain.handle('image:close-export-result', (event, ok: unknown) => {
+    const waiter = closeSaveWaiters.get(event.sender.id)
+    if (waiter) {
+      closeSaveWaiters.delete(event.sender.id)
+      waiter(ok === true)
+    }
+    return true
+  })
+
+  /** 30s dirty snapshot: the ops stack plus, for untitled work, the opened picture */
+  ipcMain.handle('image:write-recovery', async (event, payload: unknown) => {
+    const request = (payload ?? {}) as { ops?: unknown; sourceDataUrl?: unknown; name?: unknown }
+    if (!Array.isArray(request.ops) || request.ops.length === 0) {
+      clearRecoveryCopy(event.sender.id)
+      return true
+    }
+    try {
+      const { mkdirSync } = await import('node:fs')
+      mkdirSync(recoveryDir(), { recursive: true })
+      const body: ImageRecovery = { ops: request.ops }
+      if (typeof request.sourceDataUrl === 'string') body.sourceDataUrl = request.sourceDataUrl
+      if (typeof request.name === 'string') body.name = request.name
+      writeFileSync(recoveryPathFor(event.sender.id), JSON.stringify(body), 'utf8')
+      recoveryByWc.set(event.sender.id, '1')
+    } catch (error) {
+      console.warn('[image] could not write the recovery copy:', error)
+    }
+    return true
+  })
+
+  /** asked once when a picture is opened (or a tab restored) */
+  ipcMain.handle('image:read-recovery', (event) => readRecoveryCopy(event.sender.id))
+
+  ipcMain.handle('image:clear-recovery', (event) => {
+    clearRecoveryCopy(event.sender.id)
+    return true
+  })
+
   ipcMain.handle('image:print', async (event) => {
     const win = windowFor(event.sender)
     if (!win) return false
     win.webContents.print()
     return true
   })
+}
+
+
+// ── Unsaved edits: a dirty flag per view, a close prompt, and a recovery copy ──
+
+const dirtyByWc = new Map<number, boolean>()
+/** the file each view is editing, for the recovery copy's name */
+const recoveryByWc = new Map<number, string>()
+const closeSaveWaiters = new Map<number, (ok: boolean) => void>()
+
+export function imageIsDirty(webContentsId: number): boolean {
+  return dirtyByWc.get(webContentsId) === true
+}
+
+const recoveryDir = (): string => join(app.getPath('userData'), 'image-recovery')
+const recoveryPathFor = (webContentsId: number): string =>
+  join(recoveryDir(), `${webContentsId}.json`)
+
+/**
+ * Close guard: true means proceed. An image tab has no in-place save (the
+ * editor exports a copy), so the prompt offers Export / Don't export / Cancel
+ * rather than Save. Untouched tabs pass straight through.
+ */
+export async function requestImageClose(
+  contents: WebContents,
+  parent?: BrowserWindow | null,
+): Promise<boolean> {
+  if (!imageIsDirty(contents.id) || contents.isDestroyed()) return true
+  const options = {
+    type: 'warning' as const,
+    message: '有未导出的修改',
+    detail: '关闭这张图片前要先导出吗？未导出的处理步骤不会保留。',
+    buttons: ['导出…', '不导出', '取消'],
+    defaultId: 0,
+    cancelId: 2,
+    noLink: true,
+  }
+  const { response } =
+    parent && !parent.isDestroyed()
+      ? await dialog.showMessageBox(parent, options)
+      : await dialog.showMessageBox(options)
+  if (response === 2) return false
+  if (response === 1) {
+    clearRecoveryCopy(contents.id)
+    return true
+  }
+  // Export: let the renderer run its export flow and report back
+  return new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => {
+      closeSaveWaiters.delete(contents.id)
+      resolve(false)
+    }, 120_000)
+    closeSaveWaiters.set(contents.id, (ok) => {
+      clearTimeout(timer)
+      resolve(ok)
+    })
+    contents.send('image:close-export-request')
+  })
+}
+
+function clearRecoveryCopy(webContentsId: number): void {
+  try {
+    rmSync(recoveryPathFor(webContentsId), { force: true })
+  } catch {
+    /* nothing to clean */
+  }
+}
+
+export interface ImageRecovery {
+  ops: unknown[]
+  /** the picture as it was opened, when the original is gone (untitled work) */
+  sourceDataUrl?: string
+  name?: string
+}
+
+function readRecoveryCopy(webContentsId: number): ImageRecovery | null {
+  try {
+    const raw = readFileSync(recoveryPathFor(webContentsId), 'utf8')
+    const parsed = JSON.parse(raw) as ImageRecovery
+    return Array.isArray(parsed?.ops) ? parsed : null
+  } catch {
+    return null
+  }
 }
 
 /** Where a downloaded weight lives (per user profile, not per install). */

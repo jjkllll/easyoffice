@@ -48,6 +48,25 @@ contextBridge.exposeInMainWorld('imageApi', {
     ipcRenderer.invoke('image:batch-save', payload),
   print: (): Promise<boolean> => ipcRenderer.invoke('image:print'),
 
+  // ---- unsaved edits: the flag the close prompt reads, plus a recovery copy ----
+  setDirty: (dirty: boolean): Promise<boolean> => ipcRenderer.invoke('image:set-dirty', dirty),
+  /** the close prompt's "Export…" branch: export, then report whether it landed */
+  onCloseExportRequest: (handler: () => void): (() => void) => {
+    const listener = (): void => handler()
+    ipcRenderer.on('image:close-export-request', listener)
+    return () => ipcRenderer.removeListener('image:close-export-request', listener)
+  },
+  closeExportResult: (ok: boolean): Promise<boolean> =>
+    ipcRenderer.invoke('image:close-export-result', ok),
+  writeRecovery: (payload: {
+    ops: unknown[]
+    sourceDataUrl?: string
+    name?: string
+  }): Promise<boolean> => ipcRenderer.invoke('image:write-recovery', payload),
+  readRecovery: (): Promise<{ ops: unknown[]; sourceDataUrl?: string; name?: string } | null> =>
+    ipcRenderer.invoke('image:read-recovery'),
+  clearRecovery: (): Promise<boolean> => ipcRenderer.invoke('image:clear-recovery'),
+
   // ---- AI background removal: each model's weight is downloaded on demand ----
   aiModelStatus: (id?: string): Promise<AiModelStatus[]> =>
     ipcRenderer.invoke('image:ai-model-status', id),
