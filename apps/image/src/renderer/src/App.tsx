@@ -39,7 +39,25 @@ import {
   type Stroke,
 } from './mark'
 import { renderOps } from './render'
-import { renderDocument, rasterLayer, splitOps, type LayerDoc } from './layers'
+import {
+  addNode,
+  cloneNode,
+  countLayers,
+  findNode,
+  groupLayer,
+  moveIntoGroup,
+  moveNode,
+  moveOutOfGroup,
+  rasterLayer,
+  removeNode,
+  renderDocument,
+  splitOps,
+  updateNode,
+  type LayerDoc,
+  type LayerNode,
+  type RasterLayer,
+} from './layers'
+import { LayersPanel } from './LayersPanel'
 import { ExportDialog, NewCanvasDialog, SizeDialog, type ExportChoice } from './dialogs'
 import { CROP_CURSOR, paintCropBox, pickCropHandle, resizeCrop, type CropHandle } from './crop-frame'
 import { Icon } from './icons'
@@ -97,6 +115,14 @@ export function App(): React.JSX.Element {
   const [sourceSize, setSourceSize] = useState<Size>({ width: 0, height: 0 })
   const [ops, setOps] = useState<Op[]>([])
   /**
+   * The document's layer stack. The layer named by `activeLayerId` is "live": its
+   * picture and ops are the editor state above, so every existing tool keeps
+   * working untouched. Switching layers bakes the live content back into the
+   * stack first (see switchLayer).
+   */
+  const [layers, setLayers] = useState<LayerNode[]>([])
+  const [activeLayerId, setActiveLayerId] = useState<string | null>(null)
+  /**
    * Undo covers the whole document, not only the geometry ops: adjustments,
    * filters and marks live in their own state, and a slider drag the user just
    * made must come back like any other edit. A snapshot is small — ops are
@@ -130,8 +156,8 @@ export function App(): React.JSX.Element {
   const [cropRatio, setCropRatio] = useState<number | null>(null)
   /** which side-panel page is showing */
   const [sideTab, setSideTab] = useState<
-    'history' | 'info' | 'adjust' | 'filters' | 'mark' | 'image'
-  >('history')
+    'layers' | 'history' | 'info' | 'adjust' | 'filters' | 'mark' | 'image'
+  >('layers')
   /** the chosen preset and how strongly it applies */
   const [filterPreset, setFilterPreset] = useState('original')
   const [filterStrength, setFilterStrength] = useState(100)
@@ -213,6 +239,7 @@ export function App(): React.JSX.Element {
   const historyId = useRef(1)
 
   const docSize = useMemo(() => sizeAfter(sourceSize, ops), [sourceSize, ops])
+
   /** a slider is being dragged right now (the preview is cheaper until it stops) */
   const [interacting, setInteracting] = useState(false)
   const displayScale = useMemo(() => {
@@ -252,16 +279,20 @@ export function App(): React.JSX.Element {
     // geometry ops belong to the canvas, pixel ops to the layer: with one layer the
     // picture is identical, and the split is what a second layer will rely on
     const split = splitOps(comparing ? ops : effectiveOps)
-    const layer = rasterLayer(source, sourceSize, file?.name ?? '背景', split.layerOps)
+    const nodes = layers.map((node) =>
+      node.id === activeLayerId && node.kind === 'raster'
+        ? { ...node, source, sourceSize, ops: split.layerOps }
+        : node,
+    )
     return {
       size: sourceSize,
       dpi: 72,
-      nodes: [layer],
-      activeId: layer.id,
+      nodes,
+      activeId: activeLayerId ?? '',
       docOps: split.docOps,
       selection: null,
     }
-  }, [source, sourceSize, file, comparing, ops, effectiveOps])
+  }, [source, sourceSize, layers, activeLayerId, comparing, ops, effectiveOps])
   /** a small copy of the geometry-only picture, for the filter thumbnails */
   const thumbnail = useMemo<PixelImage | null>(() => {
     if (!source) return null
@@ -386,6 +417,166 @@ export function App(): React.JSX.Element {
     [commit],
   )
 
+  /** bake the live editor state into the stack row it belongs to */
+  const bakeActiveLayer = useCallback((): LayerNode[] => {
+    if (!source || !activeLayerId) return layers
+    const split = splitOps(effectiveOps)
+    return layers.map((node) =>
+      node.id === activeLayerId && node.kind === 'raster'
+        ? { ...node, source, sourceSize, ops: split.layerOps }
+        : node,
+    )
+  }, [activeLayerId, effectiveOps, layers, source, sourceSize])
+
+  /** make `id` the layer being edited; the one being left is written back first */
+  const switchLayer = useCallback(
+    (id: string) => {
+      if (id === activeLayerId) return
+      const baked = bakeActiveLayer()
+      const target = findNode(baked, id)
+      if (!target || target.kind !== 'raster') {
+        // a group row: only select it, the panel shows its properties
+        setLayers(baked)
+        setActiveLayerId(id)
+        return
+      }
+      setLayers(baked)
+      setActiveLayerId(id)
+      setSource(target.source as HTMLCanvasElement)
+      setSourceSize({ ...target.sourceSize })
+      setOps(target.ops)
+      // adjustments and marks live in the baked ops now, so the sliders start neutral
+      setAdjust({ ...NEUTRAL })
+      setFilterPreset('original')
+      setFilterStrength(100)
+      setStrokes([])
+      committedRef.current = {
+        ops: target.ops,
+        adjust: { ...NEUTRAL },
+        filterPreset: 'original',
+        filterStrength: 100,
+        strokes: [],
+      }
+      setUndoStack([])
+      setRedoStack([])
+    },
+    [activeLayerId, bakeActiveLayer],
+  )
+
+  /** add a blank layer above the active one and edit it */
+  const addLayer = useCallback(() => {
+    const baked = bakeActiveLayer()
+    const blank = blankCanvas(Math.max(1, sourceSize.width), Math.max(1, sourceSize.height), '')
+    const layer = rasterLayer(blank, sourceSize, `图层 ${countLayers(baked) + 1}`)
+    const at = layers.findIndex((node) => node.id === activeLayerId)
+    setLayers(addNode(baked, layer, at < 0 ? undefined : at + 1))
+    setActiveLayerId(layer.id)
+    setSource(blank)
+    setOps([])
+    setAdjust({ ...NEUTRAL })
+    setFilterPreset('original')
+    setFilterStrength(100)
+    setStrokes([])
+    committedRef.current = {
+      ops: [],
+      adjust: { ...NEUTRAL },
+      filterPreset: 'original',
+      filterStrength: 100,
+      strokes: [],
+    }
+    setUndoStack([])
+    setRedoStack([])
+    pushHistory('新建图层')
+  }, [activeLayerId, bakeActiveLayer, layers, pushHistory, sourceSize])
+
+  const addGroup = useCallback(() => {
+    const baked = bakeActiveLayer()
+    const group = groupLayer(`组 ${countLayers(baked) + 1}`)
+    setLayers(addNode(baked, group))
+    setActiveLayerId(group.id)
+    pushHistory('新建图层组')
+  }, [bakeActiveLayer, pushHistory])
+
+  const duplicateLayer = useCallback(() => {
+    const baked = bakeActiveLayer()
+    const active = layers.find((node) => node.id === activeLayerId)
+    if (!active) return
+    const copy = cloneNode(active)
+    const at = layers.findIndex((node) => node.id === active.id)
+    setLayers(addNode(baked, copy, at + 1))
+    pushHistory('复制图层')
+  }, [activeLayerId, bakeActiveLayer, layers, pushHistory])
+
+  const deleteLayer = useCallback(() => {
+    const baked = bakeActiveLayer()
+    if (countLayers(baked) <= 1) {
+      setStatus('至少保留一个图层')
+      return
+    }
+    const without = removeNode(baked, activeLayerId ?? '')
+    const next = without.find((node) => node.kind === 'raster') ?? null
+    setLayers(without)
+    if (next && next.kind === 'raster') {
+      setActiveLayerId(next.id)
+      setSource(next.source as HTMLCanvasElement)
+      setSourceSize({ ...next.sourceSize })
+      setOps(next.ops)
+      setAdjust({ ...NEUTRAL })
+      setFilterPreset('original')
+      setFilterStrength(100)
+      setStrokes([])
+    }
+    pushHistory('删除图层')
+  }, [activeLayerId, bakeActiveLayer, pushHistory])
+
+  /** visible / locked / opacity / blend / name on any row, without touching the picture */
+  const patchLayer = useCallback((id: string, patch: Partial<RasterLayer>) => {
+    setLayers((current) => updateNode(current, id, patch))
+  }, [])
+
+  /** merge the active layer down into the one below it, baking both into one picture */
+  const mergeDown = useCallback(() => {
+    const baked = bakeActiveLayer()
+    const index = baked.findIndex((node) => node.id === activeLayerId)
+    const above = baked[index]
+    const below = baked[index - 1]
+    if (!above || !below || above.kind !== 'raster' || below.kind !== 'raster') {
+      setStatus('下面没有可合并的图层')
+      return
+    }
+    const size = { width: Math.max(1, sourceSize.width), height: Math.max(1, sourceSize.height) }
+    const lower = renderOps(below.source, below.sourceSize, below.ops)
+    const upper = renderOps(above.source, above.sourceSize, above.ops)
+    const merged = blankCanvas(size.width, size.height, '')
+    const ctx = merged.getContext('2d')
+    if (!ctx) return
+    ctx.drawImage(lower, 0, 0)
+    ctx.globalAlpha = above.opacity
+    ctx.drawImage(upper, 0, 0)
+    const layer = rasterLayer(merged, size, below.name)
+    const next = baked.filter((node) => node.id !== above.id && node.id !== below.id)
+    next.splice(Math.max(0, index - 1), 0, layer)
+    setLayers(next)
+    setActiveLayerId(layer.id)
+    setSource(merged)
+    setSourceSize(size)
+    setOps([])
+    setAdjust({ ...NEUTRAL })
+    setFilterPreset('original')
+    setFilterStrength(100)
+    setStrokes([])
+    committedRef.current = {
+      ops: [],
+      adjust: { ...NEUTRAL },
+      filterPreset: 'original',
+      filterStrength: 100,
+      strokes: [],
+    }
+    setUndoStack([])
+    setRedoStack([])
+    pushHistory('向下合并')
+  }, [activeLayerId, bakeActiveLayer, pushHistory, sourceSize])
+
   // The stacks are read from state and updated with plain values: calling
   // setState from inside an updater is an error (React 19 crashes the renderer
   // with "cannot update a component while rendering another").
@@ -418,6 +609,13 @@ export function App(): React.JSX.Element {
    */
   const createCanvasDoc = useCallback((size: Size, dpi: number, background: string) => {
     const canvas = blankCanvas(size.width, size.height, background)
+    const backgroundLayer = rasterLayer(
+      canvas,
+      { width: canvas.width, height: canvas.height },
+      background ? '背景' : '图层 1',
+    )
+    setLayers([backgroundLayer])
+    setActiveLayerId(backgroundLayer.id)
     setSource(canvas)
     setSourceSize({ width: canvas.width, height: canvas.height })
     setFile(null)
@@ -444,7 +642,8 @@ export function App(): React.JSX.Element {
       },
     ])
     setStatus('')
-    setSideTab('adjust')
+    // a fresh canvas starts on the layers panel: that is where a document begins
+    setSideTab('layers')
     setZoom(fitScale({ width: canvas.width, height: canvas.height }, measureStage(), 48))
   }, [])
 
@@ -463,6 +662,13 @@ export function App(): React.JSX.Element {
       const ctx = canvas.getContext('2d')
       if (!ctx) return
       ctx.drawImage(image, 0, 0)
+      const backgroundLayer = rasterLayer(
+        canvas,
+        { width: canvas.width, height: canvas.height },
+        opened.name,
+      )
+      setLayers([backgroundLayer])
+      setActiveLayerId(backgroundLayer.id)
       setSource(canvas)
       setSourceSize({ width: canvas.width, height: canvas.height })
       setOps([])
@@ -1498,15 +1704,17 @@ export function App(): React.JSX.Element {
 
         <aside className="image-side">
           <div className="image-side-tabs">
-            {(['history', 'adjust', 'filters', 'mark', 'image', 'info'] as const).map((page) => (
+            {(['layers', 'adjust', 'filters', 'mark', 'image', 'history'] as const).map((page) => (
               <button
                 key={page}
                 type="button"
                 className={`image-side-tab${sideTab === page ? ' on' : ''}`}
                 onClick={() => setSideTab(page)}
               >
-                {page === 'history'
-                  ? '历史'
+                {page === 'layers'
+                  ? '图层'
+                  : page === 'history'
+                    ? '历史'
                   : page === 'adjust'
                     ? '调整'
                     : page === 'filters'
@@ -1519,6 +1727,33 @@ export function App(): React.JSX.Element {
               </button>
             ))}
           </div>
+          {sideTab === 'layers' && (
+            <LayersPanel
+              layers={layers}
+              activeId={activeLayerId}
+              activeSource={source}
+              onSelect={switchLayer}
+              onPatch={patchLayer}
+              onAdd={addLayer}
+              onAddGroup={addGroup}
+              onDuplicate={duplicateLayer}
+              onDelete={deleteLayer}
+              onMergeDown={mergeDown}
+              onUp={() => activeLayerId && setLayers((current) => moveNode(current, activeLayerId, 'up'))}
+              onDown={() =>
+                activeLayerId && setLayers((current) => moveNode(current, activeLayerId, 'down'))
+              }
+              onMoveIntoGroup={(id) => {
+                const group = layers.find((node) => node.kind === 'group')
+                if (!group) {
+                  setStatus('先新建一个图层组')
+                  return
+                }
+                setLayers((current) => moveIntoGroup(current, id, group.id))
+              }}
+              onMoveOutOfGroup={(id) => setLayers((current) => moveOutOfGroup(current, id))}
+            />
+          )}
           {sideTab === 'adjust' && (
             <AdjustPanel
               params={adjust}

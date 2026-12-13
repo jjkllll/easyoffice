@@ -294,10 +294,24 @@ node tools/fetch-llama-runtime.mjs   # 下载到 apps/shell/build/llama/<platfor
 node tools/check-llama-runtime.mjs   # CI 冒烟：存在就必须能 --version
 ```
 
-`tools/llama-runtime.json` 固定版本与每个平台资产的 sha256。**摘要为空时脚本拒绝安装**并打印观测值，
-需要人工核对后提交——自动下载未经验证的二进制正是本地模型页要避免的供应链漏洞。
-electron-builder 只在 `apps/shell/build/llama` 存在时附带该目录；没有构建照常出包，
-设置页则退化为"请指定 llama-server 路径"。
+**已固定版本 b13171**（与三平台资产摘要一并提交，摘要取自 GitHub 发布资产的 digest）：
+
+| 平台         | 资产                                        | 后端                  |
+| ------------ | ------------------------------------------- | --------------------- |
+| win32-x64    | `llama-b13171-bin-win-vulkan-x64.zip`       | Vulkan（含 CPU 回退） |
+| darwin-arm64 | `llama-b13171-bin-macos-arm64.tar.gz`       | Metal                 |
+| linux-x64    | `llama-b13171-bin-ubuntu-vulkan-x64.tar.gz` | Vulkan（含 CPU 回退） |
+
+Windows/Linux 选 Vulkan 而不是纯 CPU：一份二进制同时覆盖独显/核显，无 Vulkan 设备时自动回退 CPU，
+不用为每种显卡再发一包。
+
+闸门与降级：
+
+- `tools/llama-runtime.json` 记录版本+URL+sha256，**摘要为空或不符即拒绝安装**（自动装未经验证的二进制
+  正是本地模型页要避免的供应链问题）；
+- 下载走流式写盘，**120 秒无进展即失败**（避免在没有外网的环境里装成"很慢的下载"）；
+- electron-builder 只在 `apps/shell/build/llama` 存在时附带该目录；没有也照常出包，设置页退化为
+  "请指定 llama-server 路径"。
 
 ## 十二、本地模型之间互不冲突（LLM / 语音 / 抠图 / 生图）
 

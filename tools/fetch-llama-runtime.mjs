@@ -12,7 +12,7 @@
  * exactly the supply-chain hole the local-model page is supposed to avoid.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
@@ -33,6 +33,54 @@ function fail(message) {
 
 const digest = (buffer) => createHash('sha256').update(buffer).digest('hex')
 
+/** How long a stalled transfer may make no progress before the fetch gives up. */
+const STALL_TIMEOUT_MS = 120_000
+
+/**
+ * Stream a release asset to disk. Buffering a 40 MB zip in memory is fine, but a
+ * silent hang is not: with a stall timeout and periodic progress a network that
+ * blocks github.com fails loudly instead of looking like a slow download.
+ */
+async function downloadWithProgress(url, outPath) {
+  const response = await fetch(url, {
+    redirect: 'follow',
+    signal: AbortSignal.timeout(STALL_TIMEOUT_MS * 5),
+  })
+  if (!response.ok || !response.body) fail(`HTTP ${response.status} for ${url}`)
+  const total = Number(response.headers.get('content-length') ?? 0)
+  const file = (await import('node:fs')).createWriteStream(outPath)
+  const hash = createHash('sha256')
+  let received = 0
+  let lastAt = Date.now()
+  let lastBytes = 0
+  const watchdog = setInterval(() => {
+    if (Date.now() - lastAt > STALL_TIMEOUT_MS) {
+      console.error('fetch-llama-runtime: transfer stalled, giving up')
+      process.exit(1)
+    }
+  }, 5_000)
+  try {
+    for await (const chunk of response.body) {
+      const buf = Buffer.from(chunk)
+      hash.update(buf)
+      received += buf.length
+      if (!file.write(buf)) await new Promise((resolve) => file.once('drain', resolve))
+      if (Date.now() - lastAt >= 5_000) {
+        const rate = (received - lastBytes) / ((Date.now() - lastAt) / 1000) / 1024 / 1024
+        console.log(
+          `     ${(received / 1024 / 1024).toFixed(1)}${total > 0 ? `/${(total / 1024 / 1024).toFixed(1)}` : ''} MB · ${rate.toFixed(1)} MB/s`,
+        )
+        lastAt = Date.now()
+        lastBytes = received
+      }
+    }
+  } finally {
+    clearInterval(watchdog)
+    await new Promise((resolve) => file.end(null, resolve))
+  }
+  return hash.digest()
+}
+
 for (const key of wanted) {
   const entry = manifest.platforms[key]
   if (!entry) {
@@ -46,9 +94,9 @@ for (const key of wanted) {
     continue
   }
   console.log(`get  ${key}: ${entry.url}`)
-  const response = await fetch(entry.url, { redirect: 'follow' })
-  if (!response.ok) fail(`${key}: HTTP ${response.status}`)
-  const bytes = Buffer.from(await response.arrayBuffer())
+  mkdirSync(target, { recursive: true })
+  const archive = join(target, `download.${entry.archive}`)
+  const bytes = await downloadWithProgress(entry.url, archive)
   const actual = digest(bytes)
   if (!entry.sha256) {
     fail(
@@ -61,9 +109,6 @@ for (const key of wanted) {
     fail(`${key}: checksum mismatch (expected ${entry.sha256}, got ${actual})`)
   }
 
-  mkdirSync(target, { recursive: true })
-  const archive = join(target, `download.${entry.archive}`)
-  writeFileSync(archive, bytes)
   try {
     if (entry.archive === 'zip') {
       execFileSync(

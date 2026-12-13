@@ -1441,3 +1441,147 @@ html.easyoffice-popover-open .ribbon-tabs {
   /* readable, but clearly not the group the canvas is painting with */
   opacity: 0.75;
 }
+
+/* ---- layers panel ---- */
+.image-layers {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  gap: 6px;
+  padding: 8px 6px;
+}
+.image-layers-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.image-layers-head label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.image-layers-head input[type='range'] {
+  flex: 1;
+  min-width: 0;
+}
+.image-layers-head select {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+.image-layer-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.image-layer-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text);
+}
+.image-layer-row:hover {
+  background: var(--hover));
+}
+.image-layer-row.on {
+  background: var(--accent-soft));
+}
+.image-layer-row.off .image-layer-name {
+  opacity: 0.5;
+}
+.image-layer-eye,
+.image-layer-lock {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+  padding: 0 2px;
+  color: inherit;
+}
+.image-layer-lock.on {
+  color: var(--accent);
+}
+.image-layer-thumb {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--surface);
+  background-image: linear-gradient(45deg, var(--checker) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--checker) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--checker) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--checker) 75%);
+  background-size: 8px 8px;
+  background-position: 0 0, 0 4px, 4px -4px, -4px 0;
+}
+.image-layer-thumb-canvas {
+  width: 34px;
+  height: 34px;
+  display: block;
+}
+.image-layer-thumb-group {
+  width: 16px;
+  height: 12px;
+  border: 1.5px solid var(--text-muted);
+  border-radius: 2px;
+}
+.image-layer-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.image-layer-tag {
+  font-size: 10px;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 0 3px;
+}
+.image-layers-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.image-layers-foot button {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 4px;
+  font-size: 11px;
+  padding: 3px 6px;
+  cursor: pointer;
+}
+.image-layers-foot button:hover:not(:disabled) {
+  background: var(--hover));
+}
+.image-layers-foot button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
