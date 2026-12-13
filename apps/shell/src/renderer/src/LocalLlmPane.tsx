@@ -61,6 +61,8 @@ interface LocalModelsApi {
   stopRuntime(): Promise<void>
   runtimeLog(): Promise<string[]>
   measured(): Promise<Record<string, number>>
+  active(): Promise<string>
+  setActive(modelId: string): Promise<string>
   endpoint(): Promise<{ baseUrl: string; apiKey: string; model: string; running: boolean }>
   test(input: { modelId: string; context?: number }): Promise<{
     ok: boolean
@@ -107,6 +109,7 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
   const [runtime, setRuntime] = useState<RuntimeStatus | null>(null)
   const [priority, setPriority] = useState<LocalPriority>('local-first')
   const [measured, setMeasured] = useState<Record<string, number>>({})
+  const [activeId, setActiveId] = useState('')
   const [execPath, setExecPath] = useState('')
   const [testingRuntime, setTestingRuntime] = useState(false)
   const [testResult, setTestResult] = useState<Array<{
@@ -130,6 +133,7 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
       setInstalled(await bridge.installed())
       setRuntime(await bridge.runtimeStatus())
       setMeasured(await bridge.measured())
+      setActiveId(await bridge.active())
     } finally {
       setProbing(false)
     }
@@ -152,6 +156,10 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
       setProgress(event)
       if (event.phase === 'done') {
         setNotice(null)
+        // first download becomes the managed model, so the list is never "nothing selected"
+        void bridge
+          .active()
+          .then((current) => (current ? undefined : bridge.setActive(event.modelId)))
         void load()
       } else if (event.phase === 'error') {
         setNotice(event.error ?? 'download failed')
@@ -217,12 +225,20 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
     }
   }
 
+  const markActive = async (modelId: string): Promise<void> => {
+    const bridge = api()
+    if (!bridge) return
+    setActiveId(await bridge.setActive(modelId))
+  }
+
+  /** Start an installed model; it also becomes the active one. */
   const startModel = async (modelId: string): Promise<void> => {
     const bridge = api()
     if (!bridge) return
     setNotice(null)
     try {
       await bridge.startRuntime({ modelId, context: 16_384 })
+      setActiveId(await bridge.setActive(modelId))
       setRuntime(await bridge.runtimeStatus())
     } catch (error) {
       setNotice(error instanceof Error ? error.message : String(error))
@@ -489,6 +505,77 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
           </details>
         )}
         {notice && <p className="set-llm-warn">{notice}</p>}
+      </section>
+
+      <section className="set-llm-card">
+        <div className="set-llm-card-head">
+          <h3>{labels.installedModels}</h3>
+          <span className="set-llm-badge">{installed.length}</span>
+        </div>
+        {installed.length === 0 ? (
+          <p className="set-llm-note">{labels.noInstalled}</p>
+        ) : (
+          <ul className="set-llm-models">
+            {installed.map((entry) => {
+              const running = runtime?.running === true && runtime.modelId === entry.id
+              return (
+                <li key={entry.id} className="set-llm-model">
+                  <button
+                    type="button"
+                    className={`set-llm-radio${activeId === entry.id ? ' on' : ''}`}
+                    aria-pressed={activeId === entry.id}
+                    title={labels.setActiveHint}
+                    onClick={() => void markActive(entry.id)}
+                  >
+                    {activeId === entry.id ? '●' : '○'}
+                  </button>
+                  <span className="set-llm-model-name">
+                    {entry.label}
+                    {running && <span className="set-llm-badge ok">{labels.running}</span>}
+                  </span>
+                  <span className="set-llm-model-verdict">
+                    {llmFill(labels.downloadSize, { n: entry.sizeGB })}
+                  </span>
+                  <button
+                    type="button"
+                    className="set-llm-btn"
+                    disabled={running || runtime?.running === true}
+                    onClick={() => void startModel(entry.id)}
+                  >
+                    {labels.start}
+                  </button>
+                  <button
+                    type="button"
+                    className="set-llm-btn"
+                    disabled={!running}
+                    onClick={() => void applyLocalModel(entry.id)}
+                  >
+                    {labels.useLocal}
+                  </button>
+                  <button
+                    type="button"
+                    className="set-llm-btn"
+                    disabled={running}
+                    onClick={() => {
+                      void api()
+                        ?.remove(entry.id)
+                        .then(() => {
+                          setActiveId((current) => (current === entry.id ? '' : current))
+                          return load()
+                        })
+                        .catch((error: unknown) =>
+                          setNotice(error instanceof Error ? error.message : String(error)),
+                        )
+                    }}
+                  >
+                    {labels.remove}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+        <p className="set-llm-note">{labels.installedHint}</p>
       </section>
 
       <section className="set-llm-card">

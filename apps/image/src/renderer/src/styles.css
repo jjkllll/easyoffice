@@ -514,6 +514,19 @@ html.easyoffice-popover-open .ribbon-tabs {
   cursor: default;
 }
 
+/*
+ * A chip that is currently chosen (a size preset, a背景 choice, a ratio): a dark
+ * frame plus a filled tint, so "selected" reads at a glance instead of relying on
+ * a tint alone.
+ */
+.image-zoom-btn.on,
+.image-crop-ratio.on {
+  border: 2px solid var(--text);
+  padding: 0 7px;
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
 .image-zoom-input {
   width: 54px;
   height: 20px;
@@ -1492,16 +1505,23 @@ html.easyoffice-popover-open .ribbon-tabs {
   align-items: center;
   gap: 6px;
   padding: 4px 6px;
+  border: 1px solid transparent;
   border-radius: 4px;
   cursor: pointer;
   font-size: 12px;
   color: var(--text);
 }
 .image-layer-row:hover {
-  background: var(--hover));
+  background: var(--hover);
 }
+/* the active row: a frame you cannot miss, not just a tint */
 .image-layer-row.on {
-  background: var(--accent-soft));
+  background: var(--accent-soft);
+  border: 2px solid var(--text);
+  padding: 3px 5px;
+}
+.image-layer-row.on .image-layer-name {
+  font-weight: 600;
 }
 .image-layer-row.off .image-layer-name {
   opacity: 0.5;
@@ -1579,7 +1599,7 @@ html.easyoffice-popover-open .ribbon-tabs {
   cursor: pointer;
 }
 .image-layers-foot button:hover:not(:disabled) {
-  background: var(--hover));
+  background: var(--hover);
 }
 .image-layers-foot button:disabled {
   opacity: 0.45;

@@ -4,6 +4,7 @@ import {
   createReadStream,
   existsSync,
   mkdirSync,
+  readFileSync,
   readdirSync,
   rmSync,
   statfsSync,
@@ -260,6 +261,18 @@ function diskFreeGB(target: string): number | undefined {
 export function removeModel(modelId: string): void {
   if (!/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(modelId)) throw new Error('invalid model id')
   rmSync(modelDir(modelId), { recursive: true, force: true })
+}
+
+/** Called after a removal: a deleted model must not stay "active". */
+export function clearActiveIf(modelId: string): void {
+  const active = join(llmModelsRoot(), 'active.json')
+  try {
+    const raw: unknown = JSON.parse(readFileSync(active, 'utf8'))
+    if ((raw as { modelId?: unknown })?.modelId !== modelId) return
+    rmSync(active, { force: true })
+  } catch {
+    // nothing recorded
+  }
 }
 
 export function installedSizeGB(modelId: string): number {

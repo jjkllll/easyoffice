@@ -267,6 +267,8 @@ export function NewCanvasDialog({
   const [width, setWidth] = useState('1920')
   const [height, setHeight] = useState('1080')
   const [background, setBackground] = useState('')
+  /** which preset chip is the current size, so it can show as chosen */
+  const [presetLabel, setPresetLabel] = useState<string | null>('1920 × 1080')
   const dpiValue = Number(dpi)
   const resolved = resolveCanvasSize({
     width: Number(width),
@@ -284,6 +286,8 @@ export function NewCanvasDialog({
       setHeight(String(fromPixels(pxHeight, next, d)))
     }
     setUnit(next)
+    // the old unit's presets no longer describe this size
+    setPresetLabel(null)
   }
   const presets = presetsFor(unit)
   return (
@@ -302,14 +306,20 @@ export function NewCanvasDialog({
             value={width}
             inputMode="decimal"
             aria-label="宽度"
-            onChange={(event) => setWidth(event.target.value)}
+            onChange={(event) => {
+              setWidth(event.target.value)
+              setPresetLabel(null)
+            }}
           />
           <span>高度</span>
           <input
             value={height}
             inputMode="decimal"
             aria-label="高度"
-            onChange={(event) => setHeight(event.target.value)}
+            onChange={(event) => {
+              setHeight(event.target.value)
+              setPresetLabel(null)
+            }}
           />
         </div>
         <div className="image-dialog-row">
@@ -341,10 +351,12 @@ export function NewCanvasDialog({
               <button
                 key={preset.label}
                 type="button"
-                className="image-zoom-btn"
+                className={`image-zoom-btn${presetLabel === preset.label ? ' on' : ''}`}
+                aria-pressed={presetLabel === preset.label}
                 onClick={() => {
                   setWidth(String(preset.width))
                   setHeight(String(preset.height))
+                  setPresetLabel(preset.label)
                 }}
               >
                 {preset.label}

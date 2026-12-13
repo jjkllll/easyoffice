@@ -77,6 +77,10 @@ export interface LlmLabels {
   stageConnect: string
   stageChat: string
   logs: string
+  installedModels: string
+  noInstalled: string
+  installedHint: string
+  setActiveHint: string
   priorityCloudOnly: string
   priorityCloudFirst: string
   priorityLocalFirst: string
@@ -180,6 +184,11 @@ const en: LlmLabels = {
   stageConnect: 'Server',
   stageChat: 'Chat',
   logs: 'Runtime log',
+  installedModels: 'Installed models',
+  noInstalled: 'Nothing installed yet — pick a model below and download it.',
+  installedHint:
+    'The filled dot is the model this page manages: it starts with the app, and "Use as model" points the chat at it.',
+  setActiveHint: 'Make this the managed model',
   priorityCloudOnly: 'Cloud only',
   priorityCloudFirst: 'Cloud first',
   priorityLocalFirst: 'Local first',
@@ -270,6 +279,10 @@ const zh: LlmLabels = {
   stageConnect: '服务',
   stageChat: '对话',
   logs: '运行日志',
+  installedModels: '已安装的模型',
+  noInstalled: '还没有安装模型——在下方挑选并下载一个。',
+  installedHint: '实心圆点表示本页管理的模型：它会被优先启动，「设为当前模型」也让对话使用它。',
+  setActiveHint: '设为管理的模型',
   priorityCloudOnly: '仅云端',
   priorityCloudFirst: '云端优先',
   priorityLocalFirst: '本地优先',

@@ -358,6 +358,29 @@ export function setRuntimeConfig(input: { execPath?: string; port?: number }): v
   }
 }
 
+/** Which installed model the runtime should load when started without one. */
+function activePath(): string {
+  return join(app.getPath('userData'), 'models', 'llm', 'active.json')
+}
+
+export function readActiveModel(): string {
+  try {
+    const raw: unknown = JSON.parse(readFileSync(activePath(), 'utf8'))
+    const id = (raw as { modelId?: unknown })?.modelId
+    return typeof id === 'string' ? id : ''
+  } catch {
+    return ''
+  }
+}
+
+/** Remember the chosen model; an unknown id is ignored rather than persisted. */
+export function setActiveModel(modelId: string): string {
+  if (typeof modelId !== 'string' || !/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(modelId)) return ''
+  mkdirSync(join(app.getPath('userData'), 'models', 'llm'), { recursive: true })
+  writeFileSync(activePath(), JSON.stringify({ modelId }, null, 2), 'utf8')
+  return modelId
+}
+
 /** Real measurements per model, so the recommendation stops guessing. */
 function measuredPath(): string {
   return join(app.getPath('userData'), 'models', 'llm', 'measured.json')

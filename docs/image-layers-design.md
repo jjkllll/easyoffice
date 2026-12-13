@@ -642,3 +642,42 @@ renderRaster(layer, scale):
 | 产物 | `EasyOffice Setup 0.3.1.exe`（12-13 22:11）；0.3.0 的安装包与 blockmap 已删除 |
 | 快捷方式 | 新建 `win-unpacked\EasyOffice 0.3.1.lnk` 与桌面 `EasyOffice 0.3.1.lnk`，两者都指向刷新后的 `win-unpacked\EasyOffice.exe` |
 | 启动验证 | **通过桌面快捷方式**启动，14 秒后仍在运行（4 个进程） |
+## P10：选中态可见（新建画布弹框 + 图层行）+ 0.3.2 打包
+
+### 选中的样子
+
+| 位置 | 之前 | 现在 |
+|---|---|---|
+| 新建画布 · 常用尺寸 / 背景 | 背景按钮传了 `on` 类但**没有样式**；预设根本没有选中态 | 统一 `.image-zoom-btn.on`：**2px 文字色边框**（浅色主题近黑 `rgb(36,36,36)`）+ 强调底色 + 粗体；预设新增 `aria-pressed` 与状态（改尺寸或换单位就取消选中） |
+| 图层面板 · 选中行 | 只有一层很淡的底色，看不出选中 | `.image-layer-row.on`：**2px 文字色边框** + 强调底色 + 名字加粗；未选中行保持 1px 透明边框，所以高度不跳 |
+| 裁剪比例 chip | 只有底色 | 与预设同一套 `.image-crop-ratio.on` 边框样式 |
+
+### 顺带修掉一个真 bug
+
+前几轮我用脚本剥掉 CSS 颜色 fallback 时留下了多余的 `)`，导致三条规则**整条失效**：
+
+```
+background: var(--hover));      // 图层行 hover —— 不生效
+background: var(--accent-soft)); // 图层行选中 —— 不生效
+background: var(--hover));      // 图层按钮 hover —— 不生效
+```
+
+这正好解释了「选中看不出来」。已修正，`npm run check-theme-colors` 通过。
+
+### 验证
+
+| 检查 | 结果 |
+|---|---|
+| 真机 e2e `e2e/image-selection-frame.spec.ts` | **1 passed (13.6s)**，用 `getComputedStyle` 断言：预设 chip `width=2px`、`color=rgb(36,36,36)`、`aria-pressed=true`；换一个预设后两个 chip 的 pressed 互换；图层行 **选中 2px vs 未选中 0.67px** |
+| 图片全量单测 | **131 通过** |
+| 主题色门禁 | 通过（新样式只用 token） |
+
+### 0.3.2 打包
+
+| 项 | 结果 |
+|---|---|
+| 版本 | 0.3.1 → **0.3.2** |
+| 产物 | `EasyOffice Setup 0.3.2.exe`（12-13 22:42）；0.3.1 的包与 blockmap 已删除 |
+| `win-unpacked` | 刷新到 **22:42:34**（含本次选中态样式） |
+| 快捷方式 | 旧的 0.3.1 快捷方式（文件夹内 + 桌面）已删除，新建 `EasyOffice 0.3.2.lnk` 两处，都指向刷新后的 `win-unpacked\EasyOffice.exe` |
+| 启动验证 | 通过桌面快捷方式启动，14 秒后仍在运行 |

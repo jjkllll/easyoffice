@@ -9,6 +9,7 @@ import {
   type DownloadSource,
 } from '../../../../../packages/local-models/src'
 import {
+  clearActiveIf,
   installModel,
   installedModels,
   installedSizeGB,
@@ -29,6 +30,8 @@ import {
   stopRuntime,
   readMeasured,
   recordMeasured,
+  readActiveModel,
+  setActiveModel,
 } from './runtime'
 
 /**
@@ -158,7 +161,13 @@ export function registerLocalModelIpc(): void {
   ipcMain.handle('local-models:remove', (_event, modelId: unknown) => {
     if (active && active.modelId === modelId) throw new Error('still downloading')
     removeModel(String(modelId))
+    clearActiveIf(String(modelId))
   })
+
+  ipcMain.handle('local-models:active', () => readActiveModel())
+  ipcMain.handle('local-models:set-active', (_event, modelId: unknown) =>
+    setActiveModel(typeof modelId === 'string' ? modelId : ''),
+  )
 
   // ── runtime ────────────────────────────────────────────────────────
   ipcMain.handle('local-models:runtime-status', () => runtimeStatus())
