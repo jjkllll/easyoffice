@@ -6,7 +6,7 @@ import type { AiVoiceLabels } from './strings-ai-voice'
 import { useLiveCapture } from './use-live-capture'
 import { useVoiceRecorder, type VoiceTake } from './use-voice-recorder'
 import { VOICE_SAMPLE_RATE } from './voice-pcm'
-import { chunkHasSpeech, hasSpeechEnergy } from '@easyoffice/ai-provider/browser'
+import { createSpeechGate, frameRms, hasSpeechEnergy } from '@easyoffice/ai-provider/browser'
 
 // Keep in sync with the CSS `max-height` on `.ai-input-box textarea` (7 lines à 24px)
 const MAX_TEXTAREA_HEIGHT = 168
@@ -42,6 +42,12 @@ export interface AiComposerVoice {
   readonly sendAfterText?: (text: string) => void
   /** live dictation; absent = one-shot transcription of the whole take */
   readonly stream?: AiComposerVoiceStream
+  /** start listening when the composer gets focus (no microphone click) */
+  readonly autoStart?: boolean
+  /** keep listening after a sentence instead of stopping at its endpoint */
+  readonly continuous?: boolean
+  /** minutes of silence before the recognizer sleeps while continuous (0 = never) */
+  readonly idleSleepMin?: number
 }
 
 /**
@@ -126,34 +132,116 @@ export function AiComposer({
   const [voiceError, setVoiceError] = useState<string | null>(null)
   /** live partial text while a streaming take is in flight */
   const [partial, setPartial] = useState('')
+  /** idle -> listening (capture running) -> sleeping (mic hot, recognizer idle) */
+  const [liveState, setLiveState] = useState<'idle' | 'listening' | 'sleeping'>('idle')
   const sessionRef = useRef<string | null>(null)
+  const liveStateRef = useRef<'idle' | 'listening' | 'sleeping'>('idle')
+  const wakingRef = useRef(false)
+  /** last time a chunk carried speech-level audio (idle sleep timer) */
+  const lastSpeechAt = useRef(0)
   /** did any pushed chunk carry speech-level audio? */
   const spokeRef = useRef(false)
   /** did this take produce any usable sentence (endpoint or final text)? */
   const committedRef = useRef(false)
   const pushChain = useRef<Promise<void>>(Promise.resolve())
+  /** learns the room floor so noise neither wakes the session nor keeps it awake */
+  const gateRef = useRef(createSpeechGate())
+  /** one auto-start per focus, reset on blur */
+  const autoStartedRef = useRef(false)
   const voiceRef = useRef(voice)
   voiceRef.current = voice
 
-  const live = useLiveCapture((pcm) => {
+  const setLive = (next: 'idle' | 'listening' | 'sleeping') => {
+    liveStateRef.current = next
+    setLiveState(next)
+  }
+
+  /** Opens a fresh recognizer session; the caller owns the state transition. */
+  const openSession = async (): Promise<string | null> => {
     const bridge = voiceRef.current?.stream
+    if (!bridge) return null
+    const started = await bridge.start()
+    if (!started.ok) {
+      setVoiceError(
+        started.code === 'not-configured' ? voiceRef.current!.labels.setupNeeded : started.error,
+      )
+      return null
+    }
+    sessionRef.current = started.sessionId
+    spokeRef.current = false
+    committedRef.current = false
+    lastSpeechAt.current = Date.now()
+    setLive('listening')
+    return started.sessionId
+  }
+
+  const live = useLiveCapture((pcm) => {
+    const voiceNow = voiceRef.current
+    const bridge = voiceNow?.stream
+    if (!bridge) return
+    // adaptive gate: room-tone transients must not keep the idle timer alive
+    // (or wake a sleeping session)
+    const hasSpeech = gateRef.current.push(frameRms(pcm))
+    if (hasSpeech) lastSpeechAt.current = Date.now()
+
+    // sleeping: keep the mic hot but do not spend recognition on room tone
+    if (liveStateRef.current === 'sleeping') {
+      if (!hasSpeech || wakingRef.current) return
+      wakingRef.current = true
+      void (async () => {
+        try {
+          const sessionId = await openSession()
+          if (!sessionId) {
+            setLive('sleeping')
+            return
+          }
+          spokeRef.current = true
+          await bridge.push(sessionId, pcm, VOICE_SAMPLE_RATE)
+        } finally {
+          wakingRef.current = false
+        }
+      })()
+      return
+    }
+
     const sessionId = sessionRef.current
-    if (!bridge || !sessionId) return
-    if (chunkHasSpeech(pcm)) spokeRef.current = true
+    if (!sessionId) return
+
+    const sleepMs = (voiceNow?.idleSleepMin ?? 0) * 60_000
+    if (sleepMs > 0 && Date.now() - lastSpeechAt.current > sleepMs) {
+      // long silence: drop the recognizer and wait for a voice-level chunk
+      bridge.cancel(sessionId)
+      sessionRef.current = null
+      setPartial('')
+      setLive('sleeping')
+      return
+    }
+
+    if (hasSpeech) spokeRef.current = true
     // the IPC round trips stay ordered: one push at a time
     pushChain.current = pushChain.current
       .then(async () => {
-        const update = await bridge.push(sessionId, pcm, VOICE_SAMPLE_RATE)
+        const current = sessionRef.current
+        if (!current) return
+        const update = await bridge.push(current, pcm, VOICE_SAMPLE_RATE)
         if (!update.ok) {
           setVoiceError(update.error)
+          setLive('idle')
+          sessionRef.current = null
           return
         }
         if (update.text) setPartial(update.text)
-        if (update.endpoint) {
-          setPartial('')
-          committedRef.current = true
-          voiceRef.current?.onText(update.endpoint)
-          voiceRef.current?.sendAfterText?.(update.endpoint)
+        if (!update.endpoint) return
+        setPartial('')
+        committedRef.current = true
+        voiceRef.current?.onText(update.endpoint)
+        voiceRef.current?.sendAfterText?.(update.endpoint)
+        if (!voiceRef.current?.continuous) {
+          // one sentence per activation unless continuous listening is on
+          live.stop()
+          sessionRef.current = null
+          setLive('idle')
+          void voiceRef.current?.stream?.stop(current)
         }
       })
       .catch(() => {})
@@ -189,25 +277,19 @@ export function AiComposer({
         } finally {
           setPartial('')
           setVoiceBusy(false)
+          setLive('idle')
         }
         return
       }
       setVoiceError(null)
       setVoiceBusy(true)
-      committedRef.current = false
       try {
-        spokeRef.current = false
-        const started = await bridge.start()
-        if (!started.ok) {
-          setVoiceError(
-            started.code === 'not-configured' ? voice.labels.setupNeeded : started.error,
-          )
-          return
-        }
-        sessionRef.current = started.sessionId
+        const sessionId = await openSession()
+        if (!sessionId) return
         if (!(await live.start())) {
-          bridge.cancel(started.sessionId)
+          bridge.cancel(sessionId)
           sessionRef.current = null
+          setLive('idle')
           setVoiceError(voice.labels.noMic)
         }
       } finally {
@@ -290,6 +372,17 @@ export function AiComposer({
         dir="auto"
         spellCheck={spellcheck}
         onChange={(e) => onChange(e.target.value)}
+        onFocus={() => {
+          // Settings › auto-start voice input: focus is the only trigger, and one
+          // activation per focus so typing after a take does not restart it
+          if (!voice?.autoStart || autoStartedRef.current) return
+          if (voiceBusy || live.capturing || recorder.recording) return
+          autoStartedRef.current = true
+          void handleMic()
+        }}
+        onBlur={() => {
+          autoStartedRef.current = false
+        }}
         onCompositionStart={ime.handleCompositionStart}
         onCompositionEnd={ime.handleCompositionEnd}
         onKeyDown={(e) => {
@@ -327,6 +420,11 @@ export function AiComposer({
           if (text && onPasteText?.(text)) e.preventDefault()
         }}
       />
+      {liveState !== 'idle' && !partial && (
+        <div className="ai-input-hint ai-voice-partial" aria-live="polite">
+          {liveState === 'sleeping' ? voice?.labels.sleeping : voice?.labels.listening}
+        </div>
+      )}
       {partial && (
         <div className="ai-input-hint ai-voice-partial" aria-live="polite">
           {partial}

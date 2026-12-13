@@ -12,7 +12,13 @@ interface VoiceFlags {
     | {
         enabled?: boolean
         engine?: 'cloud' | 'local'
-        input?: { autoCommit?: boolean; mode?: 'streaming' | 'sentence' | 'whole' }
+        input?: {
+          autoCommit?: boolean
+          autoStart?: boolean
+          continuous?: boolean
+          idleSleepMin?: number
+          mode?: 'streaming' | 'whole'
+        }
       }
     | undefined
 }
@@ -24,7 +30,13 @@ export interface VoiceSettingsState {
   /** sentence auto-send: commit the transcript and send it without Enter */
   autoCommit: boolean
   engine: 'cloud' | 'local'
-  mode: 'streaming' | 'sentence' | 'whole'
+  mode: 'streaming' | 'whole'
+  /** start listening when the composer is focused */
+  autoStart: boolean
+  /** keep listening after each sentence */
+  continuous: boolean
+  /** minutes of silence before a continuous session sleeps (0 = never) */
+  idleSleepMin: number
 }
 
 /**
@@ -36,8 +48,11 @@ export function useVoiceSettings(bridge: VoiceSettingsBridge): VoiceSettingsStat
   const [state, setState] = useState<VoiceSettingsState>({
     enabled: false,
     autoCommit: false,
+    autoStart: false,
+    continuous: false,
+    idleSleepMin: 3,
     engine: 'cloud',
-    mode: 'sentence',
+    mode: 'whole',
   })
   useEffect(() => {
     let alive = true
@@ -50,11 +65,13 @@ export function useVoiceSettings(bridge: VoiceSettingsBridge): VoiceSettingsStat
             enabled: settings?.voice?.enabled === true,
             autoCommit: settings?.voice?.input?.autoCommit === true,
             engine: settings?.voice?.engine === 'local' ? 'local' : 'cloud',
-            mode:
-              settings?.voice?.input?.mode === 'streaming' ||
-              settings?.voice?.input?.mode === 'whole'
-                ? settings.voice.input.mode
-                : 'sentence',
+            mode: settings?.voice?.input?.mode === 'streaming' ? 'streaming' : 'whole',
+            autoStart: settings?.voice?.input?.autoStart === true,
+            continuous: settings?.voice?.input?.continuous === true,
+            idleSleepMin:
+              typeof settings?.voice?.input?.idleSleepMin === 'number'
+                ? settings.voice.input.idleSleepMin
+                : 3,
           })
         })
         .catch(() => {

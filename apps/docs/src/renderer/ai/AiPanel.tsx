@@ -2026,6 +2026,9 @@ export function AiPanel({
             voiceSettings.enabled
               ? {
                   labels: AI_VOICE_LABELS[lang],
+                  autoStart: voiceSettings.autoStart,
+                  continuous: voiceSettings.continuous,
+                  idleSleepMin: voiceSettings.idleSleepMin,
                   transcribe: (take) => window.desktop.voiceTranscribe(take),
                   onText: (text) => setInput((prev) => (prev ? `${prev} ${text}` : text)),
                   ...(voiceSettings.autoCommit

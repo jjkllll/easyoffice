@@ -165,7 +165,7 @@ describe.skipIf(!ready)('local recognition with real weights', () => {
       local: { ...settings.voice!.local, modelId: 'zipformer-stream-zh-14m', threads: 2 },
     }
     const started = Date.now()
-    const { text } = transcribeLocally(pcm, sampleRate, settings, modelsRoot)
+    const { text } = await transcribeLocally(pcm, sampleRate, settings, modelsRoot)
     console.log('RECOGNISED in ' + (Date.now() - started) + ' ms:', text)
     expect(text.trim().length).toBeGreaterThan(0)
     expect(text).toMatch(/[\u4e00-\u9fff]/)

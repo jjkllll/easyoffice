@@ -7,7 +7,6 @@ import {
   normalizeAiVoiceSettings,
   voiceModelArchiveUrl,
   voiceModelDownloadBytes,
-  voiceModelFileUrl,
   voiceModelLooksInstalled,
   voiceModelSelectable,
 } from '../src/voice-settings'
@@ -20,7 +19,10 @@ describe('voice settings defaults', () => {
     expect(voice.enabled).toBe(false)
     expect(voice.engine).toBe('cloud')
     expect(voice.cloud.provider).toBe('follow')
-    expect(voice.input.mode).toBe('sentence')
+    expect(voice.input.mode).toBe('whole')
+    expect(voice.input.autoStart).toBe(false)
+    expect(voice.input.continuous).toBe(false)
+    expect(voice.input.idleSleepMin).toBe(3)
     // sentence auto-send is opt-in: the transcript waits in the composer by default
     expect(voice.input.autoCommit).toBe(false)
     expect(voice.local.modelId).toBe('')
@@ -78,7 +80,24 @@ describe('voice settings normalization', () => {
   it('rejects unknown enums', () => {
     const voice = normalizeAiVoiceSettings({ engine: 'quantum', input: { mode: 'telepathy' } })
     expect(voice.engine).toBe('cloud')
-    expect(voice.input.mode).toBe('sentence')
+    expect(voice.input.mode).toBe('whole')
+  })
+
+  it('migrates the retired sentence mode to live dictation', () => {
+    expect(normalizeAiVoiceSettings({ input: { mode: 'sentence' } }).input.mode).toBe('streaming')
+  })
+
+  it('normalizes the auto-start / continuous / idle-sleep inputs', () => {
+    const input = normalizeAiVoiceSettings({
+      input: { autoStart: true, continuous: true, idleSleepMin: 99 },
+    }).input
+    expect(input.autoStart).toBe(true)
+    expect(input.continuous).toBe(true)
+    expect(input.idleSleepMin).toBe(60)
+    expect(
+      normalizeAiVoiceSettings({ input: { autoStart: 1, continuous: 'yes', idleSleepMin: -1 } })
+        .input,
+    ).toMatchObject({ autoStart: false, continuous: false, idleSleepMin: 0 })
   })
 
   it('keeps the auto-send switch a plain boolean and drops retired fields', () => {
@@ -124,28 +143,10 @@ describe('voice model catalog', () => {
     }
   })
 
-  it('ships the FunASR Paraformer-zh-streaming model with a ModelScope source', () => {
-    const model = findVoiceModel('paraformer-zh-streaming')
-    expect(model).not.toBeNull()
-    expect(model?.runtime).toBe('funasr-service')
-    expect(model?.streaming).toBe(true)
-    expect(model?.source.kind).toBe('modelscope')
-    if (model?.source.kind !== 'modelscope') throw new Error('wrong source')
-    expect(model.source.repo).toContain(
-      'speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-online',
-    )
-    expect(model.source.files.map((file) => file.path)).toEqual(
-      expect.arrayContaining(['model.pt', 'tokens.json', 'config.yaml']),
-    )
-    expect(voiceModelFileUrl(model.source.repo, 'tokens.json')).toContain(
-      '/api/v1/models/iic/speech_paraformer',
-    )
-    expect(voiceModelDownloadBytes(model)).toBeGreaterThan(500_000_000)
-  })
-
   it('marks only ASR weights as selectable', () => {
     expect(voiceModelSelectable(findVoiceModel('paraformer-stream-zh-en')!)).toBe(true)
-    expect(voiceModelSelectable(findVoiceModel('punct-ct-zh-en')!)).toBe(false)
+    // every catalog entry is a runnable ASR model now
+    for (const model of VOICE_MODEL_CATALOG) expect(voiceModelSelectable(model)).toBe(true)
   })
 
   it('decides installed-ness from the files that matter', () => {

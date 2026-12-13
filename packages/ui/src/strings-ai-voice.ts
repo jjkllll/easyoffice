@@ -14,6 +14,10 @@ export interface AiVoiceLabels {
   noMic: string
   /** the take carried no speech-level audio (models hallucinate text on silence) */
   noSpeech: string
+  /** continuous listening is live right now */
+  listening: string
+  /** continuous listening is idle, waiting for a voice-level sound */
+  sleeping: string
   /** the engine is not configured yet: Settings › Voice input still needs an endpoint */
   setupNeeded: string
 }
@@ -26,6 +30,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: '语音识别失败',
     noMic: '无法访问麦克风',
     noSpeech: '未检测到语音，请靠近麦克风再说一次。',
+    listening: '正在听写…',
+    sleeping: '已休眠，检测到声音会自动唤醒',
     setupNeeded: '尚未配置语音输入，请到设置 › 语音输入 完成配置',
   },
   en: {
@@ -35,6 +41,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: 'Speech recognition failed',
     noMic: 'No microphone access',
     noSpeech: 'No speech detected — move closer to the microphone and try again.',
+    listening: 'Listening…',
+    sleeping: 'Asleep — wakes when it hears a voice',
     setupNeeded: 'Voice input is not configured yet — finish it in Settings › Voice input',
   },
   ja: {
@@ -44,6 +52,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: '音声認識に失敗しました',
     noMic: 'マイクにアクセスできません',
     noSpeech: '音声が検出されませんでした。マイクに近づいてもう一度お試しください。',
+    listening: '聞き取り中…',
+    sleeping: 'スリープ中 — 声を検知すると再開します',
     setupNeeded: '音声入力が未設定です。設定 › 音声入力 で設定してください',
   },
   ko: {
@@ -53,6 +63,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: '음성 인식 실패',
     noMic: '마이크에 접근할 수 없습니다',
     noSpeech: '음성이 감지되지 않았습니다. 마이크에 가까이 대고 다시 시도하세요.',
+    listening: '받아쓰는 중…',
+    sleeping: '절전 중 — 목소리가 들리면 다시 시작합니다',
     setupNeeded: '음성 입력이 아직 설정되지 않았습니다. 설정 › 음성 입력에서 설정하세요',
   },
   fr: {
@@ -62,6 +74,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: 'Échec de la reconnaissance vocale',
     noMic: 'Micro inaccessible',
     noSpeech: 'Aucune parole détectée — rapprochez-vous du micro et réessayez.',
+    listening: 'Écoute…',
+    sleeping: 'En veille — se réveille au moindre son de voix',
     setupNeeded:
       "La saisie vocale n'est pas encore configurée — terminez dans Paramètres › Saisie vocale",
   },
@@ -72,6 +86,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: 'Spracherkennung fehlgeschlagen',
     noMic: 'Kein Mikrofonzugriff',
     noSpeech: 'Keine Sprache erkannt – näher ans Mikrofon gehen und erneut versuchen.',
+    listening: 'Hört zu…',
+    sleeping: 'Ruht — wacht bei Stimmgeräuschen auf',
     setupNeeded:
       'Spracheingabe ist noch nicht eingerichtet — unter Einstellungen › Spracheingabe abschließen',
   },
@@ -82,6 +98,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: 'Error de reconocimiento de voz',
     noMic: 'Sin acceso al micrófono',
     noSpeech: 'No se detectó voz: acércate al micrófono e inténtalo de nuevo.',
+    listening: 'Escuchando…',
+    sleeping: 'En reposo: se activa al oír voz',
     setupNeeded: 'La entrada de voz aún no está configurada: termínala en Ajustes › Entrada de voz',
   },
   it: {
@@ -91,6 +109,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: 'Riconoscimento vocale non riuscito',
     noMic: 'Nessun accesso al microfono',
     noSpeech: 'Nessuna voce rilevata: avvicinati al microfono e riprova.',
+    listening: 'In ascolto…',
+    sleeping: 'In pausa — si riattiva alla voce',
     setupNeeded: 'Input vocale non ancora configurato — completa in Impostazioni › Input vocale',
   },
   pt: {
@@ -100,6 +120,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: 'Falha no reconhecimento de voz',
     noMic: 'Sem acesso ao microfone',
     noSpeech: 'Nenhuma fala detetada — aproxime-se do microfone e tente novamente.',
+    listening: 'A ouvir…',
+    sleeping: 'Em pausa — acorda ao ouvir voz',
     setupNeeded: 'Entrada de voz ainda não configurada — conclua em Definições › Entrada de voz',
   },
   ru: {
@@ -109,6 +131,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: 'Не удалось распознать речь',
     noMic: 'Нет доступа к микрофону',
     noSpeech: 'Речь не обнаружена — подойдите ближе к микрофону и повторите.',
+    listening: 'Слушаю…',
+    sleeping: 'Спит — проснётся при звуке голоса',
     setupNeeded: 'Голосовой ввод не настроен — завершите в Настройки › Голосовой ввод',
   },
   ar: {
@@ -118,6 +142,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: 'فشل التعرف على الكلام',
     noMic: 'تعذّر الوصول إلى الميكروفون',
     noSpeech: 'لم يُكتشف كلام — اقترب من الميكروفون وحاول مجددًا.',
+    listening: 'يستمع…',
+    sleeping: 'ساكن — يستيقظ عند سماع صوت',
     setupNeeded: 'الإدخال الصوتي غير مهيأ بعد — أكمل الإعداد في الإعدادات › الإدخال الصوتي',
   },
   th: {
@@ -127,6 +153,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: 'รู้จำเสียงไม่สำเร็จ',
     noMic: 'เข้าถึงไมโครโฟนไม่ได้',
     noSpeech: 'ไม่พบเสียงพูด — เข้าใกล้ไมโครโฟนแล้วลองอีกครั้ง',
+    listening: 'กำลังฟัง…',
+    sleeping: 'พักอยู่ — จะตื่นเมื่อได้ยินเสียง',
     setupNeeded: 'ยังไม่ได้ตั้งค่าการป้อนด้วยเสียง — ตั้งค่าได้ที่ ตั้งค่า › การป้อนด้วยเสียง',
   },
   vi: {
@@ -136,6 +164,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: 'Nhận dạng giọng nói thất bại',
     noMic: 'Không truy cập được micro',
     noSpeech: 'Không phát hiện giọng nói — lại gần micro và thử lại.',
+    listening: 'Đang nghe…',
+    sleeping: 'Đang ngủ — sẽ thức khi nghe thấy giọng',
     setupNeeded: 'Chưa cấu hình nhập giọng nói — hoàn tất trong Cài đặt › Nhập bằng giọng nói',
   },
   id: {
@@ -145,6 +175,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: 'Pengenalan suara gagal',
     noMic: 'Tidak ada akses mikrofon',
     noSpeech: 'Tidak ada suara terdeteksi — dekatkan ke mikrofon dan coba lagi.',
+    listening: 'Mendengarkan…',
+    sleeping: 'Tidur — bangun saat mendengar suara',
     setupNeeded: 'Input suara belum dikonfigurasi — selesaikan di Pengaturan › Input suara',
   },
   ms: {
@@ -154,6 +186,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: 'Pengecaman suara gagal',
     noMic: 'Tiada akses mikrofon',
     noSpeech: 'Tiada suara dikesan — dekatkan ke mikrofon dan cuba lagi.',
+    listening: 'Mendengar…',
+    sleeping: 'Tidur — bangun apabila terdengar suara',
     setupNeeded: 'Input suara belum dikonfigurasi — lengkapkan di Tetapan › Input suara',
   },
   nl: {
@@ -163,6 +197,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: 'Spraakherkenning mislukt',
     noMic: 'Geen microfoontoegang',
     noSpeech: 'Geen spraak gedetecteerd — kom dichter bij de microfoon en probeer opnieuw.',
+    listening: 'Luistert…',
+    sleeping: 'Slaapt — wordt wakker bij stemgeluid',
     setupNeeded: 'Spraakinvoer is nog niet ingesteld — rond af bij Instellingen › Spraakinvoer',
   },
   pl: {
@@ -172,6 +208,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: 'Rozpoznawanie mowy nie powiodło się',
     noMic: 'Brak dostępu do mikrofonu',
     noSpeech: 'Nie wykryto mowy — zbliż się do mikrofonu i spróbuj ponownie.',
+    listening: 'Słucham…',
+    sleeping: 'Uśpione — obudzi się na dźwięk głosu',
     setupNeeded:
       'Wprowadzanie głosem nie jest skonfigurowane — dokończ w Ustawienia › Wprowadzanie głosem',
   },
@@ -182,6 +220,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: 'Rozpoznání řeči se nezdařilo',
     noMic: 'Bez přístupu k mikrofonu',
     noSpeech: 'Nebyla rozpoznána řeč — přibližte se k mikrofonu a zkuste to znovu.',
+    listening: 'Poslouchám…',
+    sleeping: 'Spí — probudí se při zvuku hlasu',
     setupNeeded: 'Hlasový vstup není nastaven — dokončete v Nastavení › Hlasový vstup',
   },
   hu: {
@@ -191,6 +231,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: 'A beszédfelismerés nem sikerült',
     noMic: 'Nincs mikrofonhozzáférés',
     noSpeech: 'Nem érzékelt beszédet — menjen közelebb a mikrofonhoz, és próbálja újra.',
+    listening: 'Figyelek…',
+    sleeping: 'Alszik — hangra felébred',
     setupNeeded: 'A beszédbevitel nincs beállítva — fejezze be a Beállítások › Beszédbevitel alatt',
   },
   he: {
@@ -200,6 +242,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: 'זיהוי הדיבור נכשל',
     noMic: 'אין גישה למיקרופון',
     noSpeech: 'לא זוהה דיבור — התקרבו למיקרופון ונסו שוב.',
+    listening: 'מקשיב…',
+    sleeping: 'ישן — יתעורר לקול דיבור',
     setupNeeded: 'הקלט קולי אינו מוגדר — השלימו בהגדרות › קלט קולי',
   },
   hi: {
@@ -209,6 +253,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: 'वाक् पहचान विफल',
     noMic: 'माइक्रोफ़ोन तक पहुँच नहीं',
     noSpeech: 'कोई भाषण नहीं मिला — माइक्रोफ़ोन के पास आकर फिर कोशिश करें।',
+    listening: 'सुन रहा है…',
+    sleeping: 'सो रहा है — आवाज़ पर जाग जाएगा',
     setupNeeded: 'ध्वनि इनपुट कॉन्फ़िगर नहीं है — सेटिंग्स › ध्वनि इनपुट में पूरा करें',
   },
   'zh-TW': {
@@ -218,6 +264,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: '語音辨識失敗',
     noMic: '無法存取麥克風',
     noSpeech: '未偵測到語音，請靠近麥克風再說一次。',
+    listening: '正在聽寫…',
+    sleeping: '已休眠，偵測到聲音會自動喚醒',
     setupNeeded: '尚未設定語音輸入，請到設定 › 語音輸入 完成設定',
   },
   tr: {
@@ -227,6 +275,8 @@ export const AI_VOICE_LABELS: Record<Lang, AiVoiceLabels> = {
     failed: 'Konuşma tanıma başarısız',
     noMic: 'Mikrofona erişim yok',
     noSpeech: 'Konuşma algılanmadı — mikrofona yaklaşıp tekrar deneyin.',
+    listening: 'Dinliyor…',
+    sleeping: 'Uykuda — ses duyunca uyanır',
     setupNeeded: 'Sesli giriş yapılandırılmadı — Ayarlar › Sesli giriş bölümünde tamamlayın',
   },
 }

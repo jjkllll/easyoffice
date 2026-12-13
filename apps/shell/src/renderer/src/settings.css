@@ -1353,3 +1353,254 @@
   align-items: center;
   gap: 8px;
 }
+
+/* voice settings: model picker + manage button share one row */
+.set-voice-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 大语言模型: two sub-tabs (API providers / local models) inside one section. */
+.set-subtabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 14px;
+  padding: 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-8);
+  background: var(--surface-subtle);
+  width: fit-content;
+}
+
+.set-subtab {
+  padding: 5px 14px;
+  border: none;
+  border-radius: var(--radius-6);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.set-subtab.is-on {
+  background: var(--surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-composer);
+}
+
+.set-llm {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.set-llm-card {
+  padding: 14px 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-12);
+  background: var(--surface);
+}
+
+.set-llm-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.set-llm-card-head h3 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.set-llm-badge {
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+}
+
+.set-llm-badge.ok {
+  color: var(--accent);
+}
+
+.set-llm-note {
+  margin: 0 0 10px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.set-llm-warn {
+  margin: 0 0 10px;
+  color: var(--danger);
+  font-size: 12px;
+}
+
+.set-llm-kinds {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.set-llm-kind {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-6);
+  font-size: 12px;
+}
+
+.set-llm-kind-name {
+  min-width: 64px;
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.set-llm-kind-meta {
+  flex: 1;
+  color: var(--text-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+}
+
+.set-llm-kind-state {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.set-llm-roadmap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.set-llm-roadmap li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.set-llm-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+}
+
+.set-llm-pending {
+  color: var(--text-secondary);
+  font-size: 10.5px;
+}
+
+.set-llm-btn {
+  margin-left: auto;
+  padding: 3px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-6);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.set-llm-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.set-llm-spec {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.set-llm-spec dt {
+  color: var(--text-secondary);
+}
+
+.set-llm-spec dd {
+  margin: 0;
+  color: var(--text-primary);
+}
+
+.set-llm-primary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  color: var(--text-primary);
+  font-size: 12.5px;
+}
+
+.set-llm-primary-meta {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+
+.set-llm-subhead {
+  margin: 12px 0 6px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.set-llm-models {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.set-llm-model {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-6);
+  font-size: 11.5px;
+}
+
+.set-llm-model-name {
+  flex: 1;
+  color: var(--text-primary);
+}
+
+.set-llm-model-speed,
+.set-llm-model-verdict {
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.set-llm-fold {
+  margin-top: 10px;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+
+.set-llm-fold summary {
+  cursor: pointer;
+}

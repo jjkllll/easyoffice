@@ -472,7 +472,7 @@ async function runTranscribe(payload: unknown): Promise<VoiceTranscribeResult> {
 
   if (voice.engine === 'local') {
     try {
-      const { text, via } = transcribeLocally(pcm, sampleRate, settings, modelRoot())
+      const { text, via } = await transcribeLocally(pcm, sampleRate, settings, modelRoot())
       return { ok: true, text, ms: Date.now() - started, via }
     } catch (err) {
       if (err instanceof VoiceEngineError) {
@@ -617,7 +617,6 @@ export function registerVoiceIpc(): void {
       try {
         const draft = rawSettings === undefined ? null : sanitizeAiSettings(rawSettings)
         const settings = draft ?? readSettings()
-        const session = LocalStreamingSession.start(settings, modelRoot())
         const sessionId = `vs-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
         const arm = (): NodeJS.Timeout => {
           const timer = setTimeout(() => {
@@ -627,6 +626,7 @@ export function registerVoiceIpc(): void {
           timer.unref?.()
           return timer
         }
+        const session = LocalStreamingSession.start(settings, modelRoot())
         streams.set(sessionId, { session, timer: arm() })
         return { ok: true, sessionId }
       } catch (err) {
@@ -652,8 +652,8 @@ export function registerVoiceIpc(): void {
       const rate = Number(sampleRate)
       const rateSafe =
         Number.isFinite(rate) && rate >= 8000 && rate <= 48000 ? Math.round(rate) : 16_000
+      clearTimeout(entry.timer)
       try {
-        clearTimeout(entry.timer)
         const update = entry.session.push(pcm, rateSafe)
         const timer = setTimeout(() => {
           streams.get(sessionId as string)?.session.dispose()
@@ -676,7 +676,7 @@ export function registerVoiceIpc(): void {
 
   ipcMain.handle(
     HOME_CHANNELS.voiceStreamStop,
-    (_event, sessionId: unknown): VoiceStreamStopResult => {
+    async (_event, sessionId: unknown): Promise<VoiceStreamStopResult> => {
       const entry = typeof sessionId === 'string' ? streams.get(sessionId) : undefined
       if (!entry) return { ok: true, text: '' }
       clearTimeout(entry.timer)

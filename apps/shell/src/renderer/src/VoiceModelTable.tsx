@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import {
   VOICE_MODEL_CATALOG,
   voiceModelDownloadBytes,
-  voiceModelRuntimeLabel,
   voiceModelSelectable,
 } from '@easyoffice/ai-provider/browser'
 import type { AiSettings } from '@easyoffice/ai-provider/browser'
@@ -153,7 +152,6 @@ export function VoiceModelTable(): React.JSX.Element {
                   {model.streaming && (
                     <span className="set-voice-badge">{labels.modeStreaming}</span>
                   )}
-                  <span className="set-voice-badge">{voiceModelRuntimeLabel(model.runtime)}</span>
                 </div>
                 <div className="set-voice-meta">
                   {status} · {size}

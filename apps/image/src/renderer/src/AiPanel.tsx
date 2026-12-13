@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AI_VOICE_LABELS, AiComposer, useVoiceSettings } from '@easyoffice/ui'
-import type { VoiceTranscribeResult } from '@easyoffice/ai-provider/browser'
+import type {
+  VoiceStreamPushResult,
+  VoiceStreamStartResult,
+  VoiceStreamStopResult,
+  VoiceTranscribeResult,
+} from '@easyoffice/ai-provider/browser'
 import { AgentLoop, createIpcTransport } from '@easyoffice/agent-core'
 import type { AiSettings } from '@easyoffice/ai-provider'
 import '@easyoffice/ui/macro-bar.css'
@@ -247,9 +252,32 @@ export function ImageAiPanel({
             voiceSettings.enabled
               ? {
                   labels: AI_VOICE_LABELS.zh,
+                  autoStart: voiceSettings.autoStart,
+                  continuous: voiceSettings.continuous,
+                  idleSleepMin: voiceSettings.idleSleepMin,
                   transcribe: async (take) =>
                     (await window.imageApi?.voiceTranscribe?.(take)) as VoiceTranscribeResult,
                   onText: (text) => setDraft((prev) => (prev ? `${prev} ${text}` : text)),
+                  ...(voiceSettings.engine === 'local' && voiceSettings.mode === 'streaming'
+                    ? {
+                        stream: {
+                          start: async () =>
+                            (await window.imageApi?.voiceStreamStart?.()) as VoiceStreamStartResult,
+                          push: async (sessionId: string, pcm: Float32Array, sampleRate: number) =>
+                            (await window.imageApi?.voiceStreamPush?.(
+                              sessionId,
+                              pcm,
+                              sampleRate,
+                            )) as VoiceStreamPushResult,
+                          stop: async (sessionId: string) =>
+                            (await window.imageApi?.voiceStreamStop?.(
+                              sessionId,
+                            )) as VoiceStreamStopResult,
+                          cancel: (sessionId: string) =>
+                            void window.imageApi?.voiceStreamCancel?.(sessionId),
+                        },
+                      }
+                    : {}),
                   ...(voiceSettings.autoCommit
                     ? { sendAfterText: (text: string) => send(text) }
                     : {}),

@@ -49,6 +49,14 @@ declare global {
       onAiSettingsChanged: (handler: () => void) => () => void
       /** one recorded take through the configured speech engine */
       voiceTranscribe: (audio: unknown) => Promise<unknown>
+      voiceStreamStart: (settings?: unknown) => Promise<unknown>
+      voiceStreamPush: (
+        sessionId: string,
+        pcm: Float32Array,
+        sampleRate: number,
+      ) => Promise<unknown>
+      voiceStreamStop: (sessionId: string) => Promise<unknown>
+      voiceStreamCancel: (sessionId: string) => Promise<unknown>
       aiStream: (request: unknown) => Promise<void>
       aiStreamCancel: (requestId: string) => Promise<void>
       onAiStream: (listener: (chunk: unknown) => void) => () => void

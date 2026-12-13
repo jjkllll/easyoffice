@@ -809,6 +809,9 @@ export function AiChatPanel({
             voiceSettings.enabled
               ? {
                   labels: AI_VOICE_LABELS[lang],
+                  autoStart: voiceSettings.autoStart,
+                  continuous: voiceSettings.continuous,
+                  idleSleepMin: voiceSettings.idleSleepMin,
                   transcribe: (take) => window.desktopApi.voiceTranscribe(take),
                   onText: (text) => onPromptChange(prompt ? `${prompt} ${text}` : text),
                   ...(voiceSettings.autoCommit

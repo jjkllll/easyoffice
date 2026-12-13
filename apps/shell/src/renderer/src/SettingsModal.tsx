@@ -78,6 +78,7 @@ const UNIT_LABEL_KEYS = {
   pt: 'setUnitPt',
   pi: 'setUnitPi',
 } as const satisfies Record<MeasurementUnit, string>
+import { LocalLlmPane } from './LocalLlmPane'
 import { PersonIcon } from './PersonIcon'
 import './settings.css'
 import './settings-skin.css'
@@ -408,6 +409,50 @@ function foldModels(providerId: string, models: string[]) {
 }
 
 /** AI model pane: provider / model / key / base URL, saved to userData/ai-settings.json */
+/** Settings › 大语言模型: API providers (unchanged pane) / local models. */
+function AiModelSection({ t }: { t: TFunc }) {
+  const [sub, setSub] = useState<'api' | 'local'>(() => {
+    try {
+      return localStorage.getItem('settings.aiModelSubTab') === 'local' ? 'local' : 'api'
+    } catch {
+      return 'api'
+    }
+  })
+  const pick = (next: 'api' | 'local') => {
+    setSub(next)
+    try {
+      localStorage.setItem('settings.aiModelSubTab', next)
+    } catch {
+      // a storage-less window just forgets the choice
+    }
+  }
+  return (
+    <div className="set-llm-section">
+      <div className="set-subtabs" role="tablist" aria-label={t('setSecAiModel')}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={sub === 'api'}
+          className={`set-subtab${sub === 'api' ? ' is-on' : ''}`}
+          onClick={() => pick('api')}
+        >
+          {t('llmTabApi')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={sub === 'local'}
+          className={`set-subtab${sub === 'local' ? ' is-on' : ''}`}
+          onClick={() => pick('local')}
+        >
+          {t('llmTabLocal')}
+        </button>
+      </div>
+      {sub === 'api' ? <AiModelPane t={t} /> : <LocalLlmPane t={t} />}
+    </div>
+  )
+}
+
 function AiModelPane({ t }: { t: TFunc }) {
   const [catalog, setCatalog] = useState<AiCatalogEntry[]>(
     () => window.aiOffice.getAiProviders?.() ?? [],
@@ -2245,7 +2290,7 @@ export function SettingsModal({
                 )}
               </>
             )}
-            {section === 'aiModel' && <AiModelPane t={t} />}
+            {section === 'aiModel' && <AiModelSection t={t} />}
             {section === 'aiMedia' && (
               <AiMediaPane
                 t={t}

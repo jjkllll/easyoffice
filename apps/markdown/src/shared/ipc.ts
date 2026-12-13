@@ -5,6 +5,9 @@ import type {
   AiStreamChunk,
   AiStreamRequest,
   GenSparkAccountStatus,
+  VoiceStreamPushResult,
+  VoiceStreamStartResult,
+  VoiceStreamStopResult,
   VoiceTranscribeAudio,
   VoiceTranscribeResult,
 } from '@easyoffice/ai-provider'
@@ -290,6 +293,10 @@ export type SaveMarkdownResult =
 export const AI_CHANNELS = {
   getSettings: 'ai:get-settings',
   voiceTranscribe: 'home:voice-transcribe',
+  voiceStreamStart: 'home:voice-stream-start',
+  voiceStreamPush: 'home:voice-stream-push',
+  voiceStreamStop: 'home:voice-stream-stop',
+  voiceStreamCancel: 'home:voice-stream-cancel',
   setSettings: 'ai:set-settings',
   settingsChanged: 'ai:settings-changed',
   openModelSettings: 'ai:open-model-settings',
@@ -518,6 +525,14 @@ export interface MarkdownApi {
   getAiSettings(): Promise<AiSettings>
   /** one recorded take through the configured engine (composer microphone) */
   voiceTranscribe(audio: VoiceTranscribeAudio): Promise<VoiceTranscribeResult>
+  voiceStreamStart(settings?: AiSettings): Promise<VoiceStreamStartResult>
+  voiceStreamPush(
+    sessionId: string,
+    pcm: Float32Array,
+    sampleRate: number,
+  ): Promise<VoiceStreamPushResult>
+  voiceStreamStop(sessionId: string): Promise<VoiceStreamStopResult>
+  voiceStreamCancel(sessionId: string): Promise<void>
   setAiSettings(settings: AiSettings): Promise<void>
   /** ai-settings.json was rewritten by any renderer; re-read it */
   onAiSettingsChanged(handler: () => void): () => void

@@ -101,6 +101,14 @@ contextBridge.exposeInMainWorld('imageApi', {
   },
   voiceTranscribe: (audio: unknown): Promise<unknown> =>
     ipcRenderer.invoke('home:voice-transcribe', audio),
+  voiceStreamStart: (settings?: unknown): Promise<unknown> =>
+    ipcRenderer.invoke('home:voice-stream-start', settings),
+  voiceStreamPush: (sessionId: string, pcm: Float32Array, sampleRate: number): Promise<unknown> =>
+    ipcRenderer.invoke('home:voice-stream-push', sessionId, pcm, sampleRate),
+  voiceStreamStop: (sessionId: string): Promise<unknown> =>
+    ipcRenderer.invoke('home:voice-stream-stop', sessionId),
+  voiceStreamCancel: (sessionId: string): Promise<unknown> =>
+    ipcRenderer.invoke('home:voice-stream-cancel', sessionId),
   aiStream: (request: unknown): Promise<void> => ipcRenderer.invoke('ai:stream', request),
   aiStreamCancel: (requestId: string): Promise<void> =>
     ipcRenderer.invoke('ai:stream-cancel', requestId),

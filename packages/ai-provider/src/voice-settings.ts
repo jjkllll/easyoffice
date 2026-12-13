@@ -12,13 +12,16 @@
 export const VOICE_ENGINES = ['cloud', 'local'] as const
 export type AiVoiceEngine = (typeof VOICE_ENGINES)[number]
 
-/** Response granularity: live partials, once per utterance, or after the whole take. */
-export const VOICE_MODES = ['streaming', 'sentence', 'whole'] as const
+/**
+ * Response granularity. 'sentence' is the old name for live dictation and is
+ * migrated to 'streaming' on read; it never made sense apart from the stream.
+ */
+export const VOICE_MODES = ['streaming', 'whole'] as const
 export type AiVoiceMode = (typeof VOICE_MODES)[number]
 
 /** Where a finished transcript goes: the composer draft, or straight to the model. */
 /** Local runtime: the runtime shipped with the app, or a FunASR service the user runs. */
-export const VOICE_RUNTIMES = ['builtin', 'funasr-service'] as const
+export const VOICE_RUNTIMES = ['builtin'] as const
 export type AiVoiceRuntime = (typeof VOICE_RUNTIMES)[number]
 
 /**
@@ -44,8 +47,6 @@ export interface AiVoiceCloudSettings {
 
 export interface AiVoiceLocalSettings {
   runtime: AiVoiceRuntime
-  /** FunASR service root when runtime is 'funasr-service' */
-  serviceUrl: string
   /** id from VOICE_MODEL_CATALOG; '' until the user downloads one */
   modelId: string
   threads: number
@@ -57,6 +58,12 @@ export interface AiVoiceLocalSettings {
 
 export interface AiVoiceInputSettings {
   mode: AiVoiceMode
+  /** start listening when the composer gets focus (no microphone click) */
+  autoStart: boolean
+  /** keep listening after a sentence instead of stopping at its endpoint */
+  continuous: boolean
+  /** with continuous listening: minutes of silence before the recognizer sleeps (0 = never) */
+  idleSleepMin: number
   /** commit each finished utterance as it ends (off = the whole take lands at once) */
   autoCommit: boolean
   /** trailing silence that closes an utterance */
@@ -141,30 +148,6 @@ export const VOICE_MODEL_CATALOG: readonly VoiceModelMeta[] = [
     archiveBytes: 998_800_000,
   },
   {
-    // FunASR's own streaming model. Same Paraformer family as the sherpa-onnx
-    // export above, but the native weights need the external FunASR service.
-    id: 'paraformer-zh-streaming',
-    label: 'Paraformer-zh-streaming (FunASR)',
-    languages: ['zh'],
-    streaming: true,
-    role: 'asr',
-    family: 'funasr',
-    runtime: 'funasr-service',
-    source: {
-      kind: 'modelscope',
-      repo: 'iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-online',
-      files: [
-        { path: 'config.yaml', sizeBytes: 2_048 },
-        { path: 'configuration.json', sizeBytes: 1_024 },
-        { path: 'am.mvn', sizeBytes: 16_384 },
-        { path: 'tokens.json', sizeBytes: 98_304 },
-        { path: 'seg_dict', sizeBytes: 8_283_000 },
-        { path: 'model.pt', sizeBytes: 880_800_000 },
-      ],
-    },
-    archiveBytes: 889_200_000,
-  },
-  {
     id: 'paraformer-stream-zh-yue-en',
     label: 'Paraformer streaming zh+yue+en',
     languages: ['zh', 'yue', 'en'],
@@ -209,21 +192,6 @@ export const VOICE_MODEL_CATALOG: readonly VoiceModelMeta[] = [
     },
     archiveBytes: null,
   },
-  {
-    id: 'punct-ct-zh-en',
-    label: 'CT-Transformer punctuation zh+en',
-    languages: ['zh', 'en'],
-    streaming: false,
-    role: 'punctuation',
-    family: 'punctuation',
-    runtime: 'builtin',
-    source: {
-      kind: 'archive',
-      release: 'punctuation-models',
-      archive: 'sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12-int8.tar.bz2',
-    },
-    archiveBytes: null,
-  },
 ]
 
 export const DEFAULT_VOICE_MODEL_ID = 'paraformer-stream-zh-en'
@@ -251,11 +219,6 @@ const MODELSCOPE_FILE_BASE = 'https://modelscope.cn/api/v1/models'
 /** One raw file of a ModelScope model repo (works for LFS blobs too). */
 export function voiceModelFileUrl(repo: string, path: string): string {
   return `${MODELSCOPE_FILE_BASE}/${repo}/repo?Revision=master&FilePath=${encodeURIComponent(path)}`
-}
-
-/** The model's runtime label shown in the list. */
-export function voiceModelRuntimeLabel(runtime: VoiceModelRuntime): string {
-  return runtime === 'builtin' ? 'sherpa-onnx' : 'FunASR'
 }
 
 /** Total bytes the download will pull, 0 when unknown. */
@@ -297,14 +260,16 @@ export function defaultAiVoiceSettings(): AiVoiceSettings {
     },
     local: {
       runtime: 'builtin',
-      serviceUrl: '',
       modelId: '',
       threads: 2,
       downloadSource: 'auto',
       preloadModel: false,
     },
     input: {
-      mode: 'sentence',
+      mode: 'whole',
+      autoStart: false,
+      continuous: false,
+      idleSleepMin: 3,
       // off = the transcript lands in the composer and the user sends it
       autoCommit: false,
       endpointSilenceMs: 1200,
@@ -380,8 +345,9 @@ export function normalizeAiVoiceSettings(raw: unknown): AiVoiceSettings {
       ),
     },
     local: {
-      runtime: pickEnum(local.runtime, VOICE_RUNTIMES, base.local.runtime),
-      serviceUrl: httpUrl(local.serviceUrl),
+      // every model in the catalog runs on the bundled runtime; a stored
+      // external-service choice from an older file is migrated to builtin
+      runtime: 'builtin',
       // a hand-edited id that is not in the catalog is dropped, not kept
       modelId: findVoiceModel(modelId) ? modelId : '',
       threads: clampInt(local.threads, VOICE_THREADS_MIN, VOICE_THREADS_MAX, base.local.threads),
@@ -394,7 +360,14 @@ export function normalizeAiVoiceSettings(raw: unknown): AiVoiceSettings {
         typeof local.preloadModel === 'boolean' ? local.preloadModel : base.local.preloadModel,
     },
     input: {
-      mode: pickEnum(input.mode, VOICE_MODES, base.input.mode),
+      // 'sentence' was the pre-auto-start name for live dictation
+      mode:
+        input.mode === 'sentence'
+          ? 'streaming'
+          : pickEnum(input.mode, VOICE_MODES, base.input.mode),
+      autoStart: typeof input.autoStart === 'boolean' ? input.autoStart : base.input.autoStart,
+      continuous: typeof input.continuous === 'boolean' ? input.continuous : base.input.continuous,
+      idleSleepMin: clampInt(input.idleSleepMin, 0, 60, base.input.idleSleepMin),
       autoCommit: typeof input.autoCommit === 'boolean' ? input.autoCommit : base.input.autoCommit,
       endpointSilenceMs: clampInt(
         input.endpointSilenceMs,

@@ -15,9 +15,12 @@ test('voice settings section renders and saves', async () => {
     await expect(page.getByText('启用语音输入')).toBeVisible()
     await page.screenshot({ path: screenshotPath('voice-settings-cloud') })
 
-    // sentence auto-send is a single switch: on = send each recognised sentence,
-    // off = the transcript waits in the composer
+    // sentence auto-send only applies to live output; whole-take leaves it off
     const autoSend = page.getByRole('switch', { name: '断句后自动发送' })
+    await expect(autoSend).toBeDisabled()
+    await page.getByRole('button', { name: '输出方式' }).click()
+    await page.getByRole('option', { name: '实时（流式）' }).click()
+    await expect(autoSend).toBeEnabled()
     await expect(autoSend).toHaveAttribute('aria-checked', 'false')
     await autoSend.click()
     await expect(autoSend).toHaveAttribute('aria-checked', 'true')

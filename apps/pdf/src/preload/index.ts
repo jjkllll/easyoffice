@@ -137,6 +137,11 @@ const api: PdfApi = {
   },
   getAiSettings: () => ipcRenderer.invoke(AI_CHANNELS.getSettings),
   voiceTranscribe: (audio) => ipcRenderer.invoke(AI_CHANNELS.voiceTranscribe, audio),
+  voiceStreamStart: (settings) => ipcRenderer.invoke(AI_CHANNELS.voiceStreamStart, settings),
+  voiceStreamPush: (sessionId, pcm, sampleRate) =>
+    ipcRenderer.invoke(AI_CHANNELS.voiceStreamPush, sessionId, pcm, sampleRate),
+  voiceStreamStop: (sessionId) => ipcRenderer.invoke(AI_CHANNELS.voiceStreamStop, sessionId),
+  voiceStreamCancel: (sessionId) => ipcRenderer.invoke(AI_CHANNELS.voiceStreamCancel, sessionId),
   setAiSettings: (settings) => ipcRenderer.invoke(AI_CHANNELS.setSettings, settings),
   onAiSettingsChanged: (handler) => {
     const listener = () => handler()

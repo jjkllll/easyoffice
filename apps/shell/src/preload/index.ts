@@ -805,6 +805,10 @@ function asCloudProjectsSnapshot(result: unknown): CloudProjectsSnapshot | null 
 
 contextBridge.exposeInMainWorld('aiOffice', homeApi)
 contextBridge.exposeInMainWorld('macroApi', createMacroBridge(ipcRenderer))
+contextBridge.exposeInMainWorld('localModels', {
+  machine: () => ipcRenderer.invoke('local-models:machine'),
+  reprobe: () => ipcRenderer.invoke('local-models:reprobe'),
+})
 
 /**
  * Model file naming.

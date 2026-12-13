@@ -33,6 +33,7 @@ import { atomicCopyFile, atomicWriteFile } from './atomic-write'
 import { openTrash } from './trash'
 import { registerAiNamingIpc } from './ai-naming-service'
 import { registerMacroIpc } from './macros'
+import { registerLocalModelIpc } from './local-models'
 import { tabStripOverlay } from './title-bar-overlay'
 import { shellWindowBackground } from './window-background'
 import {
@@ -4745,9 +4746,8 @@ function createShellWindow(): void {
               (p) => !isUnderExcludedFolder(p, excludedFolderPaths()),
             ),
             // which tab was in front: the session is not "the same" without it
-            [LAST_SESSION_ACTIVE_KEY]: active && !isUnderExcludedFolder(active, excludedFolderPaths())
-              ? active
-              : undefined,
+            [LAST_SESSION_ACTIVE_KEY]:
+              active && !isUnderExcludedFolder(active, excludedFolderPaths()) ? active : undefined,
           })
         } catch (err) {
           console.warn('[shell] could not save the session documents:', err)
@@ -7601,6 +7601,7 @@ installNavigationGuard(app)
 installContextMenu(app, () => contextMenuLabels(currentLang()))
 registerAiIpc()
 registerMacroIpc()
+registerLocalModelIpc()
 const openHomeSettings = (section: 'aiModel' | 'skills'): void => {
   const win = shellWindow
   if (!win || win.isDestroyed()) return

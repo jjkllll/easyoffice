@@ -1652,8 +1652,23 @@ export function AiPanel({
             voiceSettings.enabled
               ? {
                   labels: AI_VOICE_LABELS[lang],
+                  autoStart: voiceSettings.autoStart,
+                  continuous: voiceSettings.continuous,
+                  idleSleepMin: voiceSettings.idleSleepMin,
                   transcribe: (take) => window.htmlApi.voiceTranscribe(take),
                   onText: (text) => setPrompt((prev) => (prev ? `${prev} ${text}` : text)),
+                  ...(voiceSettings.engine === 'local' && voiceSettings.mode === 'streaming'
+                    ? {
+                        stream: {
+                          start: () => window.htmlApi.voiceStreamStart(),
+                          push: (sessionId: string, pcm: Float32Array, sampleRate: number) =>
+                            window.htmlApi.voiceStreamPush(sessionId, pcm, sampleRate),
+                          stop: (sessionId: string) => window.htmlApi.voiceStreamStop(sessionId),
+                          cancel: (sessionId: string) =>
+                            void window.htmlApi.voiceStreamCancel(sessionId),
+                        },
+                      }
+                    : {}),
                   ...(voiceSettings.autoCommit
                     ? {
                         sendAfterText: (text: string) =>

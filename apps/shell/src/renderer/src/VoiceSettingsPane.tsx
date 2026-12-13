@@ -4,11 +4,12 @@ import {
   VOICE_CLOUD_MODELS,
   findVoiceModel,
   normalizeAiVoiceSettings,
+  voiceModelSelectable,
   type AiSettings,
   type AiVoiceEngine,
   type AiVoiceMode,
-  type AiVoiceRuntime,
   type VoiceDownloadSource as AiVoiceDownloadSource,
+  type VoiceModelMeta,
   type AiVoiceSettings,
 } from '@easyoffice/ai-provider/browser'
 import type { VoiceTranscribeResult } from '@easyoffice/ai-provider/browser'
@@ -46,15 +47,7 @@ const LANGUAGES = [
 ] as const
 
 const ENGINE_OPTIONS: { value: AiVoiceEngine }[] = [{ value: 'cloud' }, { value: 'local' }]
-const MODE_OPTIONS: { value: AiVoiceMode }[] = [
-  { value: 'streaming' },
-  { value: 'sentence' },
-  { value: 'whole' },
-]
-const RUNTIME_OPTIONS: { value: AiVoiceRuntime }[] = [
-  { value: 'builtin' },
-  { value: 'funasr-service' },
-]
+const MODE_OPTIONS: { value: AiVoiceMode }[] = [{ value: 'streaming' }, { value: 'whole' }]
 
 export function VoiceSettingsPane({
   onManageModels,
@@ -92,9 +85,18 @@ export function VoiceSettingsPane({
     const off = window.aiOffice.onAiSettingsChanged?.(() => {
       if (!dirtyRef.current) load()
     })
+    // a model finished downloading elsewhere: the picker must see it at once
+    const offProgress = window.aiOffice.onVoiceProgress?.((progress) => {
+      if (progress.phase === 'done' || progress.phase === 'error') {
+        void window.aiOffice.getVoiceCatalog?.().then((snapshot) => {
+          if (alive) setCatalog(snapshot)
+        })
+      }
+    })
     return () => {
       alive = false
       off?.()
+      offProgress?.()
     }
   }, [])
 
@@ -161,18 +163,32 @@ export function VoiceSettingsPane({
   }
   const modeLabel: Record<AiVoiceMode, string> = {
     streaming: labels.modeStreaming,
-    sentence: labels.modeSentence,
     whole: labels.modeWhole,
   }
-  const runtimeLabel: Record<AiVoiceRuntime, string> = {
-    builtin: labels.runtimeBuiltin,
-    'funasr-service': labels.runtimeFunasr,
-  }
   const selectedModel = findVoiceModel(voice.local.modelId)
-  const runtimeMismatch = selectedModel !== null && selectedModel.runtime !== voice.local.runtime
+  const installedModels = (catalog?.models ?? [])
+    .filter((state) => state.installed)
+    .map((state) => findVoiceModel(state.id))
+    .filter(
+      (model): model is VoiceModelMeta =>
+        model !== null && voiceModelSelectable(model) && model.runtime === voice.local.runtime,
+    )
+  /** Selecting a model is immediate: it is the one thing users come here to do. */
+  const pickModel = (id: string) => {
+    const next = { ...voice, local: { ...voice.local, modelId: id } }
+    setSettings({ ...settings, voice: next })
+    setDirty(false)
+    setSaved(true)
+    setTest(null)
+    void window.aiOffice.setAiSettings({ ...settings, voice: next })
+  }
+  /** live features need the local engine, live output and a streaming model */
+  const liveReady =
+    voice.engine === 'local' &&
+    voice.input.mode === 'streaming' &&
+    selectedModel?.streaming === true
   const localReady =
     selectedModel !== null &&
-    selectedModel.runtime === voice.local.runtime &&
     catalog?.models.find((model) => model.id === selectedModel.id)?.installed === true
 
   /** One test row for both engines: record 4 s and run it through the draft settings. */
@@ -351,58 +367,6 @@ export function VoiceSettingsPane({
           <h4 className="set-voice-head">{labels.local}</h4>
           <div className="set-field">
             <div className="set-field-text">
-              <div className="set-field-label">{labels.runtime}</div>
-            </div>
-            <Dropdown
-              className="set-dd"
-              value={voice.local.runtime}
-              ariaLabel={labels.runtime}
-              options={RUNTIME_OPTIONS.map((option) => ({
-                value: option.value,
-                label: runtimeLabel[option.value],
-              }))}
-              onPick={(value) => patchLocal({ runtime: value as AiVoiceRuntime })}
-            />
-          </div>
-          {voice.local.runtime === 'funasr-service' && (
-            <div className="set-field">
-              <div className="set-field-text">
-                <div className="set-field-label">{labels.serviceUrl}</div>
-              </div>
-              <input
-                className="set-input"
-                value={voice.local.serviceUrl}
-                placeholder="http://127.0.0.1:10095"
-                onChange={(event) => patchLocal({ serviceUrl: event.target.value })}
-              />
-            </div>
-          )}
-          <div className="set-field">
-            <div className="set-field-text">
-              <div className="set-field-label">{labels.downloadSource}</div>
-            </div>
-            <Dropdown
-              className="set-dd"
-              value={voice.local.downloadSource}
-              ariaLabel={labels.downloadSource}
-              options={[
-                { value: 'auto', label: labels.sourceAuto },
-                { value: 'github', label: labels.sourceGithub },
-                { value: 'cn', label: labels.sourceCn },
-              ]}
-              onPick={(value) => patchLocal({ downloadSource: value as AiVoiceDownloadSource })}
-            />
-          </div>
-          <div className="set-field-desc set-ai-note">
-            {voice.local.downloadSource === 'auto'
-              ? `${labels.routeAutoHint}${catalog?.downloadRoute ? ` · ${labels.routeNow}${catalog.downloadRoute === 'cn' ? labels.sourceCn : labels.sourceGithub}` : ''}`
-              : `${labels.routeNow}${voice.local.downloadSource === 'cn' ? labels.sourceCn : labels.sourceGithub}`}
-          </div>
-          {voice.local.runtime === 'funasr-service' && (
-            <div className="set-field-desc set-ai-note">{labels.funasrPending}</div>
-          )}
-          <div className="set-field">
-            <div className="set-field-text">
               <div className="set-field-stack">
                 <div className="set-field-label">{labels.preloadModel}</div>
                 <div className="set-field-desc">{labels.preloadModelDesc}</div>
@@ -419,15 +383,24 @@ export function VoiceSettingsPane({
           <div className="set-field">
             <div className="set-field-text">
               <div className="set-field-label">{labels.currentModel}</div>
-              <div className="set-field-desc">{selectedModel?.label ?? labels.none}</div>
+              {installedModels.length === 0 && <div className="set-field-desc">{labels.none}</div>}
             </div>
-            <button className="set-btn" onClick={onManageModels}>
-              {labels.manage}
-            </button>
+            <div className="set-voice-pick">
+              <Dropdown
+                className="set-dd"
+                value={voice.local.modelId}
+                ariaLabel={labels.currentModel}
+                options={[
+                  { value: '', label: labels.none },
+                  ...installedModels.map((model) => ({ value: model.id, label: model.label })),
+                ]}
+                onPick={pickModel}
+              />
+              <button className="set-btn" onClick={onManageModels}>
+                {labels.manage}
+              </button>
+            </div>
           </div>
-          {runtimeMismatch && (
-            <div className="set-field-desc set-ai-note">{labels.runtimeMismatch}</div>
-          )}
           {testRow}
         </section>
       )}
@@ -449,6 +422,57 @@ export function VoiceSettingsPane({
             onPick={(value) => patchInput({ mode: value as AiVoiceMode })}
           />
         </div>
+        {!liveReady && voice.input.mode === 'streaming' && (
+          <div className="set-field-desc set-ai-note">{labels.needsStreaming}</div>
+        )}
+        <div className="set-field">
+          <div className="set-field-text">
+            <div className="set-field-stack">
+              <div className="set-field-label">{labels.autoStart}</div>
+              <div className="set-field-desc">{labels.autoStartDesc}</div>
+            </div>
+          </div>
+          <button
+            className="set-switch"
+            role="switch"
+            aria-checked={voice.input.autoStart}
+            aria-label={labels.autoStart}
+            onClick={() => patchInput({ autoStart: !voice.input.autoStart })}
+          />
+        </div>
+        <div className="set-field">
+          <div className="set-field-text">
+            <div className="set-field-stack">
+              <div className="set-field-label">{labels.continuous}</div>
+              <div className="set-field-desc">{labels.continuousDesc}</div>
+            </div>
+          </div>
+          <button
+            className="set-switch"
+            role="switch"
+            aria-checked={voice.input.continuous}
+            aria-label={labels.continuous}
+            disabled={!liveReady}
+            onClick={() => patchInput({ continuous: !voice.input.continuous })}
+          />
+        </div>
+        {voice.input.continuous && liveReady && (
+          <div className="set-field">
+            <div className="set-field-text">
+              <div className="set-field-label">{labels.idleSleep}</div>
+              <div className="set-field-desc">{labels.idleSleepDesc}</div>
+            </div>
+            <input
+              className="set-input set-num-input"
+              type="number"
+              min={0}
+              max={60}
+              aria-label={labels.idleSleep}
+              value={voice.input.idleSleepMin}
+              onChange={(event) => patchInput({ idleSleepMin: Number(event.target.value) })}
+            />
+          </div>
+        )}
         <div className="set-field">
           <div className="set-field-text">
             <div className="set-field-stack">
@@ -461,6 +485,7 @@ export function VoiceSettingsPane({
             role="switch"
             aria-checked={voice.input.autoCommit}
             aria-label={labels.autoCommit}
+            disabled={voice.input.mode !== 'streaming'}
             onClick={() => patchInput({ autoCommit: !voice.input.autoCommit })}
           />
         </div>

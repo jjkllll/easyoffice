@@ -38,8 +38,8 @@ export {
 export type { ResolvedCustomProfile } from './custom-profile'
 export { endpointSupportsVision, getProviderAdapter, modelLacksVision } from './registry'
 export { pcmToWav } from './voice-transcribe'
-export { chunkHasSpeech, hasSpeechEnergy } from './speech-energy'
-export type { SpeechEnergyOptions } from './speech-energy'
+export { chunkHasSpeech, createSpeechGate, frameRms, hasSpeechEnergy } from './speech-energy'
+export type { SpeechEnergyOptions, SpeechGate } from './speech-energy'
 export type {
   VoiceStreamErrorCode,
   VoiceStreamPushResult,
@@ -73,7 +73,6 @@ export {
   voiceModelFileNames,
   voiceModelFileUrl,
   voiceModelLooksInstalled,
-  voiceModelRuntimeLabel,
   voiceModelSelectable,
 } from './voice-settings'
 export type {

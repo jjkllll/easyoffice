@@ -243,12 +243,12 @@ export function isLocalEngineWarm(): boolean {
 }
 
 /** Runs one take through the locally installed model. Throws VoiceEngineError. */
-export function transcribeLocally(
+export async function transcribeLocally(
   pcm: Float32Array,
   sampleRate: number,
   settings: AiSettings,
   modelsRoot: string,
-): { text: string; via: string } {
+): Promise<{ text: string; via: string }> {
   if (pcm.length === 0) throw new VoiceEngineError('not-configured', 'no audio received')
   const { model, dir, setup, threads } = resolveLocalModel(settings, modelsRoot)
   const started = Date.now()
