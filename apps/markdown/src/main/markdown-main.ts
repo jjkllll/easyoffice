@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, unlinkSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -113,6 +114,10 @@ const tDlg = createI18n({
     btnSave: '保存',
     btnDontSave: '不保存',
     btnCancel: '取消',
+    recoverMsg: '上次关闭时有未保存的更改，要恢复吗？',
+    recoverDetail: '这份副本来自崩溃或强制结束前的自动快照。',
+    btnRestore: '恢复',
+    btnDiscard: '丢弃',
   },
   en: {
     dlgSaveTitle: 'Save Markdown Document',
@@ -126,6 +131,10 @@ const tDlg = createI18n({
     btnSave: 'Save',
     btnDontSave: "Don't Save",
     btnCancel: 'Cancel',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   vi: {
     dlgSaveTitle: 'Lưu tài liệu Markdown',
@@ -139,6 +148,10 @@ const tDlg = createI18n({
     btnSave: 'Lưu',
     btnDontSave: 'Không lưu',
     btnCancel: 'Hủy',
+    recoverMsg: 'Có thay đổi chưa lưu từ phiên trước — khôi phục?',
+    recoverDetail: 'Bản sao này được chụp tự động trước khi ứng dụng dừng.',
+    btnRestore: 'Khôi phục',
+    btnDiscard: 'Bỏ',
   },
   tr: {
     dlgSaveTitle: 'Markdown belgesini kaydet',
@@ -152,6 +165,10 @@ const tDlg = createI18n({
     btnSave: 'Kaydet',
     btnDontSave: 'Kaydetme',
     btnCancel: 'İptal',
+    recoverMsg: 'Önceki oturumdan kaydedilmemiş değişiklikler — geri yüklensin mi?',
+    recoverDetail: 'Bu kopya uygulama kapanmadan önce otomatik alındı.',
+    btnRestore: 'Geri yükle',
+    btnDiscard: 'Yoksay',
   },
   hu: {
     dlgSaveTitle: 'Markdown-dokumentum mentése',
@@ -165,6 +182,10 @@ const tDlg = createI18n({
     btnSave: 'Mentés',
     btnDontSave: 'Ne mentsd',
     btnCancel: 'Mégse',
+    recoverMsg: 'Mentetlen módosítások az előző munkamenetből — visszaállítja?',
+    recoverDetail: 'Ez a másolat az alkalmazás leállása előtti automatikus mentés.',
+    btnRestore: 'Visszaállítás',
+    btnDiscard: 'Elvetés',
   },
   ja: {
     dlgSaveTitle: 'Markdown ドキュメントを保存',
@@ -178,6 +199,10 @@ const tDlg = createI18n({
     btnSave: '保存',
     btnDontSave: '保存しない',
     btnCancel: 'キャンセル',
+    recoverMsg: '前回終了時の未保存の変更があります。復元しますか？',
+    recoverDetail: 'このコピーはアプリ終了前の自動スナップショットです。',
+    btnRestore: '復元',
+    btnDiscard: '破棄',
   },
   ko: {
     dlgSaveTitle: 'Markdown 문서 저장',
@@ -191,6 +216,10 @@ const tDlg = createI18n({
     btnSave: '저장',
     btnDontSave: '저장 안 함',
     btnCancel: '취소',
+    recoverMsg: '지난 세션의 저장되지 않은 변경 사항이 있습니다. 복원할까요?',
+    recoverDetail: '이 사본은 앱이 종료되기 전 자동으로 저장된 것입니다.',
+    btnRestore: '복원',
+    btnDiscard: '버리기',
   },
   fr: {
     dlgSaveTitle: 'Enregistrer le document Markdown',
@@ -204,6 +233,10 @@ const tDlg = createI18n({
     btnSave: 'Enregistrer',
     btnDontSave: 'Ne pas enregistrer',
     btnCancel: 'Annuler',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   de: {
     dlgSaveTitle: 'Markdown-Dokument speichern',
@@ -217,6 +250,10 @@ const tDlg = createI18n({
     btnSave: 'Speichern',
     btnDontSave: 'Nicht speichern',
     btnCancel: 'Abbrechen',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   es: {
     dlgSaveTitle: 'Guardar documento Markdown',
@@ -230,6 +267,10 @@ const tDlg = createI18n({
     btnSave: 'Guardar',
     btnDontSave: 'No guardar',
     btnCancel: 'Cancelar',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   th: {
     dlgSaveTitle: 'บันทึกเอกสาร Markdown',
@@ -243,6 +284,10 @@ const tDlg = createI18n({
     btnSave: 'บันทึก',
     btnDontSave: 'ไม่บันทึก',
     btnCancel: 'ยกเลิก',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   id: {
     dlgSaveTitle: 'Simpan dokumen Markdown',
@@ -256,6 +301,10 @@ const tDlg = createI18n({
     btnSave: 'Simpan',
     btnDontSave: 'Jangan Simpan',
     btnCancel: 'Batal',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   ru: {
     dlgSaveTitle: 'Сохранить документ Markdown',
@@ -269,6 +318,10 @@ const tDlg = createI18n({
     btnSave: 'Сохранить',
     btnDontSave: 'Не сохранять',
     btnCancel: 'Отмена',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   ar: {
     dlgSaveTitle: 'حفظ مستند Markdown',
@@ -282,6 +335,10 @@ const tDlg = createI18n({
     btnSave: 'حفظ',
     btnDontSave: 'عدم الحفظ',
     btnCancel: 'إلغاء',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   pt: {
     dlgSaveTitle: 'Salvar documento Markdown',
@@ -295,6 +352,10 @@ const tDlg = createI18n({
     btnSave: 'Salvar',
     btnDontSave: 'Não Salvar',
     btnCancel: 'Cancelar',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   it: {
     dlgSaveTitle: 'Salva documento Markdown',
@@ -308,6 +369,10 @@ const tDlg = createI18n({
     btnSave: 'Salva',
     btnDontSave: 'Non salvare',
     btnCancel: 'Annulla',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   pl: {
     dlgSaveTitle: 'Zapisz dokument Markdown',
@@ -321,6 +386,10 @@ const tDlg = createI18n({
     btnSave: 'Zapisz',
     btnDontSave: 'Nie zapisuj',
     btnCancel: 'Anuluj',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   cs: {
     dlgSaveTitle: 'Uložit dokument Markdown',
@@ -334,6 +403,10 @@ const tDlg = createI18n({
     btnSave: 'Uložit',
     btnDontSave: 'Neukládat',
     btnCancel: 'Zrušit',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   nl: {
     dlgSaveTitle: 'Markdown-document opslaan',
@@ -347,6 +420,10 @@ const tDlg = createI18n({
     btnSave: 'Opslaan',
     btnDontSave: 'Niet opslaan',
     btnCancel: 'Annuleren',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   ms: {
     dlgSaveTitle: 'Simpan dokumen Markdown',
@@ -360,6 +437,10 @@ const tDlg = createI18n({
     btnSave: 'Simpan',
     btnDontSave: 'Jangan Simpan',
     btnCancel: 'Batal',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   he: {
     dlgSaveTitle: 'שמירת מסמך Markdown',
@@ -373,6 +454,10 @@ const tDlg = createI18n({
     btnSave: 'שמירה',
     btnDontSave: 'אל תשמור',
     btnCancel: 'ביטול',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   hi: {
     dlgSaveTitle: 'Markdown दस्तावेज़ सहेजें',
@@ -386,6 +471,10 @@ const tDlg = createI18n({
     btnSave: 'सहेजें',
     btnDontSave: 'न सहेजें',
     btnCancel: 'रद्द करें',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   'zh-TW': {
     dlgSaveTitle: '儲存 Markdown 文件',
@@ -399,6 +488,10 @@ const tDlg = createI18n({
     btnSave: '儲存',
     btnDontSave: '不儲存',
     btnCancel: '取消',
+    recoverMsg: '上次關閉時有未儲存的變更，要恢復嗎？',
+    recoverDetail: '這份副本來自當機或強制結束前的自動快照。',
+    btnRestore: '恢復',
+    btnDiscard: '捨棄',
   },
 })
 type DlgKey =
@@ -413,6 +506,10 @@ type DlgKey =
   | 'btnSave'
   | 'btnDontSave'
   | 'btnCancel'
+  | 'recoverMsg'
+  | 'recoverDetail'
+  | 'btnRestore'
+  | 'btnDiscard'
 const tm = (key: DlgKey) => tDlg(getUiLang(), key)
 
 interface RuntimePaths {
@@ -873,11 +970,84 @@ function registerMarkdownIpc(): void {
     void diskWatcherByWc.get(e.sender.id)?.acknowledge()
   })
 
+
+// ── Crash recovery: a dirty document pushes a copy every 30 s ──
+const recoveryDir = () => join(app.getPath('userData'), 'markdown-autosave')
+const recoveryPathFor = (filePath: string) =>
+  join(recoveryDir(), `${createHash('sha1').update(filePath).digest('hex').slice(0, 16)}.md`)
+
+function clearRecoveryCopy(filePath: string): void {
+  try {
+    unlinkSync(recoveryPathFor(filePath))
+  } catch {
+    /* nothing to clean */
+  }
+}
+
+/**
+ * On open, a recovery copy means the last session died with unsaved edits: ask
+ * whether to take them back. A newer file on disk does not discard the copy —
+ * it may still hold the only pre-crash text.
+ */
+async function recoverIfPresent(
+  parent: BrowserWindow | null,
+  filePath: string,
+  diskText: string,
+): Promise<string> {
+  const copy = recoveryPathFor(filePath)
+  let recovered: string
+  try {
+    recovered = await readFile(copy, 'utf8')
+  } catch {
+    return diskText
+  }
+  if (recovered === diskText) {
+    clearRecoveryCopy(filePath)
+    return diskText
+  }
+  const options = {
+    type: 'question' as const,
+    message: tm('recoverMsg'),
+    detail: tm('recoverDetail'),
+    buttons: [tm('btnRestore'), tm('btnDiscard')],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  }
+  const { response } = parent && !parent.isDestroyed()
+    ? await dialog.showMessageBox(parent, options)
+    : await dialog.showMessageBox(options)
+  if (response !== 0) {
+    clearRecoveryCopy(filePath)
+    return diskText
+  }
+  return recovered
+}
+
   ipcMain.handle(MARKDOWN_CHANNELS.readFile, async (e, path: unknown) => {
     if (typeof path !== 'string' || !allowedByWc.get(e.sender.id)?.has(path)) {
       throw new Error('markdown: path not granted to this view')
     }
-    return await readFile(path, 'utf8')
+    const diskText = await readFile(path, 'utf8')
+    return await recoverIfPresent(BrowserWindow.fromWebContents(e.sender), path, diskText)
+  })
+
+  /** the 30 s recovery tick: a dirty document's text, keyed by its path */
+  ipcMain.handle(MARKDOWN_CHANNELS.writeRecovery, async (e, path: unknown, text: unknown) => {
+    if (typeof path !== 'string' || typeof text !== 'string' || !path) return { ok: false }
+    try {
+      mkdirSync(recoveryDir(), { recursive: true })
+      await writeFile(recoveryPathFor(path), text, 'utf8')
+      return { ok: true }
+    } catch {
+      return { ok: false }
+    }
+  })
+
+  /** a normal save settles the document: its copy goes away */
+  ipcMain.handle(MARKDOWN_CHANNELS.clearRecovery, (_e, path: unknown) => {
+    if (typeof path === 'string' && path) clearRecoveryCopy(path)
+    return { ok: true }
   })
 
   ipcMain.handle(

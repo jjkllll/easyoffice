@@ -21,6 +21,8 @@ const api: HtmlApi = {
   presentInNewTab: (title) => ipcRenderer.invoke(HTML_CHANNELS.presentNewTab, title),
   save: (request) => ipcRenderer.invoke(HTML_CHANNELS.save, request),
   setDirty: (dirty) => ipcRenderer.send(HTML_CHANNELS.dirtyChanged, dirty),
+  writeRecovery: (path, text) => ipcRenderer.invoke(HTML_CHANNELS.writeRecovery, path, text),
+  clearRecovery: (path) => ipcRenderer.invoke(HTML_CHANNELS.clearRecovery, path),
   onSaveRequest: (handler) => {
     const listener = (_e: Electron.IpcRendererEvent, mode: SaveMode) => handler(mode)
     ipcRenderer.on(HTML_CHANNELS.saveRequest, listener)

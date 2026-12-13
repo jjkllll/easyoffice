@@ -7,6 +7,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
@@ -126,6 +127,10 @@ const tDlg = createI18n({
     errParseFailed: '文件解析失败',
     errImageNoText: '图片附件不提供文本,已作为图像随用户消息发送,直接看图即可',
     errNotImage: '不是支持的图片类型',
+    recoverMsg: '上次关闭时有未保存的更改，要恢复吗？',
+    recoverDetail: '这份副本来自崩溃或强制结束前的自动快照。',
+    btnRestore: '恢复',
+    btnDiscard: '丢弃',
   },
   en: {
     dlgSaveTitle: 'Save HTML Document',
@@ -150,6 +155,10 @@ const tDlg = createI18n({
     errParseFailed: 'Failed to parse file',
     errImageNoText: 'Image attachments have no text; the image is sent along with the user message',
     errNotImage: 'not a supported image type',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   vi: {
     dlgSaveTitle: 'Lưu tài liệu HTML',
@@ -175,6 +184,10 @@ const tDlg = createI18n({
     errImageNoText:
       'Tệp đính kèm hình ảnh không có văn bản; hình ảnh được gửi cùng với tin nhắn của người dùng',
     errNotImage: 'loại hình ảnh không được hỗ trợ',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   tr: {
     dlgSaveTitle: 'HTML belgesini kaydet',
@@ -200,6 +213,10 @@ const tDlg = createI18n({
     errImageNoText:
       'Görsel ekleri metin sağlamaz; görsel kullanıcının mesajıyla birlikte gönderilir',
     errNotImage: 'desteklenmeyen görsel türü',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   hu: {
     dlgSaveTitle: 'HTML-dokumentum mentése',
@@ -225,6 +242,10 @@ const tDlg = createI18n({
     errImageNoText:
       'A képmellékletek nem tartalmaznak szöveget; a kép a felhasználó üzenetével együtt kerül elküldésre',
     errNotImage: 'nem támogatott képtípus',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   ja: {
     dlgSaveTitle: 'HTML ドキュメントを保存',
@@ -250,6 +271,10 @@ const tDlg = createI18n({
     errImageNoText:
       '画像の添付ファイルはテキストを提供しません。画像としてユーザーメッセージと一緒に送信されるため、そのまま画像をご確認ください',
     errNotImage: 'サポートされていない画像形式です',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   ko: {
     dlgSaveTitle: 'HTML 문서 저장',
@@ -275,6 +300,10 @@ const tDlg = createI18n({
     errImageNoText:
       '이미지 첨부 파일은 텍스트를 제공하지 않으며, 이미지 형태로 사용자 메시지와 함께 전송되므로 이미지를 직접 확인하면 됩니다',
     errNotImage: '지원되지 않는 이미지 형식입니다',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   fr: {
     dlgSaveTitle: 'Enregistrer le document HTML',
@@ -300,6 +329,10 @@ const tDlg = createI18n({
     errImageNoText:
       "Les pièces jointes image ne fournissent pas de texte ; l'image est envoyée avec le message de l'utilisateur, consultez-la directement",
     errNotImage: "type d'image non pris en charge",
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   de: {
     dlgSaveTitle: 'HTML-Dokument speichern',
@@ -325,6 +358,10 @@ const tDlg = createI18n({
     errImageNoText:
       'Bildanlagen liefern keinen Text; das Bild wird mit der Benutzernachricht gesendet und kann direkt betrachtet werden',
     errNotImage: 'kein unterstütztes Bildformat',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   es: {
     dlgSaveTitle: 'Guardar documento HTML',
@@ -350,6 +387,10 @@ const tDlg = createI18n({
     errImageNoText:
       'Las imágenes adjuntas no proporcionan texto; la imagen se envía junto con el mensaje del usuario, puedes verla directamente',
     errNotImage: 'no es un tipo de imagen compatible',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   th: {
     dlgSaveTitle: 'บันทึกเอกสาร HTML',
@@ -375,6 +416,10 @@ const tDlg = createI18n({
     errImageNoText:
       'สิ่งที่แนบเป็นรูปภาพไม่มีข้อความ รูปจะถูกส่งไปพร้อมข้อความของผู้ใช้ ดูรูปได้โดยตรง',
     errNotImage: 'ไม่ใช่ชนิดรูปภาพที่รองรับ',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   id: {
     dlgSaveTitle: 'Simpan dokumen HTML',
@@ -400,6 +445,10 @@ const tDlg = createI18n({
     errImageNoText:
       'Lampiran gambar tidak menyediakan teks; gambar dikirim bersama pesan pengguna dan dapat dilihat langsung',
     errNotImage: 'bukan jenis gambar yang didukung',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   ru: {
     dlgSaveTitle: 'Сохранить документ HTML',
@@ -425,6 +474,10 @@ const tDlg = createI18n({
     errImageNoText:
       'Вложенные изображения не содержат текста; изображение отправляется вместе с сообщением пользователя, смотрите его напрямую',
     errNotImage: 'неподдерживаемый тип изображения',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   ar: {
     dlgSaveTitle: 'حفظ مستند HTML',
@@ -450,6 +503,10 @@ const tDlg = createI18n({
     errImageNoText:
       'مرفقات الصور لا توفر نصًا؛ تُرسل الصورة مع رسالة المستخدم ويمكن الاطلاع عليها مباشرة',
     errNotImage: 'ليس نوع صورة مدعومًا',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   pt: {
     dlgSaveTitle: 'Salvar documento HTML',
@@ -475,6 +532,10 @@ const tDlg = createI18n({
     errImageNoText:
       'Anexos de imagem não fornecem texto; a imagem é enviada junto com a mensagem do usuário, basta vê-la diretamente',
     errNotImage: 'não é um tipo de imagem suportado',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   it: {
     dlgSaveTitle: 'Salva documento HTML',
@@ -500,6 +561,10 @@ const tDlg = createI18n({
     errImageNoText:
       "Gli allegati immagine non forniscono testo; l'immagine viene inviata insieme al messaggio dell'utente, basta guardarla direttamente",
     errNotImage: 'tipo di immagine non supportato',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   pl: {
     dlgSaveTitle: 'Zapisz dokument HTML',
@@ -525,6 +590,10 @@ const tDlg = createI18n({
     errImageNoText:
       'Załączniki graficzne nie zawierają tekstu; obraz jest wysyłany razem z wiadomością użytkownika, wystarczy na niego spojrzeć',
     errNotImage: 'nieobsługiwany typ obrazu',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   cs: {
     dlgSaveTitle: 'Uložit dokument HTML',
@@ -550,6 +619,10 @@ const tDlg = createI18n({
     errImageNoText:
       'Obrázkové přílohy neobsahují text; obrázek se odesílá spolu se zprávou uživatele',
     errNotImage: 'nepodporovaný typ obrázku',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   nl: {
     dlgSaveTitle: 'HTML-document opslaan',
@@ -575,6 +648,10 @@ const tDlg = createI18n({
     errImageNoText:
       'Afbeeldingsbijlagen bevatten geen tekst; de afbeelding wordt samen met het gebruikersbericht verzonden en kan direct worden bekeken',
     errNotImage: 'geen ondersteund afbeeldingstype',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   ms: {
     dlgSaveTitle: 'Simpan dokumen HTML',
@@ -600,6 +677,10 @@ const tDlg = createI18n({
     errImageNoText:
       'Lampiran imej tidak menyediakan teks; imej dihantar bersama mesej pengguna dan boleh dilihat terus',
     errNotImage: 'bukan jenis imej yang disokong',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   he: {
     dlgSaveTitle: 'שמירת מסמך HTML',
@@ -625,6 +706,10 @@ const tDlg = createI18n({
     errImageNoText:
       'קבצים מצורפים מסוג תמונה אינם מספקים טקסט; התמונה נשלחת יחד עם הודעת המשתמש וניתן לצפות בה ישירות',
     errNotImage: 'סוג תמונה שאינו נתמך',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   hi: {
     dlgSaveTitle: 'HTML दस्तावेज़ सहेजें',
@@ -650,6 +735,10 @@ const tDlg = createI18n({
     errImageNoText:
       'छवि अनुलग्नक टेक्स्ट प्रदान नहीं करते; छवि उपयोगकर्ता संदेश के साथ भेजी जाती है, उसे सीधे देखें',
     errNotImage: 'समर्थित छवि प्रकार नहीं है',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
   'zh-TW': {
     dlgSaveTitle: '儲存 HTML 文件',
@@ -674,6 +763,10 @@ const tDlg = createI18n({
     errParseFailed: '檔案解析失敗',
     errImageNoText: '圖片附件不提供文字,已作為影像隨使用者訊息傳送,直接看圖即可',
     errNotImage: '不是支援的圖片類型',
+    recoverMsg: 'Unsaved changes from the last session — restore them?',
+    recoverDetail: 'This copy is the automatic snapshot taken before the app stopped.',
+    btnRestore: 'Restore',
+    btnDiscard: 'Discard',
   },
 })
 type DlgKey =
@@ -699,6 +792,10 @@ type DlgKey =
   | 'errParseFailed'
   | 'errImageNoText'
   | 'errNotImage'
+  | 'recoverMsg'
+  | 'recoverDetail'
+  | 'btnRestore'
+  | 'btnDiscard'
 const tm = (key: DlgKey, vars?: Record<string, string | number>) => tDlg(getUiLang(), key, vars)
 
 // ---- chat attachments: local files parsed for the agent (same contract as the docs panel) ----
@@ -1452,11 +1549,81 @@ function registerHtmlIpc(): void {
     void diskWatcherByWc.get(e.sender.id)?.acknowledge()
   })
 
+
+// ── Crash recovery: a dirty document pushes a copy every 30 s ──
+const recoveryDir = () => join(app.getPath('userData'), 'html-autosave')
+const recoveryPathFor = (filePath: string) =>
+  join(recoveryDir(), `${createHash('sha1').update(filePath).digest('hex').slice(0, 16)}.html`)
+
+function clearRecoveryCopy(filePath: string): void {
+  try {
+    unlinkSync(recoveryPathFor(filePath))
+  } catch {
+    /* nothing to clean */
+  }
+}
+
+/** On open, a recovery copy means the last session died with unsaved edits: offer it back. */
+async function recoverIfPresent(
+  parent: BrowserWindow | null,
+  filePath: string,
+  diskText: string,
+): Promise<string> {
+  const copy = recoveryPathFor(filePath)
+  let recovered: string
+  try {
+    recovered = await readFile(copy, 'utf8')
+  } catch {
+    return diskText
+  }
+  if (recovered === diskText) {
+    clearRecoveryCopy(filePath)
+    return diskText
+  }
+  const options = {
+    type: 'question' as const,
+    message: tm('recoverMsg'),
+    detail: tm('recoverDetail'),
+    buttons: [tm('btnRestore'), tm('btnDiscard')],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  }
+  const { response } =
+    parent && !parent.isDestroyed()
+      ? await dialog.showMessageBox(parent, options)
+      : await dialog.showMessageBox(options)
+  if (response !== 0) {
+    clearRecoveryCopy(filePath)
+    return diskText
+  }
+  return recovered
+}
+
   ipcMain.handle(HTML_CHANNELS.readFile, async (e, path: unknown) => {
     if (typeof path !== 'string' || !allowedByWc.get(e.sender.id)?.has(path)) {
       throw new Error('html: path not granted to this view')
     }
-    return await readFile(path, 'utf8')
+    const diskText = await readFile(path, 'utf8')
+    return await recoverIfPresent(BrowserWindow.fromWebContents(e.sender), path, diskText)
+  })
+
+  /** the 30 s recovery tick: the page's text, keyed by its path */
+  ipcMain.handle(HTML_CHANNELS.writeRecovery, async (_e, path: unknown, text: unknown) => {
+    if (typeof path !== 'string' || typeof text !== 'string' || !path) return { ok: false }
+    try {
+      mkdirSync(recoveryDir(), { recursive: true })
+      await writeFile(recoveryPathFor(path), text, 'utf8')
+      return { ok: true }
+    } catch {
+      return { ok: false }
+    }
+  })
+
+  /** a save settles the document: its copy goes away */
+  ipcMain.handle(HTML_CHANNELS.clearRecovery, (_e, path: unknown) => {
+    if (typeof path === 'string' && path) clearRecoveryCopy(path)
+    return { ok: true }
   })
 
   ipcMain.handle(

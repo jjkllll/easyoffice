@@ -1246,6 +1246,8 @@ export default function App() {
           const saved = adopted.liveText === adopted.savedText
           setSaveState(saved ? 'saved' : 'idle')
           if (!saved) window.htmlApi.setDirty(true)
+          // the page is on disk now: its recovery copy is stale
+          else if (pathRef.current) void window.htmlApi.clearRecovery(pathRef.current)
           pushPreview(adopted.liveText)
           return true
         }
@@ -1573,6 +1575,24 @@ export default function App() {
     window.addEventListener('wheel', onWheel, { passive: false })
     return () => window.removeEventListener('wheel', onWheel)
   }, [])
+
+
+  /**
+   * Crash recovery: every 30 s a dirty page hands its source to the main
+   * process, which keeps a copy next to the app's data. Opening the document
+   * offers it back; a save clears it.
+   */
+  useEffect(() => {
+    if (!dirty) return
+    const id = window.setInterval(() => {
+      const path = pathRef.current
+      if (!path || savingRef.current) return
+      flushPending()
+      if (textRef.current === savedTextRef.current) return
+      void window.htmlApi.writeRecovery(path, textRef.current)
+    }, 30_000)
+    return () => window.clearInterval(id)
+  }, [dirty, flushPending])
 
   // autosave: every 30s and on window blur; untitled documents wait for an explicit first save
   useEffect(() => {

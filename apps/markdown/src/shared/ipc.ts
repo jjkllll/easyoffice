@@ -37,6 +37,9 @@ export const MARKDOWN_CHANNELS = {
   readTextRequest: 'markdown:read-text-request',
   readTextResult: 'markdown:read-text-result',
   dirtyChanged: 'markdown:dirty-changed',
+  /** crash-recovery copy of a dirty document's text (30 s tick, keyed by path) */
+  writeRecovery: 'markdown:write-recovery',
+  clearRecovery: 'markdown:clear-recovery',
   closeSaveRequest: 'markdown:close-save-request',
   closeSaveResult: 'markdown:close-save-result',
   fileRenamed: 'markdown:file-renamed',
@@ -415,6 +418,12 @@ export interface MarkdownApi {
   save(request: SaveMarkdownRequest): Promise<SaveMarkdownResult>
   /** Mirror unsaved-changes state to the main process; drives the save prompt before closing a tab/window */
   setDirty(dirty: boolean): void
+  /**
+   * Crash recovery: store the unsaved text under the document's path (a 30 s
+   * tick). Opening the document offers it back; a save clears it.
+   */
+  writeRecovery(path: string, text: string): Promise<{ ok: boolean }>
+  clearRecovery(path: string): Promise<{ ok: boolean }>
   /** Shell menu Save / Save As → renderer serializes and calls save() with the given mode */
   onSaveRequest(handler: (mode: SaveMode) => void): () => void
   /** Resolves a menu-save waiter when doSave exits without ever invoking save() (busy/loading) */

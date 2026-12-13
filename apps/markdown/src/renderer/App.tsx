@@ -555,6 +555,8 @@ export default function App() {
         diskTextRef.current = written
         overwriteRef.current = false
         setDiskNotice(null)
+        // the document is on disk now: its recovery copy is stale
+        void window.markdownApi.clearRecovery(result.path)
         // an edit that landed mid-write is still unsaved
         const unchanged = sourceTextRef.current === textAtSave
         setFilePath(result.path)
@@ -823,6 +825,33 @@ export default function App() {
     [loadFromPath],
   )
 
+  /**
+   * Crash recovery: every 30 s a dirty document hands its text to the main
+   * process, which keeps a copy next to the app's data. Opening the document
+   * offers it back; a save clears it. Same serialization the save path uses, so
+   * what comes back is exactly what would have been written.
+   */
+  useEffect(() => {
+    if (!dirty) return
+    const tick = () => {
+      const current = editorRef.current
+      const path = filePathRef.current
+      if (!current || !path || statusRef.current !== 'ready' || savingRef.current) return
+      try {
+        const text = serializeMarkdown(
+          envelopeRef.current,
+          current.state.doc,
+          () => bodyMarkdown(current),
+          originalSourceRef.current,
+        )
+        void window.markdownApi.writeRecovery(path, text)
+      } catch {
+        /* best effort: the next tick tries again */
+      }
+    }
+    const id = window.setInterval(tick, 30_000)
+    return () => window.clearInterval(id)
+  }, [dirty])
   const reloadNow = useCallback(async () => {
     const path = filePathRef.current
     if (!path) return

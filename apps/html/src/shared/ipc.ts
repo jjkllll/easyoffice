@@ -23,6 +23,9 @@ export const HTML_CHANNELS = {
   readTextRequest: 'html:read-text-request',
   readTextResult: 'html:read-text-result',
   dirtyChanged: 'html:dirty-changed',
+  /** crash-recovery copy of a dirty page's source (30 s tick, keyed by path) */
+  writeRecovery: 'html:write-recovery',
+  clearRecovery: 'html:clear-recovery',
   closeSaveRequest: 'html:close-save-request',
   closeSaveResult: 'html:close-save-result',
   fileRenamed: 'html:file-renamed',
@@ -236,6 +239,12 @@ export interface HtmlApi {
   save(request: SaveHtmlRequest): Promise<SaveHtmlResult>
   /** Mirror unsaved-changes state to the main process; drives the save prompt before closing a tab/window */
   setDirty(dirty: boolean): void
+  /**
+   * Crash recovery: store the unsaved page source under the document's path (a
+   * 30 s tick). Opening the document offers it back; a save clears it.
+   */
+  writeRecovery(path: string, text: string): Promise<{ ok: boolean }>
+  clearRecovery(path: string): Promise<{ ok: boolean }>
   /** Shell menu Save / Save As → renderer serializes and calls save() with the given mode */
   onSaveRequest(handler: (mode: SaveMode) => void): () => void
   /** Resolves a menu-save waiter when doSave exits without ever invoking save() (busy/loading) */

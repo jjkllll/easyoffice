@@ -36,6 +36,9 @@ const api: MarkdownApi = {
   readFile: (path) => ipcRenderer.invoke(MARKDOWN_CHANNELS.readFile, path),
   save: (request) => ipcRenderer.invoke(MARKDOWN_CHANNELS.save, request),
   setDirty: (dirty) => ipcRenderer.send(MARKDOWN_CHANNELS.dirtyChanged, dirty),
+  /** crash recovery: keep a copy of the unsaved text, and drop it once saved */
+  writeRecovery: (path, text) => ipcRenderer.invoke(MARKDOWN_CHANNELS.writeRecovery, path, text),
+  clearRecovery: (path) => ipcRenderer.invoke(MARKDOWN_CHANNELS.clearRecovery, path),
   onSaveRequest: (handler) => {
     const listener = (_e: Electron.IpcRendererEvent, mode: SaveMode) => handler(mode)
     ipcRenderer.on(MARKDOWN_CHANNELS.saveRequest, listener)
