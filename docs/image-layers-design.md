@@ -290,3 +290,28 @@ renderRaster(layer, scale):
 1. **图层组**：进首版（模型 + 面板 + 合成属性）。
 2. **图层蒙版**：进首版（灰度 alpha 通道；添加/删除/启用/编辑/联动/合并烘焙）。
 3. **新建画布单位**：下拉自选 `px / mm / cm / in` + DPI，换算到 px；预设随单位切换。
+## 13. 执行进度
+
+### P4 完成：新建画布（单位下拉 + DPI + 预设 + 背景）
+
+| 层 | 内容 |
+|---|---|
+| 新模块 `units.ts` | `toPixels` / `fromPixels`（px/mm/cm/in，按 DPI 换算）、`CANVAS_PRESETS` + `presetsFor(unit)`、`resolveCanvasSize`（校验 1..20000px）、`blankCanvas`（透明或纯色） |
+| 对话框 `NewCanvasDialog` | 宽高 + **单位下拉** + DPI + 常用预设（随单位切换：px 三档、mm 的 A4/A5、in 的 Letter）+ 背景（透明/白/取色器）+ 实时显示「NNNN × NNNN 像素」 |
+| App | `createCanvasDoc()`：建空白画布、`file=null`（未命名）、清空 op/撤销/历史并写入「新建 W × H @dpi」；`Ctrl+N` 打开对话框 |
+| 入口 | ribbon「文件」组 `新建画布…`（在 `打开…` 前）+ 命令 `new-canvas`（AI 可用 `run_command` 触发） |
+
+**验证**
+
+| 检查 | 结果 |
+|---|---|
+| `tests/units.test.ts`（新建） | **8 通过**：px 不受 DPI 影响、A4 210×297mm@300dpi = **2480×3508**、8.5×11in@72dpi = **612×792**、2.54cm@300dpi = 300、正向不为 0、反向读回 210 / 8.5、预设按单位过滤、拒绝 0 与超过 20000px |
+| 图片全量单测 | **99 通过** |
+| 真机 e2e `e2e/image-new-canvas.spec.ts` | **1 passed (37.4s)**：主页快卡进图片 → `Ctrl+N` → 选「mm」+ 300 DPI + A4 预设 → 对话框显示「2480 × 3508」→ 新建 → 状态栏出现 2480 |
+| typecheck / build | 通过 |
+
+> 环境坑：这轮 `npm run build -w @easyoffice/shell` 第一次 **esbuild 进程被杀**（4 分钟后 `The service was stopped`，机器内存压力），并删掉了 `apps/shell/out/main`。把 `NODE_OPTIONS` 提到 4 GB 重跑即恢复。**打包/构建时别同时跑别的重任务。**
+
+### 下一步：P1（层/组树 + 合成渲染 + 蒙版渲染 + 撤销改树）
+
+按方案 §2/§3 实施。风险最高的一步，先落模型与渲染，再加面板。

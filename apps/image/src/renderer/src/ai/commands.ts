@@ -12,6 +12,7 @@ export interface ImageCommandDef {
 }
 
 export const IMAGE_COMMANDS: Record<string, ImageCommandDef> = {
+  'new-canvas': { description: '新建空白画布（尺寸/单位/背景对话框）', run: (c) => c.newCanvas() },
   open: { description: '打开图片（文件对话框）', run: (c) => c.open() },
   export: { description: '导出（格式/质量/尺寸对话框）', run: (c) => c.exportAs() },
   batch: { description: '批量处理对话框（多张压缩 / 转格式）', run: (c) => c.batch() },

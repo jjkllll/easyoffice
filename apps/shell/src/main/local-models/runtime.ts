@@ -1,0 +1,337 @@
+import { app, shell } from 'electron'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { join } from 'node:path'
+import { randomBytes } from 'node:crypto'
+import { LLM_CATALOG } from '../../../../../packages/local-models/src'
+import { installedModels, llmModelsRoot, modelDir } from './download'
+
+/**
+ * llama.cpp server lifecycle. The weights are already on disk; this module
+ * resolves the executable (bundled per platform, or a user-supplied path),
+ * starts one server on a fixed loopback port and reports health, so the
+ * settings page can prove "it runs" before the app ever uses it.
+ */
+
+const HOST = '127.0.0.1'
+const DEFAULT_PORT = 18321
+const START_TIMEOUT_MS = 180_000
+const VERSION_TIMEOUT_MS = 5_000
+
+export type RuntimeSource = 'bundled' | 'custom' | 'missing'
+
+export interface RuntimeStatus {
+  source: RuntimeSource
+  /** absolute path that was resolved (empty when missing) */
+  path: string
+  /** version line reported by the binary, when it answers */
+  version: string | null
+  running: boolean
+  port: number
+  modelId: string | null
+  /** last few lines of stderr, for the failure screen */
+  logTail: string[]
+  error?: string
+}
+
+interface Running {
+  child: ChildProcessWithoutNullStreams
+  port: number
+  apiKey: string
+  modelId: string
+  modelAlias: string
+  logTail: string[]
+}
+
+let running: Running | null = null
+let config = { execPath: '', port: DEFAULT_PORT }
+
+/** Where the packaged runtime lives: `resources/llama/<platform>-<arch>/`. */
+export function bundledRuntimePath(): string {
+  const dir = join(process.resourcesPath ?? '', 'llama', `${process.platform}-${process.arch}`)
+  const exe = join(dir, process.platform === 'win32' ? 'llama-server.exe' : 'llama-server')
+  return existsSync(exe) ? exe : ''
+}
+
+export function resolveRuntime(execPath: string): RuntimeSource {
+  if (execPath && existsSync(execPath)) return 'custom'
+  return bundledRuntimePath() ? 'bundled' : 'missing'
+}
+
+function runtimeExecutable(): string {
+  if (config.execPath && existsSync(config.execPath)) return config.execPath
+  return bundledRuntimePath()
+}
+
+function versionOf(exe: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const child = spawn(exe, ['--version'], { windowsHide: true })
+    let out = ''
+    const done = (): void => {
+      const line = out
+        .split('\n')
+        .map((l) => l.trim())
+        .find((l) => l.length > 0)
+      resolve(line ?? null)
+    }
+    const timer = setTimeout(() => {
+      child.kill()
+      resolve(null)
+    }, VERSION_TIMEOUT_MS)
+    child.stdout.on('data', (chunk: Buffer) => {
+      out += chunk.toString()
+    })
+    child.stderr.on('data', (chunk: Buffer) => {
+      out += chunk.toString()
+    })
+    child.on('error', () => {
+      clearTimeout(timer)
+      resolve(null)
+    })
+    child.on('close', () => {
+      clearTimeout(timer)
+      done()
+    })
+  })
+}
+
+export async function runtimeStatus(): Promise<RuntimeStatus> {
+  const exe = runtimeExecutable()
+  if (!exe) {
+    return {
+      source: 'missing',
+      path: '',
+      version: null,
+      running: false,
+      port: config.port,
+      modelId: null,
+      logTail: [],
+    }
+  }
+  const status: RuntimeStatus = {
+    source: resolveRuntime(config.execPath),
+    path: exe,
+    version: running ? null : await versionOf(exe),
+    running: running !== null,
+    port: running?.port ?? config.port,
+    modelId: running?.modelId ?? null,
+    logTail: running?.logTail.slice(-8) ?? [],
+  }
+  return status
+}
+
+/** The .gguf this runtime would load: the active model's first installed file. */
+export function installedModelFile(modelId: string): string | null {
+  const dir = modelDir(modelId)
+  try {
+    const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as {
+      files?: unknown
+    }
+    const files = Array.isArray(manifest.files)
+      ? manifest.files.filter((f): f is string => typeof f === 'string')
+      : []
+    const gguf = files.find((file) => file.toLowerCase().endsWith('.gguf'))
+    if (!gguf) return null
+    const path = join(dir, gguf)
+    return existsSync(path) ? path : null
+  } catch {
+    return null
+  }
+}
+
+function apiKey(): string {
+  return randomBytes(24).toString('hex')
+}
+
+/** Arguments that keep a 16k context inside the memory budget the page showed. */
+export function serverArgs(options: {
+  modelFile: string
+  port: number
+  apiKey: string
+  alias: string
+  context: number
+  threads: number
+  gpuLayers: number | 'auto'
+}): string[] {
+  const args = [
+    '-m',
+    options.modelFile,
+    '--host',
+    HOST,
+    '--port',
+    String(options.port),
+    '--api-key',
+    options.apiKey,
+    '-c',
+    String(options.context),
+    '-a',
+    options.alias,
+    '--jinja',
+    '-t',
+    String(options.threads),
+  ]
+  if (options.gpuLayers !== 'auto') args.push('-ngl', String(options.gpuLayers))
+  else args.push('-ngl', '99')
+  args.push('-ctk', 'q8_0', '-ctv', 'q8_0', '--flash-attn')
+  return args
+}
+
+async function waitForServer(port: number, apiKey: string, timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(`http://${HOST}:${port}/v1/models`, {
+        headers: { Authorization: `Bearer ${apiKey}` },
+        signal: AbortSignal.timeout(3_000),
+      })
+      if (response.ok) return
+    } catch {
+      // not listening yet
+    }
+    await new Promise((resolve) => setTimeout(resolve, 700))
+  }
+  throw new Error(
+    `the server did not answer on port ${port} within ${Math.round(timeoutMs / 1000)}s`,
+  )
+}
+
+export interface StartOptions {
+  modelId: string
+  context: number
+  threads: number
+  gpuLayers: number | 'auto'
+  port?: number
+}
+
+/** Start llama-server for one installed model; resolves once /v1/models answers. */
+export async function startRuntime(options: StartOptions): Promise<{
+  baseUrl: string
+  apiKey: string
+  alias: string
+}> {
+  if (running) throw new Error(`the local model ${running.modelId} is already running`)
+  const exe = runtimeExecutable()
+  if (!exe) throw new Error('no llama.cpp runtime found; set its path or install the bundled build')
+  const modelFile = installedModelFile(options.modelId)
+  if (!modelFile) throw new Error(`model ${options.modelId} is not installed`)
+  const spec = LLM_CATALOG.find((entry) => entry.id === options.modelId)
+  const alias = spec?.id ?? options.modelId
+  const port = options.port ?? config.port
+  const key = apiKey()
+  const args = serverArgs({
+    modelFile,
+    port,
+    apiKey: key,
+    alias,
+    context: options.context,
+    threads: options.threads,
+    gpuLayers: options.gpuLayers,
+  })
+
+  mkdirSync(llmModelsRoot(), { recursive: true })
+  const child = spawn(exe, args, {
+    windowsHide: true,
+    cwd: join(app.getPath('userData'), 'models', 'llm'),
+  })
+  const logTail: string[] = []
+  const record = (chunk: Buffer): void => {
+    for (const line of chunk.toString().split('\n')) {
+      const text = line.trim()
+      if (!text) continue
+      logTail.push(text)
+      if (logTail.length > 40) logTail.shift()
+    }
+  }
+  child.stdout.on('data', record)
+  child.stderr.on('data', record)
+  let exited: string | null = null
+  child.on('exit', (code) => {
+    exited = `llama-server exited with code ${code ?? 'null'}`
+  })
+
+  running = { child, port, apiKey: key, modelId: options.modelId, modelAlias: alias, logTail }
+  try {
+    await waitForServer(port, key, START_TIMEOUT_MS)
+  } catch (error) {
+    stopRuntime()
+    throw new Error(
+      `${error instanceof Error ? error.message : String(error)}${exited ? ` (${exited})` : ''}\n${logTail.slice(-6).join('\n')}`,
+    )
+  }
+  return { baseUrl: `http://${HOST}:${port}/v1`, apiKey: key, alias }
+}
+
+/** One non-streaming round trip: proves the weights actually answer. */
+export async function smokeChat(): Promise<{ ok: boolean; detail: string }> {
+  if (!running) return { ok: false, detail: 'the server is not running' }
+  const startedAt = Date.now()
+  try {
+    const response = await fetch(`http://${HOST}:${running.port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${running.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: running.modelAlias,
+        messages: [{ role: 'user', content: '用一句话说明你是什么模型。' }],
+        max_tokens: 96,
+        stream: false,
+      }),
+      signal: AbortSignal.timeout(120_000),
+    })
+    const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1)
+    if (!response.ok) return { ok: false, detail: `HTTP ${response.status} after ${elapsed}s` }
+    const body = (await response.json()) as {
+      choices?: Array<{ message?: { content?: string } }>
+      usage?: { completion_tokens?: number }
+    }
+    const text = body.choices?.[0]?.message?.content?.trim() ?? ''
+    const tokens = body.usage?.completion_tokens
+    const rate =
+      tokens && Number(elapsed) > 0 ? ` · ${Math.round(tokens / Number(elapsed))} tok/s` : ''
+    return {
+      ok: text.length > 0,
+      detail: `${elapsed}s${rate} · ${text.slice(0, 100) || 'empty answer'}`,
+    }
+  } catch (error) {
+    return { ok: false, detail: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+export function stopRuntime(): void {
+  const current = running
+  running = null
+  if (!current) return
+  try {
+    current.child.kill()
+  } catch {
+    // already gone
+  }
+}
+
+export function runningInfo(): { modelId: string; port: number; baseUrl: string } | null {
+  if (!running) return null
+  return {
+    modelId: running.modelId,
+    port: running.port,
+    baseUrl: `http://${HOST}:${running.port}/v1`,
+  }
+}
+
+export function setRuntimeConfig(input: { execPath?: string; port?: number }): void {
+  if (typeof input.execPath === 'string') config = { ...config, execPath: input.execPath }
+  if (typeof input.port === 'number' && input.port >= 1024 && input.port <= 65_535) {
+    config = { ...config, port: input.port }
+  }
+}
+
+export function runtimeLogTail(): string[] {
+  return running?.logTail.slice(-8) ?? []
+}
+
+export function openModelsFolder(): void {
+  void shell.openPath(join(app.getPath('userData'), 'models'))
+}
+
+export { installedModels, statSync }

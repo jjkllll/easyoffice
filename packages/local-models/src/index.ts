@@ -1,5 +1,9 @@
 export type {
+  DownloadSource,
   FitVerdict,
+  ModelSources,
+  SourceProbe,
+  SourceStatus,
   GpuInfo,
   MachineProfile,
   ModelAssessment,
@@ -29,4 +33,14 @@ export {
   speedClassOf,
 } from './recommend'
 export type { Budget } from './recommend'
+export {
+  HF_BASE,
+  MODELSCOPE_FILE_BASE,
+  chooseSource,
+  hfFileUrl,
+  mirrorFileUrl,
+  modelFileUrls,
+  modelscopeFileUrl,
+} from './sources'
+export type { ResolvedSource } from './sources'
 export { LLM_CATALOG } from './catalog'

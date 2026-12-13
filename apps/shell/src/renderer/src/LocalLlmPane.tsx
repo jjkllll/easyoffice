@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { TFunc } from './locale'
 import {
   LLM_CATALOG,
   budgetFor,
   recommend,
+  type DownloadSource,
   type MachineProfile,
   type ModelAssessment,
   type Recommendation,
+  type SourceProbe,
 } from '../../../../../packages/local-models/src'
+import type { TFunc } from './locale'
+import { llmFill, llmLabels } from './llm-labels'
 
 /** Which platform gets a built-in runtime first. Other two keep their seams. */
 const PLATFORM_SUPPORT: Record<string, 'full' | 'planned'> = {
@@ -23,32 +26,23 @@ const KINDS = [
   { id: 'image', label: 'Image', port: 18324 },
 ] as const
 
-const SPEED_LABEL: Record<string, string> = {
-  fast: '快',
-  usable: '可用',
-  slow: '勉强',
-  unusable: '不建议',
-}
-
-const VERDICT_LABEL: Record<string, string> = {
-  fits: '可运行',
-  partial: '需部分卸载',
-  'too-big': '过重',
-}
-
-const REASON_LABEL: Record<string, string> = {
-  'fits-vram': '显存可满卸载',
-  'fits-partial-offload': '可用统一内存/部分卸载',
-  'fits-cpu-only': '仅 CPU',
-  'too-big-for-memory': '内存不足',
-  'no-gpu-slow': '无 GPU，速度偏慢',
-  'context-too-small': '上下文偏小',
-  'no-tool-calling': '不支持工具调用',
+interface ProgressEvent {
+  modelId: string
+  phase: 'resolving' | 'downloading' | 'verifying' | 'done' | 'cancelled' | 'error'
+  received: number
+  total: number
+  error?: string
 }
 
 interface LocalModelsApi {
   machine(): Promise<MachineProfile>
   reprobe(): Promise<MachineProfile>
+  installed(): Promise<Array<{ id: string; label: string; sizeGB: number }>>
+  probeSources(modelId?: string): Promise<SourceProbe>
+  download(modelId: string, source?: string, mirrorBase?: string): Promise<{ ok: boolean }>
+  cancelDownload(modelId?: string): Promise<void>
+  remove(modelId: string): Promise<void>
+  onProgress(handler: (event: ProgressEvent) => void): () => void
 }
 
 function api(): LocalModelsApi | undefined {
@@ -58,14 +52,24 @@ function api(): LocalModelsApi | undefined {
 /**
  * Settings › 大语言模型 › 本地模型.
  *
- * P1: machine profile (CPU / memory / GPU / VRAM / disk) and the recommendation
- * made from it — feasibility first, then estimated decode speed, then the
- * largest model that stays usable. Downloading and running arrive later.
+ * Machine profile and the recommendation made from it, the download source
+ * with a reachability test, and weight download with live progress. Running the
+ * model (runtime, ports, endpoint declaration) arrives in the next phase.
  */
 export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
+  const labels = llmLabels(document.documentElement.lang)
   const [platform, setPlatform] = useState<string>('')
   const [machine, setMachine] = useState<MachineProfile | null>(null)
   const [probing, setProbing] = useState(false)
+  const [installed, setInstalled] = useState<Array<{ id: string; label: string; sizeGB: number }>>(
+    [],
+  )
+  const [source, setSource] = useState<DownloadSource>('auto')
+  const [mirrorBase, setMirrorBase] = useState('')
+  const [probeResult, setProbeResult] = useState<SourceProbe | null>(null)
+  const [testing, setTesting] = useState(false)
+  const [progress, setProgress] = useState<ProgressEvent | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
 
   useEffect(() => {
     const ua = navigator.userAgent.toLowerCase()
@@ -79,6 +83,7 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
     setProbing(true)
     try {
       setMachine(reprobe ? await bridge.reprobe() : await bridge.machine())
+      setInstalled(await bridge.installed())
     } finally {
       setProbing(false)
     }
@@ -88,19 +93,63 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
     void load()
   }, [load])
 
+  useEffect(() => {
+    const bridge = api()
+    if (!bridge) return
+    return bridge.onProgress((event) => {
+      setProgress(event)
+      if (event.phase === 'done') {
+        setNotice(null)
+        void load()
+      } else if (event.phase === 'error') {
+        setNotice(event.error ?? 'download failed')
+      }
+    })
+  }, [load])
+
   const rec: Recommendation | null = useMemo(
     () => (machine ? recommend(machine, LLM_CATALOG) : null),
     [machine],
   )
   const budget = useMemo(() => (machine ? budgetFor(machine) : null), [machine])
+  const isInstalled = (id: string): boolean => installed.some((entry) => entry.id === id)
+  const downloading =
+    progress &&
+    progress.phase !== 'done' &&
+    progress.phase !== 'error' &&
+    progress.phase !== 'cancelled'
+      ? progress
+      : null
+
+  const testSources = async (): Promise<void> => {
+    const bridge = api()
+    if (!bridge) return
+    setTesting(true)
+    try {
+      setProbeResult(await bridge.probeSources())
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  const download = async (modelId: string): Promise<void> => {
+    const bridge = api()
+    if (!bridge) return
+    setNotice(null)
+    try {
+      await bridge.download(modelId, source, mirrorBase)
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : String(error))
+    }
+  }
 
   return (
     <div className="set-llm">
       <section className="set-llm-card">
         <div className="set-llm-card-head">
-          <h3>{t('llmMachineTitle')}</h3>
+          <h3>{labels.machine}</h3>
           <span className={`set-llm-badge${support === 'full' ? ' ok' : ''}`}>
-            {support === 'full' ? platform : t('llmComingSoon')}
+            {support === 'full' ? platform : labels.comingSoon}
           </span>
           <button
             type="button"
@@ -108,103 +157,193 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
             disabled={probing}
             onClick={() => void load(true)}
           >
-            {probing ? '…' : '重新检测'}
+            {probing ? labels.probing : labels.reprobe}
           </button>
         </div>
-        <p className="set-llm-note">{t('llmSharedNote')}</p>
         {support === 'planned' && <p className="set-llm-warn">{t('llmPlatformUnsupported')}</p>}
 
         {machine ? (
           <dl className="set-llm-spec">
-            <dt>CPU</dt>
+            <dt>{labels.cpu}</dt>
             <dd>
-              {machine.cpu.model} · {machine.cpu.logicalCores} 线程
+              {machine.cpu.model} · {machine.cpu.logicalCores} {labels.threads}
             </dd>
-            <dt>内存</dt>
+            <dt>{labels.memory}</dt>
             <dd>{machine.memoryGB} GB</dd>
-            <dt>GPU</dt>
+            <dt>{labels.gpu}</dt>
             <dd>
               {machine.gpus.length === 0
-                ? '未检测到独立显卡'
+                ? labels.noGpu
                 : machine.gpus
                     .map(
                       (gpu) =>
-                        `${gpu.name}${gpu.memoryGB > 0 ? ` · ${gpu.memoryGB} GB` : ' · 显存未知'}${gpu.unified ? '（统一内存）' : ''}`,
+                        `${gpu.name}${gpu.memoryGB > 0 ? ` · ${gpu.memoryGB} GB` : ` · ${labels.vramUnknown}`}${gpu.unified ? `（${labels.unified}）` : ''}`,
                     )
                     .join('；')}
             </dd>
-            <dt>模型盘</dt>
-            <dd>{machine.diskFreeGB === undefined ? '未知' : `${machine.diskFreeGB} GB 可用`}</dd>
+            <dt>{labels.modelDisk}</dt>
+            <dd>
+              {machine.diskFreeGB === undefined
+                ? labels.unknown
+                : `${machine.diskFreeGB} GB ${labels.free}`}
+            </dd>
             {budget && (
               <>
-                <dt>可用预算</dt>
+                <dt>{labels.budget}</dt>
                 <dd>
                   {budget.availableGB} GB ·{' '}
                   {budget.mode === 'vram'
-                    ? '显存为主'
+                    ? labels.modeVram
                     : budget.mode === 'unified'
-                      ? '统一内存'
+                      ? labels.modeUnified
                       : budget.mode === 'hybrid'
-                        ? '核显 + 内存'
-                        : '仅 CPU'}
+                        ? labels.modeHybrid
+                        : labels.modeCpu}
                 </dd>
               </>
             )}
           </dl>
         ) : (
-          <p className="set-llm-note">正在检测…</p>
+          <p className="set-llm-note">{labels.probing}</p>
         )}
       </section>
 
       <section className="set-llm-card">
         <div className="set-llm-card-head">
-          <h3>{t('llmRecommendTitle')}</h3>
+          <h3>{labels.source}</h3>
+          <button
+            type="button"
+            className="set-llm-btn"
+            disabled={testing}
+            onClick={() => void testSources()}
+          >
+            {testing ? labels.testing : labels.testSources}
+          </button>
+        </div>
+        <div className="set-llm-row">
+          <select
+            className="set-llm-select"
+            value={source}
+            onChange={(event) => setSource(event.target.value as DownloadSource)}
+          >
+            <option value="auto">{labels.sourceAuto}</option>
+            <option value="modelscope">{labels.sourceModelscope}</option>
+            <option value="huggingface">{labels.sourceHuggingface}</option>
+            <option value="mirror">{labels.sourceMirror}</option>
+          </select>
+          {source === 'mirror' && (
+            <input
+              className="set-llm-input"
+              placeholder="https://…"
+              value={mirrorBase}
+              onChange={(event) => setMirrorBase(event.target.value)}
+            />
+          )}
+        </div>
+        {probeResult && (
+          <p className="set-llm-note">
+            {probeResult.modelscope === null
+              ? llmFill(labels.unreachable, { source: labels.sourceModelscope })
+              : llmFill(labels.reachable, {
+                  source: labels.sourceModelscope,
+                  n: probeResult.modelscope,
+                })}
+            {' · '}
+            {probeResult.huggingface === null
+              ? llmFill(labels.unreachable, { source: labels.sourceHuggingface })
+              : llmFill(labels.reachable, {
+                  source: labels.sourceHuggingface,
+                  n: probeResult.huggingface,
+                })}
+          </p>
+        )}
+      </section>
+
+      <section className="set-llm-card">
+        <div className="set-llm-card-head">
+          <h3>{labels.recommend}</h3>
         </div>
         {rec?.primary ? (
           <>
             <p className="set-llm-primary">
               <strong>{rec.primary.spec.label}</strong>
-              <span className="set-llm-badge ok">推荐</span>
+              <span className="set-llm-badge ok">{labels.recommended}</span>
               <span className="set-llm-primary-meta">
-                约 {rec.primary.estimatedTokPerSec} tok/s · {SPEED_LABEL[rec.primary.speedClass]} ·
-                需 {rec.primary.budgetGB} GB
+                {llmFill(labels.aboutTok, { n: rec.primary.estimatedTokPerSec })} ·{' '}
+                {speedLabel(rec.primary.speedClass, labels)} ·{' '}
+                {llmFill(labels.needs, { n: rec.primary.budgetGB })}
               </span>
+              <ModelAction
+                id={rec.primary.spec.id}
+                labels={labels}
+                installed={isInstalled(rec.primary.spec.id)}
+                downloading={downloading}
+                onDownload={() => void download(rec.primary!.spec.id)}
+                onCancel={() => void api()?.cancelDownload()}
+                onRemove={() =>
+                  void api()
+                    ?.remove(rec.primary!.spec.id)
+                    .then(() => void load())
+                }
+              />
             </p>
             <p className="set-llm-note">
-              理由：{rec.primary.reasons.map((reason) => REASON_LABEL[reason] ?? reason).join('；')}
+              {labels.reasonPrefix}
+              {rec.primary.reasons.map((reason) => labels.reason[reason] ?? reason).join('；')}
             </p>
           </>
         ) : (
           <p className="set-llm-warn">
-            这台机器跑不动目录里的模型（预算 {budget?.availableGB ?? '?'} GB）。建议继续使用 API
-            服务商。
+            {llmFill(labels.cannotRun, { n: budget?.availableGB ?? '?' })}
           </p>
         )}
 
+        {downloading && (
+          <ProgressBar
+            event={downloading}
+            labels={labels}
+            onCancel={() => void api()?.cancelDownload(downloading.modelId)}
+          />
+        )}
+        {notice && <p className="set-llm-warn">{notice}</p>}
+
         {rec && rec.alternatives.length > 0 && (
-          <AssessmentList title="备选" items={rec.alternatives} />
+          <AssessmentList
+            title={labels.alternatives}
+            items={rec.alternatives}
+            labels={labels}
+            installed={installed}
+            downloading={downloading}
+            onDownload={(id) => void download(id)}
+          />
         )}
         {rec && rec.rejected.length > 0 && (
           <details className="set-llm-fold">
-            <summary>不建议（{rec.rejected.length}）</summary>
-            <AssessmentList title="" items={rec.rejected} />
+            <summary>
+              {labels.rejected}（{rec.rejected.length}）
+            </summary>
+            <AssessmentList
+              title=""
+              items={rec.rejected}
+              labels={labels}
+              installed={installed}
+              downloading={null}
+              onDownload={(id) => void download(id)}
+            />
           </details>
         )}
       </section>
 
       <section className="set-llm-card">
         <div className="set-llm-card-head">
-          <h3>{t('llmPriorityTitle')}</h3>
+          <h3>{labels.priority}</h3>
         </div>
-        <p className="set-llm-note">
-          默认「本地优先」：本地模型就绪（已下载且运行时自检通过）时优先使用本地，否则自动使用 API
-          服务商。此选项在本地模型可用后生效。
-        </p>
+        <p className="set-llm-note">{labels.priorityNote}</p>
       </section>
 
       <section className="set-llm-card">
         <div className="set-llm-card-head">
-          <h3>{t('llmRoadmapTitle')}</h3>
+          <h3>{labels.kinds}</h3>
         </div>
         <ul className="set-llm-kinds">
           {KINDS.map((kind) => (
@@ -213,7 +352,7 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
               <span className="set-llm-kind-meta">
                 models/{kind.id} · :{kind.port}
               </span>
-              <span className="set-llm-kind-state">{t('llmComingSoon')}</span>
+              <span className="set-llm-kind-state">{labels.comingSoon}</span>
             </li>
           ))}
         </ul>
@@ -222,28 +361,149 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
   )
 }
 
+function speedLabel(speed: string, labels: ReturnType<typeof llmLabels>): string {
+  if (speed === 'fast') return labels.speedFast
+  if (speed === 'usable') return labels.speedUsable
+  if (speed === 'slow') return labels.speedSlow
+  return labels.speedUnusable
+}
+
+function verdictLabel(verdict: string, labels: ReturnType<typeof llmLabels>): string {
+  if (verdict === 'fits') return labels.verdictFits
+  if (verdict === 'partial') return labels.verdictPartial
+  return labels.verdictTooBig
+}
+
+function ModelAction({
+  id,
+  labels,
+  installed,
+  downloading,
+  onDownload,
+  onCancel,
+  onRemove,
+}: {
+  id: string
+  labels: ReturnType<typeof llmLabels>
+  installed: boolean
+  downloading: ProgressEvent | null
+  onDownload(): void
+  onCancel(): void
+  onRemove(): void
+}): React.JSX.Element {
+  if (installed) {
+    return (
+      <span className="set-llm-actions">
+        <span className="set-llm-badge ok">{labels.installed}</span>
+        <button type="button" className="set-llm-btn" onClick={onRemove}>
+          {labels.remove}
+        </button>
+      </span>
+    )
+  }
+  if (downloading && downloading.modelId === id) {
+    return (
+      <span className="set-llm-actions">
+        <span className="set-llm-primary-meta">{labels.downloading}</span>
+        <button type="button" className="set-llm-btn" onClick={onCancel}>
+          {labels.cancel}
+        </button>
+      </span>
+    )
+  }
+  return (
+    <span className="set-llm-actions">
+      <button
+        type="button"
+        className="set-llm-btn primary"
+        disabled={downloading !== null}
+        onClick={onDownload}
+      >
+        {labels.download}
+      </button>
+    </span>
+  )
+}
+
+function ProgressBar({
+  event,
+  labels,
+  onCancel,
+}: {
+  event: ProgressEvent
+  labels: ReturnType<typeof llmLabels>
+  onCancel(): void
+}): React.JSX.Element {
+  const pct = event.total > 0 ? Math.min(100, Math.round((event.received / event.total) * 100)) : 0
+  const phase =
+    event.phase === 'verifying'
+      ? labels.verifying
+      : event.phase === 'resolving'
+        ? labels.downloading
+        : labels.downloading
+  return (
+    <div className="set-llm-progress">
+      <span className="set-llm-progress-text">
+        {phase} {pct > 0 ? `${pct}%` : ''} ·{' '}
+        {llmFill(labels.downloadSize, { n: (event.received / 1024 ** 3).toFixed(1) })}
+        {event.total > 0 ? ` / ${(event.total / 1024 ** 3).toFixed(1)} GB` : ''}
+      </span>
+      <span className="set-llm-progress-track">
+        <span className="set-llm-progress-fill" style={{ width: `${pct}%` }} />
+      </span>
+      <button type="button" className="set-llm-btn" onClick={onCancel}>
+        {labels.cancel}
+      </button>
+    </div>
+  )
+}
+
 function AssessmentList({
   title,
   items,
+  labels,
+  installed,
+  downloading,
+  onDownload,
 }: {
   title: string
   items: readonly ModelAssessment[]
+  labels: ReturnType<typeof llmLabels>
+  installed: Array<{ id: string }>
+  downloading: ProgressEvent | null
+  onDownload(id: string): void
 }): React.JSX.Element {
   return (
     <>
       {title && <p className="set-llm-subhead">{title}</p>}
       <ul className="set-llm-models">
-        {items.map((item) => (
-          <li key={item.spec.id} className="set-llm-model">
-            <span className="set-llm-model-name">{item.spec.label}</span>
-            <span className="set-llm-model-speed">
-              {item.estimatedTokPerSec} tok/s · {SPEED_LABEL[item.speedClass]}
-            </span>
-            <span className="set-llm-model-verdict">
-              {VERDICT_LABEL[item.verdict]} · {item.budgetGB} GB
-            </span>
-          </li>
-        ))}
+        {items.map((item) => {
+          const done = installed.some((entry) => entry.id === item.spec.id)
+          return (
+            <li key={item.spec.id} className="set-llm-model">
+              <span className="set-llm-model-name">{item.spec.label}</span>
+              <span className="set-llm-model-speed">
+                {llmFill(labels.aboutTok, { n: item.estimatedTokPerSec })} ·{' '}
+                {speedLabel(item.speedClass, labels)}
+              </span>
+              <span className="set-llm-model-verdict">
+                {verdictLabel(item.verdict, labels)} · {item.budgetGB} GB
+              </span>
+              {done ? (
+                <span className="set-llm-badge ok">{labels.installed}</span>
+              ) : (
+                <button
+                  type="button"
+                  className="set-llm-btn"
+                  disabled={downloading !== null}
+                  onClick={() => onDownload(item.spec.id)}
+                >
+                  {labels.download}
+                </button>
+              )}
+            </li>
+          )
+        })}
       </ul>
     </>
   )

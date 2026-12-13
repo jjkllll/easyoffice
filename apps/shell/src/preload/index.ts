@@ -808,6 +808,31 @@ contextBridge.exposeInMainWorld('macroApi', createMacroBridge(ipcRenderer))
 contextBridge.exposeInMainWorld('localModels', {
   machine: () => ipcRenderer.invoke('local-models:machine'),
   reprobe: () => ipcRenderer.invoke('local-models:reprobe'),
+  installed: () => ipcRenderer.invoke('local-models:installed'),
+  probeSources: (modelId?: string) => ipcRenderer.invoke('local-models:probe-sources', modelId),
+  download: (modelId: string, source?: string, mirrorBase?: string) =>
+    ipcRenderer.invoke('local-models:download', modelId, source, mirrorBase),
+  cancelDownload: (modelId?: string) => ipcRenderer.invoke('local-models:cancel-download', modelId),
+  remove: (modelId: string) => ipcRenderer.invoke('local-models:remove', modelId),
+  runtimeStatus: () => ipcRenderer.invoke('local-models:runtime-status'),
+  setRuntimeConfig: (input: { execPath?: string; port?: number }) =>
+    ipcRenderer.invoke('local-models:runtime-config', input),
+  startRuntime: (input: {
+    modelId: string
+    context?: number
+    threads?: number
+    gpuLayers?: number
+  }) => ipcRenderer.invoke('local-models:runtime-start', input),
+  stopRuntime: () => ipcRenderer.invoke('local-models:runtime-stop'),
+  runtimeLog: () => ipcRenderer.invoke('local-models:runtime-log'),
+  openModels: () => ipcRenderer.invoke('local-models:open-models'),
+  test: (input: { modelId: string; context?: number }) =>
+    ipcRenderer.invoke('local-models:test', input),
+  onProgress: (handler: (event: unknown) => void) => {
+    const listener = (_event: unknown, payload: unknown): void => handler(payload)
+    ipcRenderer.on('local-models:progress', listener)
+    return () => ipcRenderer.removeListener('local-models:progress', listener)
+  },
 })
 
 /**

@@ -274,15 +274,18 @@ GPU 部分卸载 : 系数 0.5–0.7     → 每降一档，预计速度按比例
 
 ## 十一·补、已完成的部分（代码位置）
 
-| 内容                                                                       | 位置                                           |
-| -------------------------------------------------------------------------- | ---------------------------------------------- |
-| 机器档案解析（nvidia-smi / CIM / system_profiler / sysfs，全部纯函数）     | `packages/local-models/src/hardware.ts`        |
-| 推荐引擎（预算 → 可运行性 → 速度档 → 质量排序，实测优先）                  | `packages/local-models/src/recommend.ts`       |
-| 首批目录（Qwen3 4B/8B/14B/30B-A3B，Q4_K_M）                                | `packages/local-models/src/catalog.ts`         |
-| 单测（解析 + 预算 + 速度 + 推荐，21 个）                                   | `packages/local-models/tests/`                 |
-| 主进程探测与 IPC（`local-models:machine` / `reprobe`，3s 超时、失败降级）  | `apps/shell/src/main/local-models/ipc.ts`      |
-| 设置页「本地模型」（机器性能、推荐、备选、不建议、优先级、四类模型资源表） | `apps/shell/src/renderer/src/LocalLlmPane.tsx` |
-| 大语言模型分区 + 两个子标签（23 语言文案）                                 | `SettingsModal.tsx` / `strings.ts`             |
+| 内容                                                                                       | 位置                                           |
+| ------------------------------------------------------------------------------------------ | ---------------------------------------------- |
+| 机器档案解析（nvidia-smi / CIM / system_profiler / sysfs，全部纯函数）                     | `packages/local-models/src/hardware.ts`        |
+| 推荐引擎（预算 → 可运行性 → 速度档 → 质量排序，实测优先）                                  | `packages/local-models/src/recommend.ts`       |
+| 首批目录（Qwen3 4B/8B/14B/30B-A3B，Q4_K_M）                                                | `packages/local-models/src/catalog.ts`         |
+| 单测（解析 + 预算 + 速度 + 推荐，21 个）                                                   | `packages/local-models/tests/`                 |
+| 主进程探测与 IPC（`local-models:machine` / `reprobe`，3s 超时、失败降级）                  | `apps/shell/src/main/local-models/ipc.ts`      |
+| 设置页「本地模型」（机器性能、下载来源、推荐、备选、不建议、下载进度、优先级、四类资源表） | `apps/shell/src/renderer/src/LocalLlmPane.tsx` |
+| 下载来源解析（HF / 魔搭 / 镜像 URL 构造 + 纯函数选址）                                     | `packages/local-models/src/sources.ts`         |
+| 下载器（复用 `resumable-download.ts`：续传、进度、取消、校验、单队列）                     | `apps/shell/src/main/local-models/download.ts` |
+| 设置页文案（zh/en，其余回退英文）                                                          | `apps/shell/src/renderer/src/llm-labels.ts`    |
+| 大语言模型分区 + 两个子标签（23 语言文案）                                                 | `SettingsModal.tsx` / `strings.ts`             |
 
 ## 十二、本地模型之间互不冲突（LLM / 语音 / 抠图 / 生图）
 

@@ -10,6 +10,7 @@ import {
   type Rect,
   type Size,
 } from './document'
+import { blankCanvas, DEFAULT_DPI } from './units'
 import { autoEnhance, isNeutral, NEUTRAL, type AdjustParams } from './adjust'
 import { AdjustPanel } from './AdjustPanel'
 import { FilterPanel } from './FilterPanel'
@@ -38,7 +39,7 @@ import {
   type Stroke,
 } from './mark'
 import { renderOps } from './render'
-import { ExportDialog, SizeDialog, type ExportChoice } from './dialogs'
+import { ExportDialog, NewCanvasDialog, SizeDialog, type ExportChoice } from './dialogs'
 import { CROP_CURSOR, paintCropBox, pickCropHandle, resizeCrop, type CropHandle } from './crop-frame'
 import { Icon } from './icons'
 import { TABS, ribbonGroups, type RibbonContext, type TabName } from './ribbon'
@@ -114,7 +115,7 @@ export function App(): React.JSX.Element {
   const preFilterRef = useRef<{ preset: string; strength: number } | null>(null)
   const [zoom, setZoom] = useState(1)
   const [dialog, setDialog] = useState<
-    'export' | 'size' | 'batch' | 'shortcuts' | 'signature' | null
+    'export' | 'size' | 'batch' | 'shortcuts' | 'signature' | 'newCanvas' | null
   >(null)
   /** the live slider values; merged into the render as one op */
   const [adjust, setAdjust] = useState<AdjustParams>({ ...NEUTRAL })
@@ -388,6 +389,42 @@ export function App(): React.JSX.Element {
   }, [pushHistory, redoStack, restore, undoStack])
 
   /** Decode the data URL into a canvas we can draw from for the whole session. */
+  /**
+   * A blank document: no file behind it, so export offers a default name. Sizes
+   * arrive as pixels — the dialog converts from whatever unit was typed.
+   */
+  const createCanvasDoc = useCallback((size: Size, dpi: number, background: string) => {
+    const canvas = blankCanvas(size.width, size.height, background)
+    setSource(canvas)
+    setSourceSize({ width: canvas.width, height: canvas.height })
+    setFile(null)
+    setExif(null)
+    setOps([])
+    setAdjust({ ...NEUTRAL })
+    setFilterPreset('original')
+    setFilterStrength(100)
+    setStrokes([])
+    setUndoStack([])
+    setRedoStack([])
+    committedRef.current = {
+      ops: [],
+      adjust: { ...NEUTRAL },
+      filterPreset: 'original',
+      filterStrength: 100,
+      strokes: [],
+    }
+    setHistory([
+      {
+        id: historyId.current++,
+        label: `新建 ${canvas.width} × ${canvas.height}${dpi !== 72 ? ` @${dpi}dpi` : ''}`,
+        at: new Date().toLocaleTimeString(),
+      },
+    ])
+    setStatus('')
+    setSideTab('adjust')
+    setZoom(fitScale({ width: canvas.width, height: canvas.height }, measureStage(), 48))
+  }, [])
+
   const load = useCallback(
     async (opened: Opened | null) => {
       if (!opened) return
@@ -968,6 +1005,10 @@ export function App(): React.JSX.Element {
     const onKey = (event: KeyboardEvent): void => {
       const mod = event.ctrlKey || event.metaKey
       const key = event.key.toLowerCase()
+      if (mod && key === 'n') {
+        event.preventDefault()
+        setDialog('newCanvas')
+      }
       if (mod && key === 'o') {
         event.preventDefault()
         void openFile()
@@ -1201,6 +1242,7 @@ export function App(): React.JSX.Element {
     showFilters: () => setSideTab('filters'),
     showMark: () => setSideTab('mark'),
     showImagePanel: () => setSideTab('image'),
+    newCanvas: () => setDialog('newCanvas'),
     batch: () => setDialog('batch'),
     showShortcuts: () => setDialog('shortcuts'),
     signature: () => setDialog('signature'),
@@ -1654,6 +1696,16 @@ export function App(): React.JSX.Element {
           initial={exportChoice}
           onCancel={() => setDialog(null)}
           onExport={(choice, blob) => void saveExport(choice, blob)}
+        />
+      )}
+
+      {dialog === 'newCanvas' && (
+        <NewCanvasDialog
+          onCancel={() => setDialog(null)}
+          onApply={(size, dpi, background) => {
+            setDialog(null)
+            createCanvasDoc(size, dpi, background)
+          }}
         />
       )}
 

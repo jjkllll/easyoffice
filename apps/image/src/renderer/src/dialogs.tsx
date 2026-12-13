@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { formatBytes, fitLongEdge, type Size } from './document'
 import {
+  DEFAULT_DPI,
+  LENGTH_UNITS,
+  fromPixels,
+  presetsFor,
+  resolveCanvasSize,
+  type LengthUnit,
+} from './units'
+import {
   EXPORT_FORMATS,
   defaultQuality,
   encodeCanvas,
@@ -168,6 +176,158 @@ export function ExportDialog({
             onClick={() => void runExport()}
           >
             {busy ? '导出中…' : '保存…'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+
+/** 新建画布：尺寸按所选单位填写，换算成像素后建一张空白画布。 */
+export function NewCanvasDialog({
+  onCancel,
+  onApply,
+}: {
+  onCancel: () => void
+  onApply: (size: Size, dpi: number, background: string) => void
+}): React.JSX.Element {
+  const [unit, setUnit] = useState<LengthUnit>('px')
+  const [dpi, setDpi] = useState(String(DEFAULT_DPI))
+  const [width, setWidth] = useState('1920')
+  const [height, setHeight] = useState('1080')
+  const [background, setBackground] = useState('')
+  const dpiValue = Number(dpi)
+  const resolved = resolveCanvasSize({
+    width: Number(width),
+    height: Number(height),
+    unit,
+    dpi: Number.isFinite(dpiValue) && dpiValue > 0 ? dpiValue : DEFAULT_DPI,
+  })
+  /** switching units keeps the pixel size: the numbers are rewritten, not reinterpreted */
+  const switchUnit = (next: LengthUnit) => {
+    if (resolved.ok) {
+      const pxWidth = resolved.width
+      const pxHeight = resolved.height
+      const d = Number(dpi) > 0 ? Number(dpi) : DEFAULT_DPI
+      setWidth(String(fromPixels(pxWidth, next, d)))
+      setHeight(String(fromPixels(pxHeight, next, d)))
+    }
+    setUnit(next)
+  }
+  const presets = presetsFor(unit)
+  return (
+    <div className="image-dialog-backdrop" role="presentation" onMouseDown={onCancel}>
+      <div
+        className="image-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label="新建画布"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <h2>新建画布</h2>
+        <div className="image-dialog-row">
+          <span>宽度</span>
+          <input
+            value={width}
+            inputMode="decimal"
+            aria-label="宽度"
+            onChange={(event) => setWidth(event.target.value)}
+          />
+          <span>高度</span>
+          <input
+            value={height}
+            inputMode="decimal"
+            aria-label="高度"
+            onChange={(event) => setHeight(event.target.value)}
+          />
+        </div>
+        <div className="image-dialog-row">
+          <span>单位</span>
+          <select
+            value={unit}
+            aria-label="单位"
+            onChange={(event) => switchUnit(event.target.value as LengthUnit)}
+          >
+            {LENGTH_UNITS.map((each) => (
+              <option key={each} value={each}>
+                {each}
+              </option>
+            ))}
+          </select>
+          <span>分辨率</span>
+          <input
+            value={dpi}
+            inputMode="numeric"
+            aria-label="分辨率"
+            onChange={(event) => setDpi(event.target.value)}
+          />
+          <span>DPI</span>
+        </div>
+        {presets.length > 0 && (
+          <div className="image-dialog-row image-dialog-presets">
+            <span>常用</span>
+            {presets.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                className="image-zoom-btn"
+                onClick={() => {
+                  setWidth(String(preset.width))
+                  setHeight(String(preset.height))
+                }}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="image-dialog-row">
+          <span>背景</span>
+          <button
+            type="button"
+            className={`image-zoom-btn${background === '' ? ' on' : ''}`}
+            onClick={() => setBackground('')}
+          >
+            透明
+          </button>
+          <button
+            type="button"
+            className={`image-zoom-btn${background === '#ffffff' ? ' on' : ''}`}
+            onClick={() => setBackground('#ffffff')}
+          >
+            白色
+          </button>
+          <input
+            type="color"
+            aria-label="背景色"
+            value={background || '#ffffff'}
+            onChange={(event) => setBackground(event.target.value)}
+          />
+        </div>
+        <p className="image-dialog-hint">
+          {resolved.ok
+            ? `${resolved.width} × ${resolved.height} 像素`
+            : resolved.error}
+        </p>
+        <div className="image-dialog-actions">
+          <button type="button" className="image-zoom-btn" onClick={onCancel}>
+            取消
+          </button>
+          <button
+            type="button"
+            className="image-dialog-primary"
+            disabled={!resolved.ok}
+            onClick={() => {
+              if (!resolved.ok) return
+              onApply(
+                { width: resolved.width, height: resolved.height },
+                Number(dpi) > 0 ? Number(dpi) : DEFAULT_DPI,
+                background,
+              )
+            }}
+          >
+            新建
           </button>
         </div>
       </div>

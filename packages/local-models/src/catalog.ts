@@ -17,6 +17,10 @@ export const LLM_CATALOG: readonly ModelSpec[] = [
     contextTokens: 32_768,
     toolCalling: true,
     license: 'Apache-2.0',
+    sources: {
+      huggingface: { repo: 'Qwen/Qwen3-4B-GGUF', files: ['Qwen3-4B-Q4_K_M.gguf'] },
+      modelscope: { repo: 'Qwen/Qwen3-4B-GGUF', files: ['Qwen3-4B-Q4_K_M.gguf'] },
+    },
   },
   {
     id: 'qwen3-8b-q4km',
@@ -28,6 +32,10 @@ export const LLM_CATALOG: readonly ModelSpec[] = [
     contextTokens: 32_768,
     toolCalling: true,
     license: 'Apache-2.0',
+    sources: {
+      huggingface: { repo: 'Qwen/Qwen3-8B-GGUF', files: ['Qwen3-8B-Q4_K_M.gguf'] },
+      modelscope: { repo: 'Qwen/Qwen3-8B-GGUF', files: ['Qwen3-8B-Q4_K_M.gguf'] },
+    },
   },
   {
     id: 'qwen3-14b-q4km',
@@ -39,6 +47,10 @@ export const LLM_CATALOG: readonly ModelSpec[] = [
     contextTokens: 32_768,
     toolCalling: true,
     license: 'Apache-2.0',
+    sources: {
+      huggingface: { repo: 'Qwen/Qwen3-14B-GGUF', files: ['Qwen3-14B-Q4_K_M.gguf'] },
+      modelscope: { repo: 'Qwen/Qwen3-14B-GGUF', files: ['Qwen3-14B-Q4_K_M.gguf'] },
+    },
   },
   {
     id: 'qwen3-30b-a3b-q4km',
@@ -50,5 +62,9 @@ export const LLM_CATALOG: readonly ModelSpec[] = [
     contextTokens: 32_768,
     toolCalling: true,
     license: 'Apache-2.0',
+    sources: {
+      huggingface: { repo: 'Qwen/Qwen3-30B-A3B-GGUF', files: ['Qwen3-30B-A3B-Q4_K_M.gguf'] },
+      modelscope: { repo: 'Qwen/Qwen3-30B-A3B-GGUF', files: ['Qwen3-30B-A3B-Q4_K_M.gguf'] },
+    },
   },
 ]

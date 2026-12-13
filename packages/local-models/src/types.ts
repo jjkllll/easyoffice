@@ -43,6 +43,30 @@ export interface ModelSpec {
   toolCalling: boolean
   /** Apache-2.0 and friends; null when the catalogue entry has no SPDX id */
   license: string | null
+  /** where the weights live on each source; the catalogue never stores full URLs */
+  sources: ModelSources
+  /** optional integrity digests per file, when the publisher provides them */
+  digests?: Record<string, string>
+}
+
+/** Repository + file names, per source. A mirror reuses the HuggingFace paths. */
+export interface ModelSources {
+  huggingface: { repo: string; files: string[] }
+  modelscope?: { repo: string; files: string[] }
+}
+
+export type DownloadSource = 'auto' | 'modelscope' | 'huggingface' | 'mirror'
+
+export interface SourceProbe {
+  /** milliseconds to first byte, null when unreachable */
+  modelscope: number | null
+  huggingface: number | null
+}
+
+export interface SourceStatus {
+  source: DownloadSource
+  /** milliseconds, null when unreachable */
+  latencyMs: number | null
 }
 
 export type SpeedClass = 'fast' | 'usable' | 'slow' | 'unusable'

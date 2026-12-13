@@ -1,16 +1,39 @@
-import { app, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain } from 'electron'
 import { availableParallelism, cpus, totalmem } from 'node:os'
 import { execFile } from 'node:child_process'
 import { statfsSync } from 'node:fs'
 import { probeMachine, type MachineProfile } from '../../../../../packages/local-models/src'
+import { LLM_CATALOG, type DownloadSource } from '../../../../../packages/local-models/src'
+import {
+  installModel,
+  installedModels,
+  installedSizeGB,
+  probeSources,
+  removeModel,
+  type DownloadProgressEvent,
+} from './download'
+import {
+  openModelsFolder,
+  resolveRuntime,
+  runningInfo,
+  runtimeLogTail,
+  runtimeStatus,
+  setRuntimeConfig,
+  smokeChat,
+  startRuntime,
+  stopRuntime,
+} from './runtime'
 
 /**
- * Machine profile for the local-model pages. Probing is best-effort: a blocked
- * command or a missing driver yields "unknown", never an error the UI has to
- * handle. Results are cached for the process lifetime; the page can ask again.
+ * Machine profile and weight downloads for the local-model pages. Probing is
+ * best-effort: a blocked command or a missing driver yields "unknown", never an
+ * error the UI has to handle. Downloads run one at a time (global queue).
  */
 
 let cached: MachineProfile | null = null
+
+/** At most one transfer; a second request is refused instead of queued silently. */
+let active: { modelId: string; controller: AbortController } | null = null
 
 function run(command: string, args: string[]): Promise<{ ok: boolean; stdout: string }> {
   return new Promise((resolve) => {
@@ -54,10 +77,158 @@ export async function probeThisMachine(): Promise<MachineProfile> {
   return profile
 }
 
+function broadcast(channel: string, payload: unknown): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send(channel, payload)
+  }
+}
+
 export function registerLocalModelIpc(): void {
   ipcMain.handle('local-models:machine', () => cached ?? probeThisMachine())
   ipcMain.handle('local-models:reprobe', () => {
     cached = null
     return probeThisMachine()
+  })
+
+  ipcMain.handle('local-models:installed', () =>
+    installedModels().map((id) => {
+      const spec = LLM_CATALOG.find((entry) => entry.id === id)
+      return { id, label: spec?.label ?? id, sizeGB: installedSizeGB(id) }
+    }),
+  )
+
+  ipcMain.handle('local-models:probe-sources', async (_event, modelId: unknown) => {
+    const spec = LLM_CATALOG.find((entry) => entry.id === modelId) ?? LLM_CATALOG[0]
+    return probeSources(spec)
+  })
+
+  ipcMain.handle(
+    'local-models:download',
+    async (_event, modelId: unknown, source: unknown, mirrorBase: unknown) => {
+      const spec = LLM_CATALOG.find((entry) => entry.id === modelId)
+      if (!spec) throw new Error('unknown model')
+      if (active) throw new Error(`already downloading ${active.modelId}`)
+      const controller = new AbortController()
+      active = { modelId: spec.id, controller }
+      const allowed: DownloadSource[] = ['auto', 'modelscope', 'huggingface', 'mirror']
+      const picked = allowed.includes(source as DownloadSource)
+        ? (source as DownloadSource)
+        : 'auto'
+      try {
+        await installModel(spec, {
+          source: picked,
+          mirrorBase: typeof mirrorBase === 'string' ? mirrorBase : '',
+          signal: controller.signal,
+          onProgress: (event: DownloadProgressEvent) => {
+            broadcast('local-models:progress', event)
+          },
+        })
+        return { ok: true }
+      } finally {
+        active = null
+      }
+    },
+  )
+
+  ipcMain.handle('local-models:cancel-download', (_event, modelId: unknown) => {
+    if (active && (typeof modelId !== 'string' || active.modelId === modelId)) {
+      active.controller.abort()
+    }
+  })
+
+  ipcMain.handle('local-models:remove', (_event, modelId: unknown) => {
+    if (active && active.modelId === modelId) throw new Error('still downloading')
+    removeModel(String(modelId))
+  })
+
+  // ── runtime ────────────────────────────────────────────────────────
+  ipcMain.handle('local-models:runtime-status', () => runtimeStatus())
+
+  ipcMain.handle('local-models:runtime-config', (_event, input: unknown) => {
+    const raw = (input ?? {}) as { execPath?: unknown; port?: unknown }
+    setRuntimeConfig({
+      ...(typeof raw.execPath === 'string' ? { execPath: raw.execPath } : {}),
+      ...(typeof raw.port === 'number' ? { port: raw.port } : {}),
+    })
+    return runtimeStatus()
+  })
+
+  ipcMain.handle('local-models:runtime-start', async (_event, input: unknown) => {
+    const raw = (input ?? {}) as {
+      modelId?: unknown
+      context?: unknown
+      threads?: unknown
+      gpuLayers?: unknown
+    }
+    const modelId = typeof raw.modelId === 'string' ? raw.modelId : ''
+    if (!LLM_CATALOG.some((entry) => entry.id === modelId)) throw new Error('unknown model')
+    return startRuntime({
+      modelId,
+      context: typeof raw.context === 'number' ? raw.context : 16_384,
+      threads: typeof raw.threads === 'number' ? raw.threads : 0,
+      gpuLayers: typeof raw.gpuLayers === 'number' ? raw.gpuLayers : 'auto',
+    })
+  })
+
+  ipcMain.handle('local-models:runtime-stop', () => {
+    stopRuntime()
+  })
+
+  ipcMain.handle('local-models:runtime-log', () => runtimeLogTail())
+  ipcMain.handle('local-models:open-models', () => openModelsFolder())
+
+  /**
+   * Three-stage test: runtime present → server answers → a real chat round trip.
+   * Each stage reports separately so the UI can name what failed.
+   */
+  ipcMain.handle('local-models:test', async (_event, input: unknown) => {
+    const raw = (input ?? {}) as { modelId?: unknown; context?: unknown }
+    const modelId = typeof raw.modelId === 'string' ? raw.modelId : ''
+    const stages: Array<{ stage: 'runtime' | 'connect' | 'chat'; ok: boolean; detail: string }> = []
+    const status = await runtimeStatus()
+    if (status.source === 'missing') {
+      return {
+        ok: false,
+        stages: [{ stage: 'runtime', ok: false, detail: 'no llama.cpp runtime found' }],
+      }
+    }
+    stages.push({
+      stage: 'runtime',
+      ok: true,
+      detail: `${status.source}: ${status.version ?? 'version unknown'}`,
+    })
+
+    let info = runningInfo()
+    const started = info === null
+    if (!info) {
+      try {
+        await startRuntime({
+          modelId,
+          context: typeof raw.context === 'number' ? raw.context : 16_384,
+          threads: 0,
+          gpuLayers: 'auto',
+        })
+        info = runningInfo()
+      } catch (error) {
+        stages.push({
+          stage: 'connect',
+          ok: false,
+          detail: error instanceof Error ? error.message : String(error),
+        })
+        return { ok: false, stages }
+      }
+    }
+    stages.push({
+      stage: 'connect',
+      ok: info !== null,
+      detail: info ? `listening on ${info.baseUrl}` : 'not listening',
+    })
+
+    if (info) {
+      const smoke = await smokeChat()
+      stages.push({ stage: 'chat', ok: smoke.ok, detail: smoke.detail })
+    }
+    if (started) stopRuntime()
+    return { ok: stages.every((stage) => stage.ok), stages }
   })
 }

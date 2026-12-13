@@ -1604,3 +1604,66 @@
 .set-llm-fold summary {
   cursor: pointer;
 }
+
+.set-llm-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.set-llm-select,
+.set-llm-input {
+  padding: 5px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-6);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+}
+
+.set-llm-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.set-llm-btn.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--color-bg-page);
+}
+
+.set-llm-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.set-llm-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.set-llm-progress-text {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.set-llm-progress-track {
+  flex: 1;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--surface-subtle);
+}
+
+.set-llm-progress-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 200ms ease;
+}

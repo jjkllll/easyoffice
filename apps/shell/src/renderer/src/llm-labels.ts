@@ -1,0 +1,218 @@
+import type { Lang } from '@easyoffice/i18n'
+
+/**
+ * Labels for the local-model settings panes. zh and en ship translated; every
+ * other language reads English until someone reviews a translation — the same
+ * rule the macro bar follows.
+ */
+export interface LlmLabels {
+  machine: string
+  reprobe: string
+  probing: string
+  cpu: string
+  threads: string
+  memory: string
+  gpu: string
+  noGpu: string
+  vramUnknown: string
+  unified: string
+  modelDisk: string
+  free: string
+  unknown: string
+  budget: string
+  modeVram: string
+  modeUnified: string
+  modeHybrid: string
+  modeCpu: string
+  recommend: string
+  recommended: string
+  alternatives: string
+  rejected: string
+  reasonPrefix: string
+  aboutTok: string
+  needs: string
+  cannotRun: string
+  useCloud: string
+  source: string
+  sourceAuto: string
+  sourceModelscope: string
+  sourceHuggingface: string
+  sourceMirror: string
+  mirrorBase: string
+  testSources: string
+  testing: string
+  reachable: string
+  unreachable: string
+  download: string
+  cancel: string
+  downloading: string
+  verifying: string
+  installed: string
+  remove: string
+  downloadSize: string
+  speedFast: string
+  speedUsable: string
+  speedSlow: string
+  speedUnusable: string
+  verdictFits: string
+  verdictPartial: string
+  verdictTooBig: string
+  priority: string
+  priorityNote: string
+  kinds: string
+  comingSoon: string
+  reason: Record<string, string>
+}
+
+const zhReason: Record<string, string> = {
+  'fits-vram': '显存可满卸载',
+  'fits-partial-offload': '可用统一内存 / 部分卸载',
+  'fits-cpu-only': '仅 CPU',
+  'too-big-for-memory': '内存不足',
+  'no-gpu-slow': '无 GPU，速度偏慢',
+  'context-too-small': '上下文偏小',
+  'no-tool-calling': '不支持工具调用',
+}
+
+const enReason: Record<string, string> = {
+  'fits-vram': 'fits fully in VRAM',
+  'fits-partial-offload': 'fits with partial offload',
+  'fits-cpu-only': 'CPU only',
+  'too-big-for-memory': 'not enough memory',
+  'no-gpu-slow': 'no GPU, too slow',
+  'context-too-small': 'context too small',
+  'no-tool-calling': 'no tool calling',
+}
+
+const en: LlmLabels = {
+  machine: 'Machine & recommendations',
+  reprobe: 'Detect again',
+  probing: 'Detecting…',
+  cpu: 'CPU',
+  threads: 'threads',
+  memory: 'Memory',
+  gpu: 'GPU',
+  noGpu: 'No discrete GPU detected',
+  vramUnknown: 'VRAM unknown',
+  unified: 'unified memory',
+  modelDisk: 'Model disk',
+  free: 'free',
+  unknown: 'unknown',
+  budget: 'Usable budget',
+  modeVram: 'VRAM-led',
+  modeUnified: 'unified memory',
+  modeHybrid: 'integrated GPU + RAM',
+  modeCpu: 'CPU only',
+  recommend: 'Recommended model',
+  recommended: 'Recommended',
+  alternatives: 'Alternatives',
+  rejected: 'Not recommended',
+  reasonPrefix: 'Why: ',
+  aboutTok: '≈ {n} tok/s',
+  needs: 'needs {n} GB',
+  cannotRun:
+    'This machine cannot run the catalogue models (budget {n} GB). Keep using an API provider.',
+  useCloud: 'Keep using an API provider',
+  source: 'Download source',
+  sourceAuto: 'Auto (domestic first)',
+  sourceModelscope: 'ModelScope',
+  sourceHuggingface: 'HuggingFace',
+  sourceMirror: 'Custom mirror',
+  mirrorBase: 'Mirror base URL',
+  testSources: 'Test connectivity',
+  testing: 'Testing…',
+  reachable: '{source}: {n} ms',
+  unreachable: '{source}: unreachable',
+  download: 'Download',
+  cancel: 'Cancel',
+  downloading: 'Downloading',
+  verifying: 'Verifying',
+  installed: 'Installed',
+  remove: 'Delete',
+  downloadSize: '{n} GB',
+  speedFast: 'fast',
+  speedUsable: 'usable',
+  speedSlow: 'slow',
+  speedUnusable: 'not advised',
+  verdictFits: 'runs',
+  verdictPartial: 'needs partial offload',
+  verdictTooBig: 'too heavy',
+  priority: 'Priority',
+  priorityNote:
+    'Default is "local first": when a local model is ready (downloaded and the runtime passes its self-check) it is used, otherwise the API provider. Takes effect once a local model works.',
+  kinds: 'Model kinds',
+  comingSoon: 'Coming soon',
+  reason: enReason,
+}
+
+const zh: LlmLabels = {
+  ...en,
+  machine: '机器性能与推荐',
+  reprobe: '重新检测',
+  probing: '正在检测…',
+  cpu: 'CPU',
+  threads: '线程',
+  memory: '内存',
+  gpu: 'GPU',
+  noGpu: '未检测到独立显卡',
+  vramUnknown: '显存未知',
+  unified: '统一内存',
+  modelDisk: '模型盘',
+  free: '可用',
+  unknown: '未知',
+  budget: '可用预算',
+  modeVram: '显存为主',
+  modeUnified: '统一内存',
+  modeHybrid: '核显 + 内存',
+  modeCpu: '仅 CPU',
+  recommend: '推荐模型',
+  recommended: '推荐',
+  alternatives: '备选',
+  rejected: '不建议',
+  reasonPrefix: '理由：',
+  aboutTok: '约 {n} tok/s',
+  needs: '需 {n} GB',
+  cannotRun: '这台机器跑不动目录里的模型（预算 {n} GB）。建议继续使用 API 服务商。',
+  useCloud: '继续使用 API 服务商',
+  source: '下载来源',
+  sourceAuto: '自动（国内优先）',
+  sourceModelscope: '魔搭 ModelScope',
+  sourceHuggingface: 'HuggingFace',
+  sourceMirror: '自定义镜像',
+  mirrorBase: '镜像地址',
+  testSources: '测试连通性',
+  testing: '测试中…',
+  reachable: '{source}：{n} ms',
+  unreachable: '{source}：不可达',
+  download: '下载',
+  cancel: '取消',
+  downloading: '下载中',
+  verifying: '校验中',
+  installed: '已安装',
+  remove: '删除',
+  downloadSize: '{n} GB',
+  speedFast: '快',
+  speedUsable: '可用',
+  speedSlow: '勉强',
+  speedUnusable: '不建议',
+  verdictFits: '可运行',
+  verdictPartial: '需部分卸载',
+  verdictTooBig: '过重',
+  priority: '优先级',
+  priorityNote:
+    '默认「本地优先」：本地模型就绪（已下载且运行时自检通过）时优先使用本地，否则自动使用 API 服务商。此选项在本地模型可用后生效。',
+  kinds: '四类本地模型',
+  comingSoon: '即将支持',
+  reason: zhReason,
+}
+
+const DICTS: Partial<Record<Lang, LlmLabels>> = { zh, 'zh-TW': zh, en }
+
+/** Fill {name} placeholders; a missing param renders empty instead of "undefined". */
+export function llmFill(template: string, params: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (_match, name: string) => String(params[name] ?? ''))
+}
+
+export function llmLabels(lang: string | undefined): LlmLabels {
+  return DICTS[(lang ?? 'en') as Lang] ?? en
+}
