@@ -30,11 +30,14 @@ import {
   stopRuntime,
   readMeasured,
   recordMeasured,
+  readActiveConfig,
   readActiveModel,
   runtimeExeName,
   setActiveModel,
+  setAutoStart,
 } from './runtime'
 import { installRuntime, runtimeDownloadInfo, type RuntimeDownloadProgress } from './runtime-fetch'
+import { syncLocalEndpoint } from './endpoint'
 
 /**
  * Machine profile and weight downloads for the local-model pages. Probing is
@@ -100,6 +103,35 @@ function broadcast(channel: string, payload: unknown): void {
  * Registered once for the whole app so the settings handler can ask without
  * touching Electron or spawning anything.
  */
+/**
+ * Start the managed model on launch when the switch is on. Failures are logged
+ * and swallowed: startup must never hang on a model that cannot load.
+ */
+async function autoStartLocalModel(): Promise<void> {
+  const config = readActiveConfig()
+  if (!config.autoStart || !config.modelId) return
+  if (!installedModels().includes(config.modelId)) return
+  if (resolveRuntime('') === 'missing') return
+  try {
+    const started = await startRuntime({
+      modelId: config.modelId,
+      context: 16_384,
+      threads: 0,
+      gpuLayers: 'auto',
+    })
+    syncLocalEndpoint({
+      baseUrl: started.baseUrl,
+      apiKey: started.apiKey,
+      model: config.modelId,
+    })
+    broadcast('local-models:changed', { modelId: config.modelId, running: true })
+  } catch (error) {
+    console.warn(
+      `[local-models] autostart failed: ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
+}
+
 function localModelReady(): boolean {
   const runtime = resolveRuntime('')
   if (runtime === 'missing') return false
@@ -108,6 +140,8 @@ function localModelReady(): boolean {
 
 export function registerLocalModelIpc(): void {
   setLocalReadinessProbe(localModelReady)
+  // the app just became ready; a switch the user set last time is honored now
+  void autoStartLocalModel()
   ipcMain.handle('local-models:machine', () => cached ?? probeThisMachine())
   ipcMain.handle('local-models:reprobe', () => {
     cached = null
@@ -167,6 +201,12 @@ export function registerLocalModelIpc(): void {
   })
 
   ipcMain.handle('local-models:active', () => readActiveModel())
+  // read and write are separate channels: they used to share one, so every plain
+  // read called setAutoStart(undefined === true) and erased what the user saved
+  ipcMain.handle('local-models:auto-start', () => readActiveConfig().autoStart)
+  ipcMain.handle('local-models:set-auto-start', (_event, enabled: unknown) =>
+    setAutoStart(enabled === true),
+  )
   ipcMain.handle('local-models:set-active', (_event, modelId: unknown) =>
     setActiveModel(typeof modelId === 'string' ? modelId : ''),
   )
@@ -192,12 +232,15 @@ export function registerLocalModelIpc(): void {
     }
     const modelId = typeof raw.modelId === 'string' ? raw.modelId : ''
     if (!LLM_CATALOG.some((entry) => entry.id === modelId)) throw new Error('unknown model')
-    return startRuntime({
+    const started = await startRuntime({
       modelId,
       context: typeof raw.context === 'number' ? raw.context : 16_384,
       threads: typeof raw.threads === 'number' ? raw.threads : 0,
       gpuLayers: typeof raw.gpuLayers === 'number' ? raw.gpuLayers : 'auto',
     })
+    // a running model must also exist as an endpoint, or no picker can list it
+    syncLocalEndpoint({ baseUrl: started.baseUrl, apiKey: started.apiKey, model: modelId })
+    return started
   })
 
   ipcMain.handle('local-models:runtime-stop', () => {

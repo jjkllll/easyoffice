@@ -80,6 +80,8 @@ export interface LlmLabels {
   downloadRuntime: string
   extracting: string
   chooseFile: string
+  autoStart: string
+  autoStartHint: string
   notInstalled: string
   toolCalling: string
   currentModel: string
@@ -194,6 +196,9 @@ const en: LlmLabels = {
   downloadRuntime: 'Download runtime (~39 MB)',
   extracting: 'Unpacking',
   chooseFile: 'Choose file…',
+  autoStart: 'Start the managed model when the app starts',
+  autoStartHint:
+    'When on, the app starts that model as soon as it opens, and its endpoint is written into every model picker — no manual step.',
   notInstalled: 'not installed',
   toolCalling: 'tools',
   currentModel: 'current',
@@ -296,6 +301,8 @@ const zh: LlmLabels = {
   downloadRuntime: '下载运行时（约 39 MB）',
   extracting: '解压中',
   chooseFile: '选择文件…',
+  autoStart: '应用启动时自动启动管理的模型',
+  autoStartHint: '开启后，应用打开即启动该模型，并把它的端点写入所有模型选择框——不需要再手动设置。',
   notInstalled: '未安装',
   toolCalling: '支持工具',
   currentModel: '当前',
@@ -324,6 +331,20 @@ export function llmFill(template: string, params: Record<string, string | number
   return template.replace(/\{(\w+)\}/g, (_match, name: string) => String(params[name] ?? ''))
 }
 
+/**
+ * Resolve a UI language to this pane's dictionary.
+ *
+ * Callers pass `document.documentElement.lang`, which is the BCP-47 tag
+ * (`zh-CN`, `en-US`, `zh-TW`), not the `Lang` key — so the tag is reduced to its
+ * base subtag first. Without that, `zh-CN` missed `DICTS('zh')` and fell through
+ * to English, which is exactly the bug where this pane spoke English inside a
+ * Chinese settings window.
+ */
 export function llmLabels(lang: string | undefined): LlmLabels {
-  return DICTS[(lang ?? 'en') as Lang] ?? en
+  const tag = (lang ?? 'en').trim()
+  if (tag in DICTS) return DICTS[tag as Lang]!
+  const base = tag.split('-')[0]!.toLowerCase()
+  // zh-TW / zh-HK read the traditional dictionary, the rest read their own language
+  if (base === 'zh' && /^zh-(tw|hk|mo)/i.test(tag)) return DICTS['zh-TW']!
+  return DICTS[base as Lang] ?? en
 }

@@ -777,24 +777,63 @@ RESTORED-OK
 `packages/electron-utils/src/recovery-copy.ts` 新增 `decideRecovery(diskText, copyText)`（`keep` / `drop`）与 `recoveryFileName(hash, path, ext)`，`tests/recovery-copy.test.ts` **8 通过**：
 
 - 副本与磁盘不同 → keep；相同 → drop；没有副本 → drop；
-- **空副本 vs 非空文件 → keep**（用户把内容全删了也是改动，必须能恢复）；
-- 文件名 = 路径哈希前 16 位 + 扩展名。
+## 本地模型设置修复（0.3.5）
 
-### pdf：本来就有自动保存，边界已确认
+四条反馈，四条都定位到真实原因。
 
-`App.tsx:5046` 的 `useAutosave` 在**第一次手动保存之后**每 30 秒静默存盘（`savedOnceRef` 门控，避免只读打开被覆盖）。所以：
+### 1. 大语言模型页面的语言与其他设置不一致
 
-- 保存过一次的 PDF：崩溃最多丢 30 秒；
-- **从未保存过的 PDF**：崩溃会丢本轮修改（正常关窗有保存提示兜底）。
+**根因**：`LocalLlmPane` / `LlmModelList` 用 `llmLabels(document.documentElement.lang)` 取文案，而 `documentElement.lang` 是 BCP-47 标签 **`zh-CN`**；`llmLabels` 却直接拿它去查 `DICTS['zh']`，查不到就 fallback 到 **英文**。所以中文界面里这一页是英文。
 
-要补的是「首存之前的恢复副本」，内容是渲染进程的 pending 编辑 JSON（比整份 PDF 字节便宜）；这一项没做，记在这里。
+**修复**：`llmLabels()` 先把标签归一化成 `Lang`（`zh-CN` → `zh`，`zh-TW/zh-HK/zh-Hant` → `zh-TW`，其余取基础子标签，未知语言 fallback 英文）。一处修复，两个调用点同时受益。
 
-### 验证汇总
+### 2. 勾选「自动启动本地模型」后关闭再打开变回未勾选
+
+**根因（两处，都在链路上）**：
+
+```js
+// 读写共用同一个 channel，且“读”也会写：
+ipcMain.handle('local-models:auto-start', (_e, enabled) => setAutoStart(enabled === true))
+// preload 的 getter 不带参数 => 每次读取都执行 setAutoStart(false)，把用户保存的值擦掉
+autoStart: () => ipcRenderer.invoke('local-models:auto-start')
+```
+
+而且 `LocalLlmPane` 打开时**从来没有读取过**已保存的值（初始 state 恒为 `false`），所以即使存下来也显示未勾选。
+
+**修复**：
+
+| 位置 | 改动 |
+|---|---|
+| main `ipc.ts` | 读写分离：`local-models:auto-start` **只读**（`readActiveConfig().autoStart`），新增 `local-models:set-auto-start` 负责写 |
+| preload | `setAutoStart` 指向新的 set channel |
+| `LocalLlmPane` | 挂载时 `bridge.autoStart()` 读回保存值 |
+
+### 3. 运行日志 `error while handling argument "--flash-attn": expected value for argument`
+
+**根因**：仓库自带的是 llama.cpp build 13171（`version: 1.1.1-dev`），它的 `-fa, --flash-attn` **参数带值** `[on|off|auto]`；代码里写的是裸 `--flash-attn`（老版本的写法）。
+
+**修复**：`args.push('-ctk','q8_0','-ctv','q8_0','--flash-attn','on')` —— 量化 KV cache 本来就要求 flash attention，所以显式给 `on`。
+
+**验证**：用打包里的真实 `llama-server.exe` 跑同一组参数，不再出现 `expected value for argument`。
+
+### 4. 本地模型管理里每种模型一个列表
+
+**修复**：语言模型、语音模型各自一个列表（它们是真能装能跑的），**其余四类（抠图/图像/视频/决策）合并成一个列表**，每行结构与另两个列表完全一致（名字 + 类型徽标 + 尺寸徽标 + 状态行 + 操作按钮），类型靠行内徽标区分，不再每类一个空表。
+
+### 验证
 
 | 检查 | 结果 |
 |---|---|
-| markdown 恢复真机 e2e | **1 passed (1.1m)** |
-| `packages/electron-utils` recovery 单测 | **8 通过** |
-| markdown typecheck / build / shell build | 通过 |
-| html typecheck / build | 通过（恢复 e2e 未收尾，见上） |
-| markdown 全量单测 | 6 处失败均为既有环境问题（tokenizer 计时、全仓 round-trip 超时、Windows 目录 mtime 缓存、路径分隔符），与本次改动无关 |
+| 新增单测 `apps/shell/tests/local-models-runtime.test.ts` | **5 通过**：`--flash-attn` 必须带合法值、`-ctk/-ctv/-c/-ngl` 正确、`zh-CN`/`zh-TW`/`zh-Hans` 都解析到中文、未知语言回退英文 |
+| 真机 e2e `e2e/settings-local-models.spec.ts` | **2 passed (16.6s)**：① 大语言模型页 **全中文**（断言不含 `Local model/Install/Download/Runtime`）；勾选自动启动 → 关闭设置 → 重开 → **仍是勾选**（`AUTOSTART {before:false,wanted:true,after:true}`）；② 本地模型管理 **3 个列表 / 12 行**，且每行都同时有 `.set-voice-info` 与 `.set-voice-actions` |
+| 真实二进制跑参数 | 不再报 `expected value for argument` |
+| shell 全量单测 | 51 失败，但已用 `git worktree` 在 **HEAD 基线**复核，其中 28 个（`settings-custom-models`/`home-navigation`/`preload-analytics` 等）在改动前**同样失败**，其余为 Windows 符号链接 EPERM 等环境问题 —— 与本次改动无关 |
+
+### 0.3.5 打包
+
+| 项 | 结果 |
+|---|---|
+| 产物 | `EasyOffice Setup 0.3.5.exe`；0.3.4 已删除 |
+| 包内校验（直接读 `app.asar`） | `set-auto-start` 存在、`local-models:auto-start` 变为只读、`--flash-attn","on"` 存在 |
+| 快捷方式 | `win-unpacked\EasyOffice 0.3.5.lnk` + 桌面同名，均指向刷新后的 exe |
+| 启动验证 | 通过桌面快捷方式启动，14 秒后仍在运行 |

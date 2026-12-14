@@ -217,7 +217,10 @@ export function serverArgs(options: {
   ]
   if (options.gpuLayers !== 'auto') args.push('-ngl', String(options.gpuLayers))
   else args.push('-ngl', '99')
-  args.push('-ctk', 'q8_0', '-ctv', 'q8_0', '--flash-attn')
+  // the quantized KV cache above requires flash attention, and this llama.cpp
+  // build's -fa takes an explicit on|off|auto (a bare `--flash-attn` makes it
+  // exit with "expected value for argument")
+  args.push('-ctk', 'q8_0', '-ctv', 'q8_0', '--flash-attn', 'on')
   return args
 }
 
@@ -378,21 +381,49 @@ function activePath(): string {
   return join(app.getPath('userData'), 'models', 'llm', 'active.json')
 }
 
-export function readActiveModel(): string {
+export interface ActiveModelConfig {
+  modelId: string
+  /** start this model as soon as the app is ready */
+  autoStart: boolean
+}
+
+export function readActiveConfig(): ActiveModelConfig {
   try {
-    const raw: unknown = JSON.parse(readFileSync(activePath(), 'utf8'))
-    const id = (raw as { modelId?: unknown })?.modelId
-    return typeof id === 'string' ? id : ''
+    const raw = JSON.parse(readFileSync(activePath(), 'utf8')) as {
+      modelId?: unknown
+      autoStart?: unknown
+    }
+    return {
+      modelId: typeof raw.modelId === 'string' ? raw.modelId : '',
+      autoStart: raw.autoStart === true,
+    }
   } catch {
-    return ''
+    return { modelId: '', autoStart: false }
   }
+}
+
+export function readActiveModel(): string {
+  return readActiveConfig().modelId
+}
+
+/** Remember the autostart switch; the model id stays as it is. */
+export function setAutoStart(enabled: boolean): boolean {
+  const current = readActiveConfig()
+  mkdirSync(join(app.getPath('userData'), 'models', 'llm'), { recursive: true })
+  writeFileSync(
+    activePath(),
+    JSON.stringify({ ...current, autoStart: enabled === true }, null, 2),
+    'utf8',
+  )
+  return enabled === true
 }
 
 /** Remember the chosen model; an unknown id is ignored rather than persisted. */
 export function setActiveModel(modelId: string): string {
   if (typeof modelId !== 'string' || !/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(modelId)) return ''
+  const current = readActiveConfig()
   mkdirSync(join(app.getPath('userData'), 'models', 'llm'), { recursive: true })
-  writeFileSync(activePath(), JSON.stringify({ modelId }, null, 2), 'utf8')
+  writeFileSync(activePath(), JSON.stringify({ ...current, modelId }, null, 2), 'utf8')
   return modelId
 }
 

@@ -60,6 +60,8 @@ interface LocalModelsApi {
   runtimeInfo(): Promise<{ available: boolean; url: string; sizeHint: string; installed: boolean }>
   fetchRuntime(): Promise<{ ok: boolean; path?: string; error?: string }>
   pickRuntime(): Promise<{ ok: boolean; path: string }>
+  autoStart(): Promise<boolean>
+  setAutoStart(enabled: boolean): Promise<boolean>
   onRuntimeProgress(
     handler: (event: { phase: string; received: number; total: number; error?: string }) => void,
   ): () => void
@@ -111,6 +113,7 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
   const [priority, setPriority] = useState<LocalPriority>('local-first')
   const [measured, setMeasured] = useState<Record<string, number>>({})
   const [execPath, setExecPath] = useState('')
+  const [autoStart, setAutoStartEnabled] = useState(false)
   const [testingRuntime, setTestingRuntime] = useState(false)
   const [fetching, setFetching] = useState<{
     received: number
@@ -146,6 +149,20 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
     void window.aiOffice?.getAiSettings?.().then((settings) => {
       if (settings?.localLlm?.priority) setPriority(settings.localLlm.priority)
     })
+  }, [])
+
+  // the checkbox reads what is saved: it used to start unchecked every time the
+  // pane was opened, so a saved "on" looked like it had never been stored
+  useEffect(() => {
+    const bridge = api()
+    if (!bridge) return
+    let alive = true
+    void bridge.autoStart().then((saved) => {
+      if (alive) setAutoStartEnabled(saved)
+    })
+    return () => {
+      alive = false
+    }
   }, [])
 
   useEffect(() => {
@@ -485,6 +502,19 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
         {runtime?.source === 'missing' && (
           <p className="set-llm-warn">{labels.runtimeMissingHint}</p>
         )}
+        <label className="set-llm-toggle">
+          <input
+            type="checkbox"
+            checked={autoStart}
+            onChange={(event) => {
+              const next = event.target.checked
+              setAutoStartEnabled(next)
+              void api()?.setAutoStart(next)
+            }}
+          />
+          <span>{labels.autoStart}</span>
+        </label>
+        <p className="set-llm-note">{labels.autoStartHint}</p>
 
         {rec?.primary && (
           <div className="set-llm-row">

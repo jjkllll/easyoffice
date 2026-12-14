@@ -836,6 +836,8 @@ contextBridge.exposeInMainWorld('localModels', {
   measured: () => ipcRenderer.invoke('local-models:measured'),
   active: () => ipcRenderer.invoke('local-models:active'),
   setActive: (modelId: string) => ipcRenderer.invoke('local-models:set-active', modelId),
+  setAutoStart: (enabled: boolean) => ipcRenderer.invoke('local-models:set-auto-start', enabled),
+  autoStart: () => ipcRenderer.invoke('local-models:auto-start'),
   endpoint: () => ipcRenderer.invoke('local-models:endpoint'),
   openModels: () => ipcRenderer.invoke('local-models:open-models'),
   test: (input: { modelId: string; context?: number }) =>

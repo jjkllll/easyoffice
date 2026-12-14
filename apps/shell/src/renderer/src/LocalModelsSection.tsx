@@ -3,35 +3,20 @@ import { VoiceModelTable } from './VoiceModelTable'
 import { LlmModelList } from './LlmModelList'
 
 /**
- * Local model management, one list per kind — the same rows the speech models
- * use, so every kind is read the same way: what it is, whether it is here, and
- * what you can do about it. Speech and language models are real managers; the
- * rest say plainly that their weights are not installable yet instead of
- * pretending with a dead button.
+ * Local model management: one list per *kind* of model, and inside a list every
+ * row is the same shape — what the model is, whether it is here, and what you can
+ * do about it. Kinds without installable weights share ONE list instead of each
+ * getting a table of its own, so the page reads as a few lists rather than one
+ * table per model.
  */
 export function LocalModelsSection(): React.JSX.Element {
   const { t } = useI18n()
-  const soon = (labelKey: string, weight?: { name: string; size: string }): React.JSX.Element => (
-    <div className="set-voice-list">
-      <div className="set-voice-row">
-        <div className="set-voice-info">
-          <div className="set-voice-name">
-            {weight ? weight.name : t('lmNoWeight' as never)}
-            {weight && <span className="set-voice-badge">{weight.size}</span>}
-          </div>
-          <div className="set-voice-meta">
-            {t('lmNotInstalled' as never)} · {t('lmInstallSoon' as never)}
-          </div>
-        </div>
-        <div className="set-voice-actions">
-          <button className="set-btn" disabled title={t('lmInstallSoon' as never)}>
-            {t('lmInstall' as never)}
-          </button>
-        </div>
-      </div>
-      <p className="set-hint">{labelKey}</p>
-    </div>
-  )
+  const pending = [
+    { kind: t('lmKindCutout' as never), name: 'BiRefNet lite (ONNX)', size: '214 MB', note: t('lmCutoutNote' as never) },
+    { kind: t('lmKindImage' as never), name: t('lmNoWeight' as never), size: '', note: t('lmInstallSoon' as never) },
+    { kind: t('lmKindVideo' as never), name: t('lmNoWeight' as never), size: '', note: t('lmInstallSoon' as never) },
+    { kind: t('lmKindDecision' as never), name: t('lmNoWeight' as never), size: '', note: t('lmInstallSoon' as never) },
+  ]
 
   return (
     <div className="set-local-models">
@@ -44,17 +29,30 @@ export function LocalModelsSection(): React.JSX.Element {
       <h4 className="set-voice-head">{t('lmKindSpeech')}</h4>
       <VoiceModelTable />
 
-      <h4 className="set-voice-head">{t('lmKindCutout' as never)}</h4>
-      {soon(t('lmCutoutNote' as never), { name: 'BiRefNet lite (ONNX)', size: '214 MB' })}
-
-      <h4 className="set-voice-head">{t('lmKindImage' as never)}</h4>
-      {soon(t('lmInstallSoon' as never))}
-
-      <h4 className="set-voice-head">{t('lmKindVideo' as never)}</h4>
-      {soon(t('lmInstallSoon' as never))}
-
-      <h4 className="set-voice-head">{t('lmKindDecision' as never)}</h4>
-      {soon(t('lmInstallSoon' as never))}
+      {/* the kinds without installable weights share one list; the row badge
+          says which kind it is, so no per-kind heading is needed */}
+      <h4 className="set-voice-head">{t('lmInstallSoon' as never)}</h4>
+      <div className="set-voice-list">
+        {pending.map((entry) => (
+          <div className="set-voice-row" key={entry.kind}>
+            <div className="set-voice-info">
+              <div className="set-voice-name">
+                {entry.name}
+                <span className="set-voice-badge">{entry.kind}</span>
+                {entry.size && <span className="set-voice-badge">{entry.size}</span>}
+              </div>
+              <div className="set-voice-meta">
+                {t('lmNotInstalled' as never)} · {entry.note}
+              </div>
+            </div>
+            <div className="set-voice-actions">
+              <button className="set-btn" disabled title={t('lmInstallSoon' as never)}>
+                {t('lmInstall' as never)}
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   )
 }
