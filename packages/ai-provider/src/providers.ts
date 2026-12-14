@@ -731,7 +731,19 @@ export function resolveAiSettings(stored: unknown, defaults: AiSettings): AiSett
         baseUrl: str(settings.baseUrl) || 'https://api.openai.com/v1',
       }
     }
-    return resolveCustomEndpoints({ ...defaults, voice })
+    // a file without a `providers` block is an older shape, but its endpoint list
+    // is still the user's data: dropping it would silently unlist every custom
+    // endpoint (including a running local model) after an upgrade
+    return resolveCustomEndpoints({
+      ...defaults,
+      voice,
+      ...(Array.isArray(settings.customEndpoints)
+        ? { customEndpoints: settings.customEndpoints }
+        : {}),
+      ...(typeof settings.customEndpoint === 'string'
+        ? { customEndpoint: settings.customEndpoint }
+        : {}),
+    })
   }
   return resolveCustomEndpoints({
     provider: settings.provider ?? defaults.provider,

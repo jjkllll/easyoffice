@@ -338,6 +338,65 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
         ) : (
           <p className="set-llm-note">{labels.probing}</p>
         )}
+
+        {/* the recommendation belongs to the machine card: it is a statement about
+            this hardware, and its numbers come from the budget right above */}
+        <p className="set-llm-subhead">{labels.recommend}</p>
+        {rec?.primary ? (
+          <>
+            <p className="set-llm-primary">
+              <strong>{rec.primary.spec.label}</strong>
+              <span className="set-llm-badge ok">{labels.recommended}</span>
+              <span className="set-llm-primary-meta">
+                {llmFill(labels.aboutTok, { n: rec.primary.estimatedTokPerSec })} ·{' '}
+                {speedLabel(rec.primary.speedClass, labels)} ·{' '}
+                {llmFill(labels.needs, { n: rec.primary.budgetGB })}
+              </span>
+              {isInstalled(rec.primary.spec.id) && (
+                <span className="set-llm-badge ok">{labels.installed}</span>
+              )}
+            </p>
+            <p className="set-llm-note">
+              {labels.reasonPrefix}
+              {rec.primary.reasons.map((reason) => labels.reason[reason] ?? reason).join('；')}
+            </p>
+          </>
+        ) : (
+          <p className="set-llm-warn">
+            {llmFill(labels.cannotRun, { n: budget?.availableGB ?? '?' })}
+          </p>
+        )}
+
+        {downloading && (
+          <ProgressBar
+            event={downloading}
+            labels={labels}
+            onCancel={() => void api()?.cancelDownload(downloading.modelId)}
+          />
+        )}
+        {notice && <p className="set-llm-warn">{notice}</p>}
+
+        {rec && rec.alternatives.length > 0 && (
+          <AssessmentList
+            title={labels.alternatives}
+            items={rec.alternatives}
+            labels={labels}
+            installed={installed}
+          />
+        )}
+        {rec && rec.rejected.length > 0 && (
+          <details className="set-llm-fold">
+            <summary>
+              {labels.rejected}（{rec.rejected.length}）
+            </summary>
+            <AssessmentList
+              title=""
+              items={rec.rejected}
+              labels={labels}
+              installed={installed}
+            />
+          </details>
+        )}
       </section>
 
       <section className="set-llm-card">
@@ -572,80 +631,6 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
         <LlmModelList />
       </section>
 
-      <section className="set-llm-card">
-        <div className="set-llm-card-head">
-          <h3>{labels.recommend}</h3>
-        </div>
-        {rec?.primary ? (
-          <>
-            <p className="set-llm-primary">
-              <strong>{rec.primary.spec.label}</strong>
-              <span className="set-llm-badge ok">{labels.recommended}</span>
-              <span className="set-llm-primary-meta">
-                {llmFill(labels.aboutTok, { n: rec.primary.estimatedTokPerSec })} ·{' '}
-                {speedLabel(rec.primary.speedClass, labels)} ·{' '}
-                {llmFill(labels.needs, { n: rec.primary.budgetGB })}
-              </span>
-              <ModelAction
-                id={rec.primary.spec.id}
-                labels={labels}
-                installed={isInstalled(rec.primary.spec.id)}
-                downloading={downloading}
-                onDownload={() => void download(rec.primary!.spec.id)}
-                onCancel={() => void api()?.cancelDownload()}
-                onRemove={() =>
-                  void api()
-                    ?.remove(rec.primary!.spec.id)
-                    .then(() => void load())
-                }
-              />
-            </p>
-            <p className="set-llm-note">
-              {labels.reasonPrefix}
-              {rec.primary.reasons.map((reason) => labels.reason[reason] ?? reason).join('；')}
-            </p>
-          </>
-        ) : (
-          <p className="set-llm-warn">
-            {llmFill(labels.cannotRun, { n: budget?.availableGB ?? '?' })}
-          </p>
-        )}
-
-        {downloading && (
-          <ProgressBar
-            event={downloading}
-            labels={labels}
-            onCancel={() => void api()?.cancelDownload(downloading.modelId)}
-          />
-        )}
-        {notice && <p className="set-llm-warn">{notice}</p>}
-
-        {rec && rec.alternatives.length > 0 && (
-          <AssessmentList
-            title={labels.alternatives}
-            items={rec.alternatives}
-            labels={labels}
-            installed={installed}
-            downloading={downloading}
-            onDownload={(id) => void download(id)}
-          />
-        )}
-        {rec && rec.rejected.length > 0 && (
-          <details className="set-llm-fold">
-            <summary>
-              {labels.rejected}（{rec.rejected.length}）
-            </summary>
-            <AssessmentList
-              title=""
-              items={rec.rejected}
-              labels={labels}
-              installed={installed}
-              downloading={null}
-              onDownload={(id) => void download(id)}
-            />
-          </details>
-        )}
-      </section>
 
       <section className="set-llm-card">
         <div className="set-llm-card-head">
@@ -797,15 +782,11 @@ function AssessmentList({
   items,
   labels,
   installed,
-  downloading,
-  onDownload,
 }: {
   title: string
   items: readonly ModelAssessment[]
   labels: ReturnType<typeof llmLabels>
   installed: Array<{ id: string }>
-  downloading: ProgressEvent | null
-  onDownload(id: string): void
 }): React.JSX.Element {
   return (
     <>
@@ -823,18 +804,9 @@ function AssessmentList({
               <span className="set-llm-model-verdict">
                 {verdictLabel(item.verdict, labels)} · {item.budgetGB} GB
               </span>
-              {done ? (
-                <span className="set-llm-badge ok">{labels.installed}</span>
-              ) : (
-                <button
-                  type="button"
-                  className="set-llm-btn"
-                  disabled={downloading !== null}
-                  onClick={() => onDownload(item.spec.id)}
-                >
-                  {labels.download}
-                </button>
-              )}
+              {/* no download here: the recommendation explains the machine, the
+                  list below is where models are fetched */}
+              {done && <span className="set-llm-badge ok">{labels.installed}</span>}
             </li>
           )
         })}

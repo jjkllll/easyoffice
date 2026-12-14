@@ -779,61 +779,43 @@ RESTORED-OK
 - 副本与磁盘不同 → keep；相同 → drop；没有副本 → drop；
 ## 本地模型设置修复（0.3.5）
 
-四条反馈，四条都定位到真实原因。
+## 本地模型：界面调整 + 全应用可用（0.3.6）
 
-### 1. 大语言模型页面的语言与其他设置不一致
+### 1. 大语言模型页面的布局
 
-**根因**：`LocalLlmPane` / `LlmModelList` 用 `llmLabels(document.documentElement.lang)` 取文案，而 `documentElement.lang` 是 BCP-47 标签 **`zh-CN`**；`llmLabels` 却直接拿它去查 `DICTS['zh']`，查不到就 fallback 到 **英文**。所以中文界面里这一页是英文。
-
-**修复**：`llmLabels()` 先把标签归一化成 `Lang`（`zh-CN` → `zh`，`zh-TW/zh-HK/zh-Hant` → `zh-TW`，其余取基础子标签，未知语言 fallback 英文）。一处修复，两个调用点同时受益。
-
-### 2. 勾选「自动启动本地模型」后关闭再打开变回未勾选
-
-**根因（两处，都在链路上）**：
-
-```js
-// 读写共用同一个 channel，且“读”也会写：
-ipcMain.handle('local-models:auto-start', (_e, enabled) => setAutoStart(enabled === true))
-// preload 的 getter 不带参数 => 每次读取都执行 setAutoStart(false)，把用户保存的值擦掉
-autoStart: () => ipcRenderer.invoke('local-models:auto-start')
-```
-
-而且 `LocalLlmPane` 打开时**从来没有读取过**已保存的值（初始 state 恒为 `false`），所以即使存下来也显示未勾选。
-
-**修复**：
-
-| 位置 | 改动 |
+| 要求 | 做法 |
 |---|---|
-| main `ipc.ts` | 读写分离：`local-models:auto-start` **只读**（`readActiveConfig().autoStart`），新增 `local-models:set-auto-start` 负责写 |
-| preload | `setAutoStart` 指向新的 set channel |
-| `LocalLlmPane` | 挂载时 `bridge.autoStart()` 读回保存值 |
+| 推荐模型放到「机器性能与推荐」下面 | 「推荐模型」整块**并入机器卡片**，紧跟在 CPU/内存/GPU/预算 之后（原来它是独立卡片，排在「可用模型列表」之后），因为它讲的正是上面那几个数字 |
+| 给出推荐理由 | 保留并前置 `理由：可用统一内存 / 部分卸载`；理由来自 `recommend()` 的判定（是否放得下、显存/统一内存/纯 CPU、上下文够不够、是否支持工具调用） |
+| 取消此处的下载按钮 | 推荐区**不再有下载**：主推荐去掉 `ModelAction`（只保留「已安装」徽标），备选/不建议两个列表也去掉了下载按钮；`ModelAction` 随之删除。下载集中在下面的模型表 |
+| 「已安装的模型」改名 | → **可用模型列表**（en: Available models） |
 
-### 3. 运行日志 `error while handling argument "--flash-attn": expected value for argument`
+### 2. 本地模型启动后，其他应用要能用
 
-**根因**：仓库自带的是 llama.cpp build 13171（`version: 1.1.1-dev`），它的 `-fa, --flash-attn` **参数带值** `[on|off|auto]`；代码里写的是裸 `--flash-attn`（老版本的写法）。
+**两个真 bug**：
 
-**修复**：`args.push('-ctk','q8_0','-ctv','q8_0','--flash-attn','on')` —— 量化 KV cache 本来就要求 flash attention，所以显式给 `on`。
+| # | 根因 | 修复 |
+|---|---|---|
+| a | `syncLocalEndpoint()` 用 `BrowserWindow.getAllWindows()` 广播 `ai:settings-changed`。**编辑器都在 WebContentsView 里，不是 BrowserWindow**，所以 Docs/Sheets 等面板收不到广播 → 界面一直显示「只有模型设置」，重启后才好 | 改用 `webContents.getAllWebContents()`（与 docs 自己的广播函数一致） |
+| b | `resolveAiSettings()` 里，**文件若没有 `providers` 块**（旧版形状）会走 legacy 分支并 `return resolveCustomEndpoints({...defaults})` —— **把 `customEndpoints` 整段丢掉**。升级后的用户会丢掉全部自定义端点，包括本地模型 | legacy 分支把 `customEndpoints` / `customEndpoint` 保留下来再解析 |
 
-**验证**：用打包里的真实 `llama-server.exe` 跑同一组参数，不再出现 `expected value for argument`。
-
-### 4. 本地模型管理里每种模型一个列表
-
-**修复**：语言模型、语音模型各自一个列表（它们是真能装能跑的），**其余四类（抠图/图像/视频/决策）合并成一个列表**，每行结构与另两个列表完全一致（名字 + 类型徽标 + 尺寸徽标 + 状态行 + 操作按钮），类型靠行内徽标区分，不再每类一个空表。
+**数据路径**（已通）：llama-server 起来 → `syncLocalEndpoint` 写入 `ai-settings.json` 的 `customEndpoints`（`models` 里带当前模型 id）→ 广播 → 各应用模型选择器 `aiModelPickerGroups` 列出 `Local model (llama.cpp)` + 模型 → 选中后写回 `customEndpoint`。
 
 ### 验证
 
 | 检查 | 结果 |
 |---|---|
-| 新增单测 `apps/shell/tests/local-models-runtime.test.ts` | **5 通过**：`--flash-attn` 必须带合法值、`-ctk/-ctv/-c/-ngl` 正确、`zh-CN`/`zh-TW`/`zh-Hans` 都解析到中文、未知语言回退英文 |
-| 真机 e2e `e2e/settings-local-models.spec.ts` | **2 passed (16.6s)**：① 大语言模型页 **全中文**（断言不含 `Local model/Install/Download/Runtime`）；勾选自动启动 → 关闭设置 → 重开 → **仍是勾选**（`AUTOSTART {before:false,wanted:true,after:true}`）；② 本地模型管理 **3 个列表 / 12 行**，且每行都同时有 `.set-voice-info` 与 `.set-voice-actions` |
-| 真实二进制跑参数 | 不再报 `expected value for argument` |
-| shell 全量单测 | 51 失败，但已用 `git worktree` 在 **HEAD 基线**复核，其中 28 个（`settings-custom-models`/`home-navigation`/`preload-analytics` 等）在改动前**同样失败**，其余为 Windows 符号链接 EPERM 等环境问题 —— 与本次改动无关 |
+| 新增单测 `packages/ui/tests/local-endpoint-visible.test.ts` | **5 通过**：端点通过 sanitizer 不被丢、出现在 picker groups、其他 provider 为当前时仍可选中、**旧形状（无 providers）也保留端点**、经文件往返仍在 |
+| 真机 e2e `e2e/local-model-in-picker.spec.ts` | **1 passed (16.7s)**：预置启动后形状的 `ai-settings.json` → 打开真实 docx → Docs 输入框模型 chip 显示 **`qwen3-4b-instruct-q4_k_m`**，弹层 `Local model (llama.cpp) / qwen3-4b… / 管理模型…` → 选中后写回 `provider: custom, endpoint: local-llama` |
+| 真机 e2e `e2e/settings-llm-layout.spec.ts` | **1 passed (17.2s)**：第一张卡片文本含「机器性能与推荐」+「推荐模型」，且**推荐模型在「可用预算」之后**；含 `理由：…`；卡内**下载按钮 0 个**；「可用模型列表」卡片存在 |
+| ui 全量单测 | **237 通过** |
+| ai-provider 全量单测 | **633 通过 / 1 skipped** |
+| shell 本地模型单测 | **5 通过** |
 
-### 0.3.5 打包
+### 0.3.6 打包
 
 | 项 | 结果 |
 |---|---|
-| 产物 | `EasyOffice Setup 0.3.5.exe`；0.3.4 已删除 |
-| 包内校验（直接读 `app.asar`） | `set-auto-start` 存在、`local-models:auto-start` 变为只读、`--flash-attn","on"` 存在 |
-| 快捷方式 | `win-unpacked\EasyOffice 0.3.5.lnk` + 桌面同名，均指向刷新后的 exe |
+| 产物 | `EasyOffice Setup 0.3.6.exe`；0.3.5 已删除 |
+| 快捷方式 | `win-unpacked\EasyOffice 0.3.6.lnk` + 桌面同名 |
 | 启动验证 | 通过桌面快捷方式启动，14 秒后仍在运行 |

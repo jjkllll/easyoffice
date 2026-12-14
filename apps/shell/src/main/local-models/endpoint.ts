@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from 'electron'
+import { app, webContents } from 'electron'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -86,7 +86,10 @@ export function syncLocalEndpoint(info: LocalEndpointInfo): void {
   if (!sanitized) throw new Error('invalid settings payload for the local endpoint')
   writeJsonAtomic(AI_SETTINGS_PATH(), sanitized, 0o600)
   restrictFileToOwner(AI_SETTINGS_PATH())
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) win.webContents.send('ai:settings-changed')
+  // every editor lives in a WebContentsView, not in a BrowserWindow of its own:
+  // BrowserWindow.getAllWindows() would miss all of them, leaving the app panels
+  // showing "no model" until the next restart
+  for (const contents of webContents.getAllWebContents()) {
+    if (!contents.isDestroyed()) contents.send('ai:settings-changed')
   }
 }

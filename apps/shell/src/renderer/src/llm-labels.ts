@@ -203,7 +203,7 @@ const en: LlmLabels = {
   toolCalling: 'tools',
   currentModel: 'current',
   contextShort: 'context',
-  installedModels: 'Installed models',
+  installedModels: 'Available models',
   noInstalled: 'Nothing installed yet — pick a model below and download it.',
   installedHint:
     'The filled dot is the model this page manages: it starts with the app, and "Use as model" points the chat at it.',
@@ -307,7 +307,7 @@ const zh: LlmLabels = {
   toolCalling: '支持工具',
   currentModel: '当前',
   contextShort: '上下文',
-  installedModels: '已安装的模型',
+  installedModels: '可用模型列表',
   noInstalled: '还没有安装模型——在下方挑选并下载一个。',
   installedHint: '实心圆点表示本页管理的模型：它会被优先启动，「设为当前模型」也让对话使用它。',
   setActiveHint: '设为管理的模型',
