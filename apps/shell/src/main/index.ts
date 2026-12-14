@@ -6153,6 +6153,19 @@ function registerHomeIpc(): void {
     })
   })
 
+  /**
+   * Open an API-key page in the browser. Only https URLs are accepted: the
+   * renderer supplies the address, and a stray file:/javascript: URL here would
+   * hand the OS something it should never launch.
+   */
+  ipcMain.handle('shell:open-external', (_event, url: unknown) => {
+    if (typeof url !== 'string' || !/^https:\/\//i.test(url)) return false
+    shell.openExternal(url).catch(() => {
+      // no browser handler; the button is simply a no-op
+    })
+    return true
+  })
+
   ipcMain.handle(HOME_CHANNELS.openGitHubRepo, () => {
     shell.openExternal(GITHUB_REPO_URL).catch(() => {
       // no browser handler available; nothing actionable for the user here

@@ -34,6 +34,12 @@ export {
 } from './recommend'
 export type { Budget } from './recommend'
 export {
+  CONTEXT_STEPS,
+  contextWindowFor,
+  fitContextWindow,
+  type ContextFitInput,
+} from './context-fit'
+export {
   HF_BASE,
   MODELSCOPE_FILE_BASE,
   chooseSource,

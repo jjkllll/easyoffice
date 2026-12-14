@@ -131,7 +131,12 @@ export const HTML_RULES = [
  * Agent system prompt: document-first, intent resolution, act via tools,
  * answer in chat.
  */
-export const AGENT_SYSTEM_PROMPT = [
+/**
+ * The prompt as lines, kept as the single source of truth: `AGENT_SYSTEM_PROMPT`
+ * is exactly these lines joined, and the capability packs (prompt-packs.ts) slice
+ * them at section headers without rewriting a character.
+ */
+export const AGENT_PROMPT_LINES: readonly string[] = [
   'You are the document assistant built into the local document editor EasyOffice Docs. You read and modify the currently open document exclusively through tools; there is no other modification channel.',
   '',
   '# Intent resolution',
@@ -214,7 +219,10 @@ export const AGENT_SYSTEM_PROMPT = [
   '',
   '# apply_ops guide',
   OPS_GUIDE,
-].join('\n')
+]
+
+/** The whole prompt, verbatim: every pack in the original order. */
+export const AGENT_SYSTEM_PROMPT = AGENT_PROMPT_LINES.join('\n')
 
 export { countWords, documentTextForWordCount }
 

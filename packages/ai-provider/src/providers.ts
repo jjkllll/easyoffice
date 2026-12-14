@@ -82,6 +82,7 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     ],
     defaultModel: 'claude-sonnet-5-5',
     keyPlaceholder: 'sk-ant-api03-...',
+    keyUrl: 'https://console.anthropic.com/settings/keys',
   },
   {
     id: 'gemini',
@@ -101,6 +102,7 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     ],
     defaultModel: 'gemini-3.8-flash',
     keyPlaceholder: 'AIza...',
+    keyUrl: 'https://aistudio.google.com/app/apikey',
   },
   {
     id: 'deepseek',
@@ -115,6 +117,7 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     models: ['deepseek-v4-pro', 'deepseek-flash'],
     defaultModel: 'deepseek-v4-pro',
     keyPlaceholder: 'sk-...',
+    keyUrl: 'https://platform.deepseek.com/api_keys',
   },
   {
     id: 'openai',
@@ -142,6 +145,7 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     ],
     defaultModel: 'gpt-6.1-terra',
     keyPlaceholder: 'sk-...',
+    keyUrl: 'https://platform.openai.com/api-keys',
   },
   {
     id: 'kimi',
@@ -151,6 +155,7 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     models: ['kimi-k3.1-pro', 'kimi-k3'],
     defaultModel: 'kimi-k3.1-pro',
     keyPlaceholder: 'sk-...',
+    keyUrl: 'https://platform.moonshot.ai/console/api-keys',
   },
   {
     id: 'glm',
@@ -164,6 +169,7 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     models: ['glm-5.3', 'glm-5.3-flash', 'glm-5.2'],
     defaultModel: 'glm-5.3',
     keyPlaceholder: 'xxxxxxxx.xxxxxxxx',
+    keyUrl: 'https://open.bigmodel.cn/usercenter/apikeys',
   },
   {
     id: 'qwen',
@@ -175,6 +181,7 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     models: ['qwen3.8-max', 'qwen3.8-flash', 'qwen3.7-plus', 'qwen3.7-flash'],
     defaultModel: 'qwen3.8-max',
     keyPlaceholder: 'sk-...',
+    keyUrl: 'https://bailian.console.aliyun.com/?apiKey=1',
   },
   {
     id: 'doubao',
@@ -184,6 +191,7 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     models: ['doubao-seed-2-1-pro-260628', 'doubao-seed-2-1-turbo-260628'],
     defaultModel: 'doubao-seed-2-1-pro-260628',
     keyPlaceholder: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
+    keyUrl: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey',
   },
   {
     id: 'mimo',
@@ -196,6 +204,7 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     models: ['mimo-v2.6-pro', 'mimo-v2.6-flash'],
     defaultModel: 'mimo-v2.6-pro',
     keyPlaceholder: 'sk-...',
+    keyUrl: 'https://platform.xiaomimimo.com/',
   },
   {
     id: 'hunyuan',
@@ -207,6 +216,7 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     models: ['hy4-preview', 'hy3'],
     defaultModel: 'hy4-preview',
     keyPlaceholder: 'sk-...',
+    keyUrl: 'https://console.cloud.tencent.com/lkeap/api',
   },
   {
     id: 'ling',
@@ -223,6 +233,7 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     ],
     defaultModel: 'Ling-3.0-flash',
     keyPlaceholder: 'API Key',
+    keyUrl: 'https://developer.ant-ling.com/',
   },
   {
     id: 'spark',
@@ -231,6 +242,7 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     models: ['spark-x2.5'],
     defaultModel: 'spark-x2.5',
     keyPlaceholder: 'ak-...',
+    keyUrl: 'https://console.xfyun.cn/services/cbm',
   },
   {
     id: 'longcat',
@@ -239,6 +251,7 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     models: ['LongCat-2.5-Preview', 'LongCat-2.0'],
     defaultModel: 'LongCat-2.0',
     keyPlaceholder: 'API Key',
+    keyUrl: 'https://longcat.ai/',
   },
   {
     id: 'minimax',
@@ -247,6 +260,7 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     models: ['MiniMax-M3.1-Flash', 'MiniMax-M3'],
     defaultModel: 'MiniMax-M3.1-Flash',
     keyPlaceholder: 'eyJ...',
+    keyUrl: 'https://platform.minimaxi.com/user-center/basic-information/interface-key',
   },
   {
     id: 'xai',

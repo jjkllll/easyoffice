@@ -504,6 +504,24 @@
 
 /* ── AI model pane ── */
 
+/* the key field plus the "get a key" button that sits before it */
+.set-key-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.set-key-row .set-input {
+  flex: 1;
+  min-width: 180px;
+}
+
+.set-key-row .set-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .set-input {
   flex-shrink: 0;
   width: 46%;

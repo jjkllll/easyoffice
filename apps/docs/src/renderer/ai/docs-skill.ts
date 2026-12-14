@@ -3,6 +3,14 @@ import { redactLabelsOf } from './redact-view'
 import type { Editor } from '@tiptap/core'
 import type { AgentSkill } from '@easyoffice/agent-core'
 import {
+  LOAD_CAPABILITIES_TOOL,
+  loadPack,
+  packsFor,
+  promptFor,
+  toolsFor,
+  type PromptPack,
+} from './prompt-packs'
+import {
   AGENT_SYSTEM_PROMPT,
   buildDocContext,
   getSelectionScope,
@@ -74,6 +82,20 @@ export function createDocsSkill(
     [...mediaToolsOff()]
       .map((name) => (name === 'generate_image' ? IMAGE_GEN_OFF_NOTE : MEDIA_ANALYSIS_OFF_NOTE))
       .join('')
+  /** the packs this turn needs: core + signals + anything the model loaded */
+  const caps = (): Set<PromptPack> => {
+    const comments = getComments?.()?.list() ?? []
+    const hf = getHf?.()?.read()
+    const texts = hf
+      ? [hf.header, hf.footer, hf.headerFirst, hf.footerFirst, hf.headerEven, hf.footerEven]
+      : []
+    return packsFor({
+      // an unresolved thread is the cheapest true signal there is
+      hasComments: comments.some((thread) => thread.done !== true),
+      // any variant with text means the user works with page furniture
+      hasHeaderFooter: texts.some((text) => (text ?? '').trim().length > 0),
+    })
+  }
   return {
     id: 'docx',
     // live: the predicate is re-read before every model request
@@ -86,11 +108,16 @@ export function createDocsSkill(
         ? redactLabelsOf(editor.getJSON() as unknown as Parameters<typeof redactLabelsOf>[0])
         : []
       const redact = labels.length > 0 ? `\n\n${placeholderInstruction(labels)}` : ''
-      return AGENT_SYSTEM_PROMPT + mediaOffNote() + redact
+      // only the packs this turn needs; full = every pack = AGENT_SYSTEM_PROMPT
+      return promptFor(caps()) + mediaOffNote() + redact
     },
     get tools() {
       const hidden = mediaToolsOff()
-      return hidden.size === 0 ? AGENT_TOOLS : AGENT_TOOLS.filter((t) => !hidden.has(t.name))
+      const packs = caps()
+      const available =
+        hidden.size === 0 ? AGENT_TOOLS : AGENT_TOOLS.filter((t) => !hidden.has(t.name))
+      // load_capabilities rides along so a wrong signal costs one turn, not an ability
+      return [LOAD_CAPABILITIES_TOOL, ...toolsFor(available, packs)] as typeof AGENT_TOOLS
     },
     buildContext: () => {
       const editor = getEditor()
@@ -104,8 +131,19 @@ export function createDocsSkill(
         getPageSetup?.()?.list(),
       )
     },
-    executeTool: (call, signal) =>
-      executeTool(
+    executeTool: (call, signal) => {
+      if (call.name === LOAD_CAPABILITIES_TOOL.name) {
+        const pack = String((call.input as { pack?: unknown } | undefined)?.pack ?? '')
+        if (pack === '' || pack === 'core') {
+          return { output: 'core is always loaded', isError: true, summary: 'load_capabilities' }
+        }
+        loadPack(pack as PromptPack)
+        return {
+          output: `Loaded ${pack}: its rules and tools are available from your next call.`,
+          summary: `load ${pack}`,
+        }
+      }
+      return executeTool(
         getEditor(),
         call,
         getNumIds(),
@@ -120,6 +158,7 @@ export function createDocsSkill(
         getNotes?.(),
         getRunCommand?.(),
         getPrint?.(),
-      ),
+      )
+    },
   }
 }

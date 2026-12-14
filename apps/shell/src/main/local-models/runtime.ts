@@ -29,6 +29,8 @@ export interface RuntimeStatus {
   running: boolean
   port: number
   modelId: string | null
+  /** context window the running server was started with; null when stopped */
+  context: number | null
   /** last few lines of stderr, for the failure screen */
   logTail: string[]
   error?: string
@@ -40,6 +42,8 @@ interface Running {
   apiKey: string
   modelId: string
   modelAlias: string
+  /** the context window this server runs with */
+  context: number
   logTail: string[]
 }
 
@@ -130,6 +134,7 @@ export async function runtimeStatus(): Promise<RuntimeStatus> {
       running: false,
       port: config.port,
       modelId: null,
+      context: null,
       logTail: [],
     }
   }
@@ -140,6 +145,8 @@ export async function runtimeStatus(): Promise<RuntimeStatus> {
     running: running !== null,
     port: running?.port ?? config.port,
     modelId: running?.modelId ?? null,
+    // the window the running server was started with: what the app must budget
+    context: running?.context ?? null,
     logTail: running?.logTail.slice(-8) ?? [],
   }
   return status
@@ -256,6 +263,8 @@ export async function startRuntime(options: StartOptions): Promise<{
   baseUrl: string
   apiKey: string
   alias: string
+  /** the context window the server was started with (it is the model's, fitted to the machine) */
+  context: number
 }> {
   if (running) throw new Error(`the local model ${running.modelId} is already running`)
   const exe = runtimeExecutable()
@@ -297,7 +306,15 @@ export async function startRuntime(options: StartOptions): Promise<{
     exited = `llama-server exited with code ${code ?? 'null'}`
   })
 
-  running = { child, port, apiKey: key, modelId: options.modelId, modelAlias: alias, logTail }
+  running = {
+    child,
+    port,
+    apiKey: key,
+    modelId: options.modelId,
+    modelAlias: alias,
+    context: options.context,
+    logTail,
+  }
   try {
     await waitForServer(port, key, START_TIMEOUT_MS)
   } catch (error) {
@@ -307,7 +324,7 @@ export async function startRuntime(options: StartOptions): Promise<{
       { cause: error },
     )
   }
-  return { baseUrl: `http://${HOST}:${port}/v1`, apiKey: key, alias }
+  return { baseUrl: `http://${HOST}:${port}/v1`, apiKey: key, alias, context: options.context }
 }
 
 /** One non-streaming round trip: proves the weights actually answer. */

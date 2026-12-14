@@ -1,10 +1,16 @@
 {
-  "//": "Pinned llama.cpp runtime builds (platform matrix). Digests come from the GitHub release asset metadata; tools/fetch-llama-runtime.mjs refuses to install without one, so a swapped asset cannot slip in. Update version+urls+digests together.",
+  "//": "Pinned llama.cpp runtime builds (platform matrix). Digests come from the GitHub release asset metadata; tools/fetch-llama-runtime.mjs and the in-app downloader refuse to install without one, so a swapped asset cannot slip in. Update version+urls+digests together.",
   "version": "b13171",
   "platforms": {
     "win32-x64": {
       "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-win-vulkan-x64.zip",
       "sha256": "71436f810fce3195ce5f90603184cc14da31f5401c60d1624ef8c723ff74a0cd",
+      "archive": "zip",
+      "binary": "llama-server.exe"
+    },
+    "win32-arm64": {
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-win-vulkan-arm64.zip",
+      "sha256": "4c2ad3b5f810514ab27c8ff7de22aa9d43df7abda6717867481056d79605c225",
       "archive": "zip",
       "binary": "llama-server.exe"
     },
@@ -14,9 +20,21 @@
       "archive": "tar.gz",
       "binary": "llama-server"
     },
+    "darwin-x64": {
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-macos-x64.tar.gz",
+      "sha256": "bae9cd399cb4d676a85c736edbc7c0ef4e186a5be615efd0b8d17bdaaff04b86",
+      "archive": "tar.gz",
+      "binary": "llama-server"
+    },
     "linux-x64": {
       "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-ubuntu-vulkan-x64.tar.gz",
       "sha256": "40233e459624654c2d05cc4e43df51c3072be4ac255e3d83e69380fe1a2708b0",
+      "archive": "tar.gz",
+      "binary": "llama-server"
+    },
+    "linux-arm64": {
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-ubuntu-vulkan-arm64.tar.gz",
+      "sha256": "ca976ee4314b0555021d4592864b46f0529731bb13defbcd88d3b035d03c139f",
       "archive": "tar.gz",
       "binary": "llama-server"
     }

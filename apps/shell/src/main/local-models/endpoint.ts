@@ -26,6 +26,8 @@ export interface LocalEndpointInfo {
   baseUrl: string
   apiKey: string
   model: string
+  /** the window the server runs with; the app budgets requests against it */
+  contextWindow?: number
 }
 
 const AI_SETTINGS_PATH = (): string => join(app.getPath('userData'), 'ai-settings.json')
@@ -41,8 +43,32 @@ function readSettings(): AiSettings {
   }
 }
 
+/** One local model can be offered twice: conversational and decision-taking. */
+export type LocalRole = 'chat' | 'decision'
+
+const ROLE_ID: Record<LocalRole, string> = {
+  chat: LOCAL_ENDPOINT_ID,
+  decision: `${LOCAL_ENDPOINT_ID}-decision`,
+}
+
+/** Picker label per role; the id stays stable so settings never duplicate. */
+function roleName(role: LocalRole): string {
+  return role === 'chat' ? 'Local model · chat (llama.cpp)' : 'Local model · decision (llama.cpp)'
+}
+
+/** Sampling that makes one model behave like two; same weights, no extra VRAM. */
+function roleExtras(role: LocalRole): Record<string, unknown> {
+  return role === 'chat'
+    ? { temperature: 0.7, top_p: 0.9 }
+    : // decisions want determinism: low temperature, no creative sampling
+      { temperature: 0.2, top_p: 0.8, repeat_penalty: 1.05 }
+}
+
 /** Declarations a local server needs; without them a request turns into a 400. */
-export function localEndpointEntry(info: LocalEndpointInfo): {
+export function localEndpointEntry(
+  info: LocalEndpointInfo,
+  role: LocalRole = 'chat',
+): {
   id: string
   name: string
   baseUrl: string
@@ -51,22 +77,33 @@ export function localEndpointEntry(info: LocalEndpointInfo): {
   api: 'openai-compatible'
   idleTimeoutMs: number
   compat: { vision: boolean }
+  bodyExtras: Record<string, unknown>
   models: string[]
   modelProfiles: Array<{ id: string; contextWindow: number; maxTokens: number; vision: boolean }>
 } {
   return {
-    id: LOCAL_ENDPOINT_ID,
-    name: 'Local model (llama.cpp)',
+    id: ROLE_ID[role],
+    name: roleName(role),
     baseUrl: info.baseUrl,
     apiKey: info.apiKey,
     model: info.model,
     api: 'openai-compatible',
     idleTimeoutMs: 120_000,
     compat: { vision: false },
+    bodyExtras: roleExtras(role),
     // the picker reads `models` before any probe, so the running model is
     // selectable the moment the endpoint appears
     models: [info.model],
-    modelProfiles: [{ id: info.model, contextWindow: 16_384, maxTokens: 4_096, vision: false }],
+    modelProfiles: [
+      {
+        id: info.model,
+        // the window the server was started with; 16k only when unknown
+        contextWindow: info.contextWindow ?? 16_384,
+        // a decision turn answers short; a chat turn may write a long paragraph
+        maxTokens: role === 'chat' ? 4_096 : 2_048,
+        vision: false,
+      },
+    ],
   }
 }
 
@@ -77,11 +114,10 @@ export function localEndpointEntry(info: LocalEndpointInfo): {
  */
 export function syncLocalEndpoint(info: LocalEndpointInfo): void {
   const settings = readSettings()
-  const next = upsertCustomEndpoint(
-    settings,
-    localEndpointEntry(info),
-    activeProvider(settings) === 'genspark' || settings.provider === 'genspark',
-  )
+  const unconfigured = activeProvider(settings) === 'genspark' || settings.provider === 'genspark'
+  // both roles point at the SAME process: no second copy of the weights
+  const updated = upsertCustomEndpoint(settings, localEndpointEntry(info, 'chat'), unconfigured)
+  const next = upsertCustomEndpoint(updated, localEndpointEntry(info, 'decision'))
   const sanitized = sanitizeAiSettings(next)
   if (!sanitized) throw new Error('invalid settings payload for the local endpoint')
   writeJsonAtomic(AI_SETTINGS_PATH(), sanitized, 0o600)

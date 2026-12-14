@@ -57,6 +57,7 @@ import {
 import type { AiPageSetupAccess } from './page-setup'
 import type { AiNotesAccess } from './note-ops'
 import { createDocsSkill } from './docs-skill'
+import { setTurnText } from './prompt-packs'
 import '@easyoffice/ui/macro-bar.css'
 import { isLocalEndpointFailure } from '../../../../../packages/local-models/src'
 import { MacroBar } from '../macros/MacroBar'
@@ -1267,6 +1268,9 @@ export function AiPanel({
           setBusy(false)
           return
         }
+        // the capability packs are chosen from the words of this request (the
+        // skill's getters get no arguments), plus the document's own state
+        setTurnText(instruction)
         return loop.run(await withSkillBodies(instruction, sentSkills), images)
       })
   }

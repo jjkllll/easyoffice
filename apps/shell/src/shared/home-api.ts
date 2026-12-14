@@ -549,6 +549,8 @@ export interface HomeApi {
   /** open the credit-usage page in the default browser */
   openCreditUsage(): Promise<void>
   /** open the public GitHub repository in the default browser */
+  /** open an https page in the system browser (API-key signup pages); false when refused */
+  openExternalLink(url: string): Promise<boolean>
   openGitHubRepo(): Promise<void>
   /** current stargazer count of the public repo (null while offline / rate-limited) */
   githubStars(): Promise<number | null>

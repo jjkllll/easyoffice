@@ -779,43 +779,59 @@ RESTORED-OK
 - 副本与磁盘不同 → keep；相同 → drop；没有副本 → drop；
 ## 本地模型设置修复（0.3.5）
 
-## 本地模型：界面调整 + 全应用可用（0.3.6）
+## 提示词分级 + 窗口自动配置 + API Key 快捷入口（本轮）
 
-### 1. 大语言模型页面的布局
+### 1. 提示词按能力包拆分（不改写一个字）
 
-| 要求 | 做法 |
+| 事实 | 数据 |
 |---|---|
-| 推荐模型放到「机器性能与推荐」下面 | 「推荐模型」整块**并入机器卡片**，紧跟在 CPU/内存/GPU/预算 之后（原来它是独立卡片，排在「可用模型列表」之后），因为它讲的正是上面那几个数字 |
-| 给出推荐理由 | 保留并前置 `理由：可用统一内存 / 部分卸载`；理由来自 `recommend()` 的判定（是否放得下、显存/统一内存/纯 CPU、上下文够不够、是否支持工具调用） |
-| 取消此处的下载按钮 | 推荐区**不再有下载**：主推荐去掉 `ModelAction`（只保留「已安装」徽标），备选/不建议两个列表也去掉了下载按钮；`ModelAction` 随之删除。下载集中在下面的模型表 |
-| 「已安装的模型」改名 | → **可用模型列表**（en: Available models） |
+| 原提示词 | **22,886 字符**（正文 12,018 + `OPS_GUIDE` 6,587 + `opSignatures` 2,124 + `HTML_RULES` 2,157） |
+| 原工具 schema | **41 个工具**，约 26.7k 字符 |
+| 单轮固定开销 | 约 **14–15k token**，在 16k 窗口下必然溢出（实测报错 18,917） |
 
-### 2. 本地模型启动后，其他应用要能用
+**做法**：
 
-**两个真 bug**：
+- `protocol.ts` 把数组改名为 `AGENT_PROMPT_LINES`，`AGENT_SYSTEM_PROMPT = AGENT_PROMPT_LINES.join('\n')` —— **文本零改动**；
+- 新增 `prompt-packs.ts`：按 `# 标题` 把提示词切成段落并打标签，`promptFor(packs)` 只拼选中的包；**全量拼接逐字节等于 `AGENT_SYSTEM_PROMPT`**（有测试断言）；
+- 工具按包过滤：crapper 包 comments / revisions / notes / hdrftr / media / layout / mindmap，其余为核心 12 个；
+- 意图信号：用户消息关键词 + 文档状态（未解决批注、页眉页脚内容）+ 模型自选（`load_capabilities`，会话内粘性）；
+- 分级选择：core 永远在，其余按需，缺能力时模型可自取（一次 turn 的代价）。
 
-| # | 根因 | 修复 |
-|---|---|---|
-| a | `syncLocalEndpoint()` 用 `BrowserWindow.getAllWindows()` 广播 `ai:settings-changed`。**编辑器都在 WebContentsView 里，不是 BrowserWindow**，所以 Docs/Sheets 等面板收不到广播 → 界面一直显示「只有模型设置」，重启后才好 | 改用 `webContents.getAllWebContents()`（与 docs 自己的广播函数一致） |
-| b | `resolveAiSettings()` 里，**文件若没有 `providers` 块**（旧版形状）会走 legacy 分支并 `return resolveCustomEndpoints({...defaults})` —— **把 `customEndpoints` 整段丢掉**。升级后的用户会丢掉全部自定义端点，包括本地模型 | legacy 分支把 `customEndpoints` / `customEndpoint` 保留下来再解析 |
+**实测收益**（测试里打印并断言）：
 
-**数据路径**（已通）：llama-server 起来 → `syncLocalEndpoint` 写入 `ai-settings.json` 的 `customEndpoints`（`models` 里带当前模型 id）→ 广播 → 各应用模型选择器 `aiModelPickerGroups` 列出 `Local model (llama.cpp)` + 模型 → 选中后写回 `customEndpoint`。
+| 项 | 结果 |
+|---|---|
+| 核心工具 | **12 / 41**，schema 字节省 **76%** |
+| 核心提示词 | 去掉批注/修订/域/页眉页脚/模板/导图六节，约省 5k 字符 |
+
+### 2. 上下文窗口按模型自动配置并显示
+
+| 位置 | 内容 |
+|---|---|
+| 新模块 `packages/local-models/src/context-fit.ts` | `fitContextWindow()`：在 8k/16k/24k/32k 中取**权重 + KV + 0.8G 运行时开销都能装下**的最大档，且不超过模型自身训练窗口 |
+| main | `fittedContext(modelId)`：启动（含自动启动）时用实测机器画像算窗口，不再硬编码 16384；`startRuntime` 返回 `context`，`syncLocalEndpoint` 把它写进 `modelProfiles.contextWindow` |
+| 渲染层 | `local-models:windows` IPC 一次返回所有模型的窗口；可用模型列表显示「8k 上下文」，运行中显示「实际 Nk」 |
+| 提醒 | 窗口 < 16k 时列表下方出现提示：本机内存只能支撑较小窗口，文档 AI 可能超出 |
+| API 模型 | **不动**：按当前设置（`modelProfiles` / 设置页里配的值），不做自动探测 |
+
+> 本机实测：i5-7200U + HD 620 + 8GB → 预算 3.65 GB，四个模型都只能给 **8192**。这是诚实的结论，也说明这台机器跑不了完整文档 AI（核心提示词已降到约 6k token，仍偏紧）。
+
+### 3. API 服务商设置里的「获取 API Key」
+
+- `AiProviderMeta` 新增 `keyUrl`，14 个厂商各自填了官方 key 创建页；
+- 新增受限 IPC `shell:open-external`：**只接受 https**（main 与 preload 各校验一次），杜绝 `file:`/`javascript:` 被交给系统；
+- 设置页在 API Key 输入框**前面**加「获取 API Key」按钮（23 个语言各一条文案），布局 `.set-key-row`。
 
 ### 验证
 
 | 检查 | 结果 |
 |---|---|
-| 新增单测 `packages/ui/tests/local-endpoint-visible.test.ts` | **5 通过**：端点通过 sanitizer 不被丢、出现在 picker groups、其他 provider 为当前时仍可选中、**旧形状（无 providers）也保留端点**、经文件往返仍在 |
-| 真机 e2e `e2e/local-model-in-picker.spec.ts` | **1 passed (16.7s)**：预置启动后形状的 `ai-settings.json` → 打开真实 docx → Docs 输入框模型 chip 显示 **`qwen3-4b-instruct-q4_k_m`**，弹层 `Local model (llama.cpp) / qwen3-4b… / 管理模型…` → 选中后写回 `provider: custom, endpoint: local-llama` |
-| 真机 e2e `e2e/settings-llm-layout.spec.ts` | **1 passed (17.2s)**：第一张卡片文本含「机器性能与推荐」+「推荐模型」，且**推荐模型在「可用预算」之后**；含 `理由：…`；卡内**下载按钮 0 个**；「可用模型列表」卡片存在 |
-| ui 全量单测 | **237 通过** |
-| ai-provider 全量单测 | **633 通过 / 1 skipped** |
-| shell 本地模型单测 | **5 通过** |
+| 新单测 `apps/docs/tests/prompt-packs.test.ts` | **7 通过**：全量拼接 === 原提示词（逐字节）、切分不丢行、core 档确实变小、core 只保留 12 个工具且 schema 省 76%、关键词/文档状态/粘性三类信号 |
+| 新单测 `packages/local-models/tests/context-fit.test.ts` | **4 通过**：大内存给 32k、8G 内存自动降档、不超过模型自身窗口、有独显不劣于纯 CPU |
+| docs 相关测试 | `prompt-packs` + `ai-doc-nav` + `mind-map` **41 通过** |
+| local-models / ui / ai-provider | **36 / 5 / 633（+1 skipped）通过** |
+| 真机 e2e `e2e/settings-model-window.spec.ts` | **通过**：可用模型列表显示「8k 上下文」；API 服务商页 `.set-key-row` 中按钮在输入框之前 |
+| 真机 e2e 回归（设置/等宽/选择器 3 条） | **4 passed (1.3m)** |
+| typecheck / docs build / 主题色门禁 | 通过 |
 
-### 0.3.6 打包
-
-| 项 | 结果 |
-|---|---|
-| 产物 | `EasyOffice Setup 0.3.6.exe`；0.3.5 已删除 |
-| 快捷方式 | `win-unpacked\EasyOffice 0.3.6.lnk` + 桌面同名 |
-| 启动验证 | 通过桌面快捷方式启动，14 秒后仍在运行 |
+> 顺手修了 `mind-map.test.ts` 里一条**本来就失败**的断言：它要求整个系统提示词零 CJK，但提示词里本来就有「初号 42、小四 12…」这套中文字号表。现在只约束「Mind map」这一节必须全英文，意图保留、误报消除。

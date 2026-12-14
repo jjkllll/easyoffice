@@ -10,20 +10,32 @@ export interface LocalModelsApi {
   cancelDownload(modelId?: string): Promise<void>
   remove(modelId: string): Promise<void>
   measured(): Promise<Record<string, number>>
+  importModels(): Promise<{
+    imported: string[]
+    errors: Array<{ file: string; error: string }>
+  }>
   active(): Promise<string>
   setActive(modelId: string): Promise<string>
   onProgress(handler: (event: DownloadProgressEvent) => void): () => void
   runtimeStatus(): Promise<RuntimeStatus>
+  /** the context window each catalog model will start at on this machine */
+  windows(): Promise<Record<string, number>>
   setRuntimeConfig(input: { execPath?: string; port?: number }): Promise<RuntimeStatus>
   startRuntime(input: {
     modelId: string
     context?: number
     threads?: number
     gpuLayers?: number
-  }): Promise<{ baseUrl: string; apiKey: string; alias: string }>
+  }): Promise<{ baseUrl: string; apiKey: string; alias: string; context: number }>
   stopRuntime(): Promise<void>
   runtimeLog(): Promise<string[]>
-  endpoint(): Promise<{ baseUrl: string; apiKey: string; model: string; running: boolean }>
+  endpoint(): Promise<{
+    baseUrl: string
+    apiKey: string
+    model: string
+    running: boolean
+    context?: number | null
+  }>
   test(input: { modelId: string; context?: number }): Promise<{
     ok: boolean
     stages: Array<{ stage: 'runtime' | 'connect' | 'chat'; ok: boolean; detail: string }>
@@ -38,6 +50,8 @@ export interface RuntimeStatus {
   running: boolean
   port: number
   modelId: string | null
+  /** context window the running server was started with; null when stopped */
+  context: number | null
   logTail: string[]
 }
 

@@ -660,6 +660,11 @@ const homeApi: HomeApi = {
   async openCreditUsage() {
     await ipcRenderer.invoke(HOME_CHANNELS.openCreditUsage)
   },
+  async openExternalLink(url: string): Promise<boolean> {
+    // only https leaves the app; the main side re-checks the same rule
+    if (!/^https:\/\//i.test(url)) return false
+    return (await ipcRenderer.invoke('shell:open-external', url)) === true
+  },
   async openGitHubRepo() {
     await ipcRenderer.invoke(HOME_CHANNELS.openGitHubRepo)
   },
@@ -838,6 +843,7 @@ contextBridge.exposeInMainWorld('localModels', {
   setActive: (modelId: string) => ipcRenderer.invoke('local-models:set-active', modelId),
   setAutoStart: (enabled: boolean) => ipcRenderer.invoke('local-models:set-auto-start', enabled),
   autoStart: () => ipcRenderer.invoke('local-models:auto-start'),
+  windows: () => ipcRenderer.invoke('local-models:windows'),
   endpoint: () => ipcRenderer.invoke('local-models:endpoint'),
   openModels: () => ipcRenderer.invoke('local-models:open-models'),
   test: (input: { modelId: string; context?: number }) =>

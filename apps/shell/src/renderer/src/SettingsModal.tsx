@@ -953,16 +953,29 @@ function AiModelPane({ t }: { t: TFunc }) {
                 <div className="set-field-desc">{t('setAiKeyHint')}</div>
               </div>
             </div>
-            <input
-              id="set-ai-key"
-              className="set-input"
-              type="password"
-              value={config.apiKey}
-              placeholder={meta?.keyPlaceholder ?? 'API Key'}
-              spellCheck={false}
-              autoComplete="off"
-              onChange={(e) => updateConfig({ apiKey: e.target.value.trim() })}
-            />
+            <div className="set-key-row">
+              {meta?.keyUrl ? (
+                <button
+                  type="button"
+                  className="set-btn"
+                  // opens the vendor's own key page: the fastest way from "no key"
+                  // to a working setting, and it never echoes the key back
+                  onClick={() => void window.aiOffice.openExternalLink(meta.keyUrl!)}
+                >
+                  {t('setAiGetKey')}
+                </button>
+              ) : null}
+              <input
+                id="set-ai-key"
+                className="set-input"
+                type="password"
+                value={config.apiKey}
+                placeholder={meta?.keyPlaceholder ?? 'API Key'}
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(e) => updateConfig({ apiKey: e.target.value.trim() })}
+              />
+            </div>
           </div>
           <div className="set-field">
             <div className="set-field-text">

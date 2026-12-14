@@ -81,11 +81,17 @@ export interface LlmLabels {
   extracting: string
   chooseFile: string
   autoStart: string
+  importGguf: string
+  importing: string
   autoStartHint: string
   notInstalled: string
   toolCalling: string
   currentModel: string
   contextShort: string
+  /** short tag for the window a model will run at on this machine, e.g. 实际 */
+  windowShort: string
+  /** shown when this machine can only hold a window smaller than a document turn needs */
+  windowTight: string
   installedModels: string
   noInstalled: string
   installedHint: string
@@ -197,12 +203,17 @@ const en: LlmLabels = {
   extracting: 'Unpacking',
   chooseFile: 'Choose file…',
   autoStart: 'Start the managed model when the app starts',
+  importGguf: 'Import GGUF…',
+  importing: 'Importing…',
   autoStartHint:
     'When on, the app starts that model as soon as it opens, and its endpoint is written into every model picker — no manual step.',
   notInstalled: 'not installed',
   toolCalling: 'tools',
   currentModel: 'current',
   contextShort: 'context',
+  windowShort: 'runs at',
+  windowTight:
+    'This machine can only hold a small context window: a document turn with tools may exceed it. Close other apps, or use a smaller model.',
   installedModels: 'Available models',
   noInstalled: 'Nothing installed yet — pick a model below and download it.',
   installedHint:
@@ -302,11 +313,16 @@ const zh: LlmLabels = {
   extracting: '解压中',
   chooseFile: '选择文件…',
   autoStart: '应用启动时自动启动管理的模型',
+  importGguf: '导入本地 GGUF…',
+  importing: '导入中…',
   autoStartHint: '开启后，应用打开即启动该模型，并把它的端点写入所有模型选择框——不需要再手动设置。',
   notInstalled: '未安装',
   toolCalling: '支持工具',
   currentModel: '当前',
   contextShort: '上下文',
+  windowShort: '实际',
+  windowTight:
+    '本机内存只能支撑较小的上下文窗口，带工具的文档对话可能会超出；建议关闭其他程序，或换用更小的模型。',
   installedModels: '可用模型列表',
   noInstalled: '还没有安装模型——在下方挑选并下载一个。',
   installedHint: '实心圆点表示本页管理的模型：它会被优先启动，「设为当前模型」也让对话使用它。',

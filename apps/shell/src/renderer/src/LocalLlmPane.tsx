@@ -16,12 +16,11 @@ import { LlmModelList } from './LlmModelList'
 
 type LocalPriority = AiLocalPriority
 
-/** Which platform gets a built-in runtime first. Other two keep their seams. */
-const PLATFORM_SUPPORT: Record<string, 'full' | 'planned'> = {
-  win32: 'full',
-  darwin: 'planned',
-  linux: 'planned',
-}
+/**
+ * Whether this platform has a pinned llama.cpp build. Main answers that from the
+ * same manifest the downloader uses, so the page never claims "unsupported"
+ * while a verified build exists for the platform.
+ */
 
 const KINDS = [
   { id: 'llm', label: 'LLM', port: 18321 },
@@ -100,6 +99,7 @@ function api(): LocalModelsApi | undefined {
 export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
   const labels = llmLabels(document.documentElement.lang)
   const [platform, setPlatform] = useState<string>('')
+  const [runtimeInfo, setRuntimeInfo] = useState<{ available: boolean } | null>(null)
   const [machine, setMachine] = useState<MachineProfile | null>(null)
   const [probing, setProbing] = useState(false)
   const [installed] = useState<Array<{ id: string; label: string; sizeGB: number }>>([])
@@ -130,7 +130,7 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
     const ua = navigator.userAgent.toLowerCase()
     setPlatform(ua.includes('windows') ? 'win32' : ua.includes('mac') ? 'darwin' : 'linux')
   }, [])
-  const support = PLATFORM_SUPPORT[platform] ?? 'planned'
+  const support = runtimeInfo?.available ? 'full' : 'planned'
 
   const load = useCallback(async (reprobe = false): Promise<void> => {
     const bridge = api()
@@ -139,6 +139,7 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
     try {
       setMachine(reprobe ? await bridge.reprobe() : await bridge.machine())
       setRuntime(await bridge.runtimeStatus())
+      setRuntimeInfo(await bridge.runtimeInfo())
       setMeasured(await bridge.measured())
     } finally {
       setProbing(false)
@@ -217,28 +218,23 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
       ? progress
       : null
 
-  const testSources = async (): Promise<void> => {
-    const bridge = api()
-    if (!bridge) return
-    setTesting(true)
-    try {
-      setProbeResult(await bridge.probeSources())
-    } finally {
-      setTesting(false)
-    }
-  }
-
-  const download = async (modelId: string): Promise<void> => {
+  /** Start an installed model from the runtime card (it also becomes managed). */
+  const startModel = async (modelId: string): Promise<void> => {
     const bridge = api()
     if (!bridge) return
     setNotice(null)
     try {
-      await bridge.download(modelId, source, mirrorBase)
+      const started = await bridge.startRuntime({ modelId, context: 16_384 })
+      await bridge.setActive(modelId)
+      // main writes the endpoint on start, so pickers see it; this is the fallback
+      void started
+      setRuntime(await bridge.runtimeStatus())
     } catch (error) {
       setNotice(error instanceof Error ? error.message : String(error))
     }
   }
 
+  /** Three-stage test: runtime present → server answers → a real chat round trip. */
   const runTest = async (modelId: string): Promise<void> => {
     const bridge = api()
     if (!bridge) return
@@ -261,17 +257,14 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
     }
   }
 
-  /** Start an installed model; it also becomes the one this page manages. */
-  const startModel = async (modelId: string): Promise<void> => {
+  const testSources = async (): Promise<void> => {
     const bridge = api()
     if (!bridge) return
-    setNotice(null)
+    setTesting(true)
     try {
-      await bridge.startRuntime({ modelId, context: 16_384 })
-      await bridge.setActive(modelId)
-      setRuntime(await bridge.runtimeStatus())
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : String(error))
+      setProbeResult(await bridge.probeSources())
+    } finally {
+      setTesting(false)
     }
   }
 
@@ -389,12 +382,7 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
             <summary>
               {labels.rejected}（{rec.rejected.length}）
             </summary>
-            <AssessmentList
-              title=""
-              items={rec.rejected}
-              labels={labels}
-              installed={installed}
-            />
+            <AssessmentList title="" items={rec.rejected} labels={labels} installed={installed} />
           </details>
         )}
       </section>
@@ -631,7 +619,6 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
         <LlmModelList />
       </section>
 
-
       <section className="set-llm-card">
         <div className="set-llm-card-head">
           <h3>{labels.priority}</h3>
@@ -691,57 +678,6 @@ function verdictLabel(verdict: string, labels: ReturnType<typeof llmLabels>): st
   if (verdict === 'fits') return labels.verdictFits
   if (verdict === 'partial') return labels.verdictPartial
   return labels.verdictTooBig
-}
-
-function ModelAction({
-  id,
-  labels,
-  installed,
-  downloading,
-  onDownload,
-  onCancel,
-  onRemove,
-}: {
-  id: string
-  labels: ReturnType<typeof llmLabels>
-  installed: boolean
-  downloading: ProgressEvent | null
-  onDownload(): void
-  onCancel(): void
-  onRemove(): void
-}): React.JSX.Element {
-  if (installed) {
-    return (
-      <span className="set-llm-actions">
-        <span className="set-llm-badge ok">{labels.installed}</span>
-        <button type="button" className="set-llm-btn" onClick={onRemove}>
-          {labels.remove}
-        </button>
-      </span>
-    )
-  }
-  if (downloading && downloading.modelId === id) {
-    return (
-      <span className="set-llm-actions">
-        <span className="set-llm-primary-meta">{labels.downloading}</span>
-        <button type="button" className="set-llm-btn" onClick={onCancel}>
-          {labels.cancel}
-        </button>
-      </span>
-    )
-  }
-  return (
-    <span className="set-llm-actions">
-      <button
-        type="button"
-        className="set-llm-btn primary"
-        disabled={downloading !== null}
-        onClick={onDownload}
-      >
-        {labels.download}
-      </button>
-    </span>
-  )
 }
 
 function ProgressBar({

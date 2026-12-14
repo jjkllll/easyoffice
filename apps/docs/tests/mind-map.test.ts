@@ -367,11 +367,16 @@ describe('model-facing mind map text', () => {
     expect(JSON.stringify(MIND_MAP_TOOL.inputSchema)).not.toMatch(HAN)
   })
 
-  it('keeps the system prompt free of CJK', () => {
-    const systemPrompt = AGENT_SYSTEM_PROMPT
-    expect(systemPrompt).toContain('generate_mindmap')
-    for (const line of systemPrompt.split('\n')) {
-      expect(line, `CJK in prompt line: ${line}`).not.toMatch(HAN)
+  it('keeps the mind map section of the system prompt free of CJK', () => {
+    // the prompt as a whole is English prose except for the deliberate Chinese
+    // size/unit glossary ("初号 42, 小四 12…"), which the model needs to map
+    // 几号 onto points; the mind map rules themselves must stay English.
+    const section = AGENT_SYSTEM_PROMPT.split('\n# ')
+      .find((part) => part.startsWith('Mind map') || part.startsWith('# Mind map'))
+    expect(AGENT_SYSTEM_PROMPT).toContain('generate_mindmap')
+    expect(section, 'mind map section is missing').toBeTruthy()
+    for (const line of section!.split('\n')) {
+      expect(line, `CJK in mind map prompt: ${line}`).not.toMatch(HAN)
     }
   })
 })

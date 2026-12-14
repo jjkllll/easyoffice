@@ -174,6 +174,8 @@ export interface AiProviderMeta {
   models: string[]
   defaultModel: string
   keyPlaceholder: string
+  /** where the user creates an API key (opened from the settings page) */
+  keyUrl?: string
   needsBaseUrl?: boolean
   needsCliPath?: boolean
   /** the settings page refreshes `models` from the vendor's own /models route; the shipped list is the offline fallback */

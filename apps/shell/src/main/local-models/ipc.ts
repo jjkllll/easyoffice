@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process'
 import { statfsSync } from 'node:fs'
 import { probeMachine, type MachineProfile } from '../../../../../packages/local-models/src'
 import {
+  contextWindowFor,
   LLM_CATALOG,
   setLocalReadinessProbe,
   type DownloadSource,
@@ -38,6 +39,7 @@ import {
 } from './runtime'
 import { installRuntime, runtimeDownloadInfo, type RuntimeDownloadProgress } from './runtime-fetch'
 import { syncLocalEndpoint } from './endpoint'
+import { importGguf } from './import'
 
 /**
  * Machine profile and weight downloads for the local-model pages. Probing is
@@ -69,6 +71,17 @@ function diskFreeGB(target: string): number | undefined {
   } catch {
     return undefined
   }
+}
+
+/** The window to start one catalog model at, on this machine. */
+async function fittedContext(modelId: string): Promise<number> {
+  const spec = LLM_CATALOG.find((entry) => entry.id === modelId)
+  if (!spec) return 16_384
+  const machine = cached ?? (await probeThisMachine())
+  return contextWindowFor(
+    { contextTokens: spec.contextTokens, weightGB: spec.weightGB, paramsB: spec.paramsB },
+    machine,
+  )
 }
 
 export async function probeThisMachine(): Promise<MachineProfile> {
@@ -115,7 +128,8 @@ async function autoStartLocalModel(): Promise<void> {
   try {
     const started = await startRuntime({
       modelId: config.modelId,
-      context: 16_384,
+      // the window this machine can actually hold, not a hardcoded 16k
+      context: await fittedContext(config.modelId),
       threads: 0,
       gpuLayers: 'auto',
     })
@@ -123,6 +137,7 @@ async function autoStartLocalModel(): Promise<void> {
       baseUrl: started.baseUrl,
       apiKey: started.apiKey,
       model: config.modelId,
+      contextWindow: started.context,
     })
     broadcast('local-models:changed', { modelId: config.modelId, running: true })
   } catch (error) {
@@ -200,6 +215,30 @@ export function registerLocalModelIpc(): void {
     clearActiveIf(String(modelId))
   })
 
+  /** Import .gguf files the user already has; the weights are not copied. */
+  ipcMain.handle('local-models:import', async () => {
+    const picked = await dialog.showOpenDialog({
+      title: 'GGUF',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'GGUF model', extensions: ['gguf'] }],
+    })
+    if (picked.canceled || picked.filePaths.length === 0) return { imported: [], errors: [] }
+    const imported: string[] = []
+    const errors: Array<{ file: string; error: string }> = []
+    for (const path of picked.filePaths) {
+      try {
+        const model = importGguf(path)
+        imported.push(model.id)
+      } catch (error) {
+        errors.push({
+          file: path,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+    return { imported, errors }
+  })
+
   ipcMain.handle('local-models:active', () => readActiveModel())
   // read and write are separate channels: they used to share one, so every plain
   // read called setAutoStart(undefined === true) and erased what the user saved
@@ -213,6 +252,19 @@ export function registerLocalModelIpc(): void {
 
   // ── runtime ────────────────────────────────────────────────────────
   ipcMain.handle('local-models:runtime-status', () => runtimeStatus())
+
+  /** The window each catalog model will be started at on this machine. */
+  ipcMain.handle('local-models:windows', async () => {
+    const machine = cached ?? (await probeThisMachine())
+    const out: Record<string, number> = {}
+    for (const spec of LLM_CATALOG) {
+      out[spec.id] = contextWindowFor(
+        { contextTokens: spec.contextTokens, weightGB: spec.weightGB, paramsB: spec.paramsB },
+        machine,
+      )
+    }
+    return out
+  })
 
   ipcMain.handle('local-models:runtime-config', (_event, input: unknown) => {
     const raw = (input ?? {}) as { execPath?: unknown; port?: unknown }
@@ -231,15 +283,22 @@ export function registerLocalModelIpc(): void {
       gpuLayers?: unknown
     }
     const modelId = typeof raw.modelId === 'string' ? raw.modelId : ''
-    if (!LLM_CATALOG.some((entry) => entry.id === modelId)) throw new Error('unknown model')
+    if (!installedModels().includes(modelId) && !LLM_CATALOG.some((e) => e.id === modelId)) {
+      throw new Error('unknown model')
+    }
     const started = await startRuntime({
       modelId,
-      context: typeof raw.context === 'number' ? raw.context : 16_384,
+      context: typeof raw.context === 'number' ? raw.context : await fittedContext(modelId),
       threads: typeof raw.threads === 'number' ? raw.threads : 0,
       gpuLayers: typeof raw.gpuLayers === 'number' ? raw.gpuLayers : 'auto',
     })
     // a running model must also exist as an endpoint, or no picker can list it
-    syncLocalEndpoint({ baseUrl: started.baseUrl, apiKey: started.apiKey, model: modelId })
+    syncLocalEndpoint({
+      baseUrl: started.baseUrl,
+      apiKey: started.apiKey,
+      model: modelId,
+      contextWindow: started.context,
+    })
     return started
   })
 
@@ -327,7 +386,7 @@ export function registerLocalModelIpc(): void {
       try {
         await startRuntime({
           modelId,
-          context: typeof raw.context === 'number' ? raw.context : 16_384,
+          context: typeof raw.context === 'number' ? raw.context : await fittedContext(modelId),
           threads: 0,
           gpuLayers: 'auto',
         })
