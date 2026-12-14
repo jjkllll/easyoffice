@@ -779,59 +779,14 @@ RESTORED-OK
 - 副本与磁盘不同 → keep；相同 → drop；没有副本 → drop；
 ## 本地模型设置修复（0.3.5）
 
-## 提示词分级 + 窗口自动配置 + API Key 快捷入口（本轮）
-
-### 1. 提示词按能力包拆分（不改写一个字）
-
-| 事实 | 数据 |
-|---|---|
-| 原提示词 | **22,886 字符**（正文 12,018 + `OPS_GUIDE` 6,587 + `opSignatures` 2,124 + `HTML_RULES` 2,157） |
-| 原工具 schema | **41 个工具**，约 26.7k 字符 |
-| 单轮固定开销 | 约 **14–15k token**，在 16k 窗口下必然溢出（实测报错 18,917） |
-
-**做法**：
-
-- `protocol.ts` 把数组改名为 `AGENT_PROMPT_LINES`，`AGENT_SYSTEM_PROMPT = AGENT_PROMPT_LINES.join('\n')` —— **文本零改动**；
-- 新增 `prompt-packs.ts`：按 `# 标题` 把提示词切成段落并打标签，`promptFor(packs)` 只拼选中的包；**全量拼接逐字节等于 `AGENT_SYSTEM_PROMPT`**（有测试断言）；
-- 工具按包过滤：crapper 包 comments / revisions / notes / hdrftr / media / layout / mindmap，其余为核心 12 个；
-- 意图信号：用户消息关键词 + 文档状态（未解决批注、页眉页脚内容）+ 模型自选（`load_capabilities`，会话内粘性）；
-- 分级选择：core 永远在，其余按需，缺能力时模型可自取（一次 turn 的代价）。
-
-**实测收益**（测试里打印并断言）：
+### 0.3.7 打包
 
 | 项 | 结果 |
 |---|---|
-| 核心工具 | **12 / 41**，schema 字节省 **76%** |
-| 核心提示词 | 去掉批注/修订/域/页眉页脚/模板/导图六节，约省 5k 字符 |
-
-### 2. 上下文窗口按模型自动配置并显示
-
-| 位置 | 内容 |
-|---|---|
-| 新模块 `packages/local-models/src/context-fit.ts` | `fitContextWindow()`：在 8k/16k/24k/32k 中取**权重 + KV + 0.8G 运行时开销都能装下**的最大档，且不超过模型自身训练窗口 |
-| main | `fittedContext(modelId)`：启动（含自动启动）时用实测机器画像算窗口，不再硬编码 16384；`startRuntime` 返回 `context`，`syncLocalEndpoint` 把它写进 `modelProfiles.contextWindow` |
-| 渲染层 | `local-models:windows` IPC 一次返回所有模型的窗口；可用模型列表显示「8k 上下文」，运行中显示「实际 Nk」 |
-| 提醒 | 窗口 < 16k 时列表下方出现提示：本机内存只能支撑较小窗口，文档 AI 可能超出 |
-| API 模型 | **不动**：按当前设置（`modelProfiles` / 设置页里配的值），不做自动探测 |
-
-> 本机实测：i5-7200U + HD 620 + 8GB → 预算 3.65 GB，四个模型都只能给 **8192**。这是诚实的结论，也说明这台机器跑不了完整文档 AI（核心提示词已降到约 6k token，仍偏紧）。
-
-### 3. API 服务商设置里的「获取 API Key」
-
-- `AiProviderMeta` 新增 `keyUrl`，14 个厂商各自填了官方 key 创建页；
-- 新增受限 IPC `shell:open-external`：**只接受 https**（main 与 preload 各校验一次），杜绝 `file:`/`javascript:` 被交给系统；
-- 设置页在 API Key 输入框**前面**加「获取 API Key」按钮（23 个语言各一条文案），布局 `.set-key-row`。
-
-### 验证
-
-| 检查 | 结果 |
-|---|---|
-| 新单测 `apps/docs/tests/prompt-packs.test.ts` | **7 通过**：全量拼接 === 原提示词（逐字节）、切分不丢行、core 档确实变小、core 只保留 12 个工具且 schema 省 76%、关键词/文档状态/粘性三类信号 |
-| 新单测 `packages/local-models/tests/context-fit.test.ts` | **4 通过**：大内存给 32k、8G 内存自动降档、不超过模型自身窗口、有独显不劣于纯 CPU |
-| docs 相关测试 | `prompt-packs` + `ai-doc-nav` + `mind-map` **41 通过** |
-| local-models / ui / ai-provider | **36 / 5 / 633（+1 skipped）通过** |
-| 真机 e2e `e2e/settings-model-window.spec.ts` | **通过**：可用模型列表显示「8k 上下文」；API 服务商页 `.set-key-row` 中按钮在输入框之前 |
-| 真机 e2e 回归（设置/等宽/选择器 3 条） | **4 passed (1.3m)** |
-| typecheck / docs build / 主题色门禁 | 通过 |
-
-> 顺手修了 `mind-map.test.ts` 里一条**本来就失败**的断言：它要求整个系统提示词零 CJK，但提示词里本来就有「初号 42、小四 12…」这套中文字号表。现在只约束「Mind map」这一节必须全英文，意图保留、误报消除。
+| 版本 | 0.3.6 → **0.3.7** |
+| 打包 | 从根 `npm run dist:win`（notices → build:all → electron-builder），成功 |
+| 产物 | `EasyOffice Setup 0.3.7.exe`；0.3.6 的安装包与 blockmap 已删除 |
+| 包内校验（docs 渲染器包） | `load_capabilities` ✅、按标题切分的段落（`Tracked revisions`）✅ |
+| 包内校验（app.asar） | `local-models:windows` ✅、`shell:open-external` ✅、`fitContextWindow` ✅、`获取 API Key` ✅ |
+| 快捷方式 | 旧的 0.3.6 两处已删；新建 `win-unpacked\EasyOffice 0.3.7.lnk` 与桌面 `EasyOffice 0.3.7.lnk`，均指向刷新后的 exe |
+| 启动验证 | **通过桌面快捷方式**启动，14 秒后仍在运行（4 个进程） |
