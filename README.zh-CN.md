@@ -107,7 +107,7 @@ npm run dist:linux     # Linux AppImage、deb、rpm
 
 ## 开源与许可
 
-- **许可证：** [Apache License 2.0](LICENSE)。上游 GenOffice 代码保持 Apache-2.0（Copyright 2026 Mainfunc, Inc.）；EasyOffice 的修改部分为 Copyright 2026 EasyOffice contributors。详见 [NOTICE](NOTICE)。
+- **许可证：** [Apache License 2.0](LICENSE)。上游 GenOffice 代码保持 Apache-2.0（Copyright 2026 Mainfunc, Inc.）；EasyOffice 的修改部分为 Copyright 2026 jjkllll。详见 [NOTICE](NOTICE)。
 - **第三方组件：** 内置依赖列于生成的 `THIRD-PARTY-NOTICES.txt`；字体、Unicode 数据与 WordNet 声明见 `LICENSE-UNICODE.txt`、`LICENSE-WORDNET.txt` 及 `docs/` 与各应用资源目录内的说明文件。许可证白名单在 CI 中检查。
 - **商标：** GenOffice 与 Genspark 名称和标识归 Mainfunc, Inc. 所有；EasyOffice 使用自己的品牌，不授予上游商标使用权。
 - **贡献：** [CONTRIBUTING.md](CONTRIBUTING.md) 说明开发环境、检查项和约定；[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) 适用于所有社区空间。
