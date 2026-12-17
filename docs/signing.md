@@ -20,9 +20,12 @@ produces a build with no `resources/app-update.yml` (auto-update off).
 
 1. Repository is public and OSI-licensed (Apache-2.0, `LICENSE` + `NOTICE` kept).
 2. No paid edition and no enterprise-only directory (the upstream `ee/` is not carried).
-3. `npm ci && npm run build:all && npm run dist:win` builds from a clean checkout.
-4. Apply at <https://signpath.org/> with the repository URL and the release workflow.
-5. When approved, set these repository variables:
+3. The project has a public release in the form to be signed (push a `v*` tag; the release workflow publishes the installer and `SHA256SUMS.txt` to GitHub Releases).
+4. The home page carries a Code signing policy with the SignPath attribution, team roles and privacy link; see [`CODE_SIGNING.md`](../CODE_SIGNING.md) and the README.
+5. The maintainer has MFA enabled on GitHub and uses SignPath with MFA.
+6. `npm ci && npm run build:all && npm run dist:win` builds from a clean checkout.
+7. Apply at <https://signpath.org/apply> with the repository URL, the release workflow and the code signing policy link.
+8. When approved, set these repository variables:
 
 | Variable | Meaning |
 |---|---|

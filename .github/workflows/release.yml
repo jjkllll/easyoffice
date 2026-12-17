@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   id-token: write # attest-build-provenance
   attestations: write
 
@@ -92,3 +92,31 @@ jobs:
         with:
           name: easyoffice-windows-signed
           path: signed/*.exe
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $exeFiles = @()
+          if ($env:SIGNPATH_PROJECT_SLUG -and (Test-Path 'signed/*.exe')) {
+            $exeFiles = @(Get-ChildItem 'signed/*.exe' | ForEach-Object { $_.FullName })
+          } else {
+            $exeFiles = @(Get-ChildItem 'apps/shell/release/*.exe' | ForEach-Object { $_.FullName })
+          }
+          if ($exeFiles.Count -eq 0) { throw 'No installer found for the release' }
+          $sums = $exeFiles | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash -Algorithm SHA256 -LiteralPath $_).Hash, (Split-Path $_ -Leaf)
+          }
+          $sumsPath = Join-Path $env:RUNNER_TEMP 'SHA256SUMS.txt'
+          $sums | Set-Content -Path $sumsPath -Encoding ascii
+          $files = @($exeFiles) + @($sumsPath)
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $files --clobber
+          } else {
+            gh release create $tag $files --title "EasyOffice $tag" --generate-notes
+          }
