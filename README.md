@@ -107,6 +107,7 @@ See [docs/build.md](docs/build.md) for platform notes and [CONTRIBUTING.md](CONT
 
 ## Open source
 
+- **Code signing policy:** free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). Authors, reviewers and approvers: [@jjkllll](https://github.com/jjkllll). Every signing request is manually approved. See [CODE_SIGNING.md](CODE_SIGNING.md) and [PRIVACY.md](PRIVACY.md).
 - **License:** [Apache License 2.0](LICENSE). Upstream GenOffice code remains Apache-2.0, Copyright 2026 Mainfunc, Inc.; EasyOffice modifications are Copyright 2026 jjkllll. See [NOTICE](NOTICE).
 - **Third-party components:** bundled dependencies are listed in the generated `THIRD-PARTY-NOTICES.txt`; fonts, Unicode data and WordNet notices are covered by `LICENSE-UNICODE.txt` and `LICENSE-WORDNET.txt` and by the files under `docs/` and the app asset folders. The license allowlist is checked in CI.
 - **Trademarks:** GenOffice and Genspark names and logos belong to Mainfunc, Inc. EasyOffice uses its own branding and does not grant rights to upstream marks.
