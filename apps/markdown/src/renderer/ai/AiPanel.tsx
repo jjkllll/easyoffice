@@ -15,8 +15,10 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from 'react'
 import {
+  withExtraTool,
   AgentLoop,
   composeSkills,
+  preRouteWithDecision,
   streamText,
   withAttachedSkills,
   type MindMapTreeNode,
@@ -60,6 +62,7 @@ import {
   type DocWriteResult,
   type DocWriteSpec,
 } from './doc-writer'
+import { createMarkdownDecideSkill } from '../macros/decide-skill'
 import { createSearchSkill } from './search-skill'
 import { createElectronTransport } from './transport'
 import { EditQueueCard } from './EditQueueCard'
@@ -409,24 +412,63 @@ export function AiPanel({
 
   // The loop is built once; every mutable value goes through a ref getter
   const loopRef = useRef<AgentLoop<DocSnapshot> | null>(null)
+  const decideToolRef = useRef<ReturnType<typeof createMarkdownDecideSkill> | null>(null)
+  const preRouteAllowedRef = useRef(false)
+  if (!decideToolRef.current) {
+    decideToolRef.current = createMarkdownDecideSkill({
+      enabled: () => settingsRef.current?.localLlm?.decision?.enabled === true,
+      route: (input) =>
+        (
+          globalThis as { localModels?: { route?(i: unknown): Promise<never> } }
+        ).localModels?.route?.(input) ??
+        Promise.resolve({
+          outcome: 'fallback',
+          reason: 'unreachable',
+          skill: null,
+          confidence: 0,
+          alternatives: [],
+          latencyMs: 0,
+        } as never),
+      deps: depsRef.current,
+    })
+  }
   if (!loopRef.current) {
     loopRef.current = new AgentLoop<DocSnapshot>({
       transport: transportRef.current,
-      skill: composeSkills('markdown+search', '', [
-        createMarkdownSkill(
-          () => depsRef.current.getEditor(),
-          {
-            read: () => depsRef.current.getFrontmatter(),
-            write: (inner) => depsRef.current.setFrontmatter(inner),
-          },
-          () => imageGenerationAvailable(settingsRef.current, gskLoggedInRef.current),
-          () => ({
-            write: (spec, onProgress, signal) => runDocWriterRef.current(spec, onProgress, signal),
-          }),
-        ),
-        createSearchSkill(),
-      ]),
+      skill: withExtraTool(
+        composeSkills('markdown+search', '', [
+          createMarkdownSkill(
+            () => depsRef.current.getEditor(),
+            {
+              read: () => depsRef.current.getFrontmatter(),
+              write: (inner) => depsRef.current.setFrontmatter(inner),
+            },
+            () => imageGenerationAvailable(settingsRef.current, gskLoggedInRef.current),
+            () => ({
+              write: (spec, onProgress, signal) =>
+                runDocWriterRef.current(spec, onProgress, signal),
+            }),
+          ),
+          createSearchSkill(),
+        ]),
+        () =>
+          settingsRef.current?.localLlm?.decision?.enabled === true
+            ? (decideToolRef.current as never)
+            : null,
+      ),
       captureSnapshot: () => depsRef.current.getSnapshot(),
+      preRoute: (instruction, _signal, captureSnapshot) =>
+        preRouteAllowedRef.current
+          ? preRouteWithDecision({
+              app: 'markdown',
+              intent: instruction,
+              context: {
+                hasSelection: !(depsRef.current.getEditor()?.state.selection.empty ?? true),
+              },
+              tool: decideToolRef.current,
+              ...(captureSnapshot ? { captureSnapshot } : {}),
+            })
+          : null,
       systemSuffix: () => aiLangDirective(langRef.current),
       events: {
         onText: (text) => patchLast({ text }),
@@ -684,6 +726,10 @@ export function AiPanel({
         settingsRef.current = await window.markdownApi.getAiSettings()
         const withSkills = await withSkillBodies(instruction, sentSkills)
         if (!mountedRef.current) return
+        preRouteAllowedRef.current =
+          sentSkills.length === 0 &&
+          (displayText === undefined || displayText === instruction) &&
+          settingsRef.current?.localLlm?.decision?.enabled === true
         await loop.run(withSkills)
       } catch (err) {
         if (!mountedRef.current) return

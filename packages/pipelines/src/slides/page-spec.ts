@@ -98,7 +98,24 @@ const CHART_KINDS = new Set<SpecChartKind>([
   'scatter',
   'radar',
   'comboBarLine',
+  'waterfall',
+  'funnel',
+  'treemap',
+  'sunburst',
+  'histogram',
+  'pareto',
+  'boxWhisker',
 ])
+/** ChartEx kinds whose geometry uses one signed/positive series over labelled steps. */
+const CHARTEX_SINGLE_SERIES: ReadonlySet<SpecChartKind> = new Set([
+  'waterfall',
+  'funnel',
+  'treemap',
+  'sunburst',
+  'pareto',
+  'boxWhisker',
+])
+const CHARTEX_POSITIVE: ReadonlySet<SpecChartKind> = new Set(['funnel', 'treemap', 'sunburst'])
 const HORIZONTAL_KINDS = new Set<SpecChartKind>(['bar', 'barStacked', 'barPercentStacked'])
 /** The 2006 transitions: every reader plays them as written. */
 const TRANSITIONS = ['fade', 'push', 'wipe', 'split', 'cover'] as const
@@ -223,6 +240,11 @@ export interface SpecTable extends SpecBase {
   border?: { color: string; widthPt: number; sides?: 'all' | 'horizontal' }
   /** Cell padding in canvas px: left/right and top/bottom; absent keeps PowerPoint's default margins */
   padding?: { x: number; y: number }
+  /** Convenience styling: zebra body rows and a styled header row; authored cell values win. */
+  bandedRows?: boolean
+  bandFill?: string
+  headerRow?: boolean
+  headerFill?: string
 }
 
 export type SpecChartKind = Extract<
@@ -240,6 +262,13 @@ export type SpecChartKind = Extract<
   | 'bubble'
   | 'radar'
   | 'comboBarLine'
+  | 'waterfall'
+  | 'funnel'
+  | 'treemap'
+  | 'sunburst'
+  | 'histogram'
+  | 'pareto'
+  | 'boxWhisker'
 >
 
 export interface SpecChart extends SpecBase {
@@ -650,6 +679,26 @@ export function parsePageSpecObject(
           .slice(0, MAX_TABLE_COLS)
           .map((cell) => parseTableCell(cell, defaults, parseParagraphs)),
       )
+      // Convenience styling: banded body rows and a header row keep data tables
+      // scannable without authoring every cell fill/bold. Authored cell values win.
+      const bandedRows = el.bandedRows === true
+      const bandFill = normColor(el.bandFill)?.slice(0, 7) ?? (bandedRows ? '#F3F4F6' : undefined)
+      const headerRow = el.headerRow === true
+      if (bandedRows && bandFill) {
+        // With a header row, the first body row stays plain and banding starts on the next.
+        for (let r = headerRow ? 2 : 1; r < rows.length; r += 2)
+          for (const cell of rows[r]!) if (!cell.fill) cell.fill = bandFill
+      }
+      const headerFill = normColor(el.headerFill)?.slice(0, 7)
+      if (headerRow && rows[0]) {
+        for (const cell of rows[0]) {
+          if (headerFill && !cell.fill) cell.fill = headerFill
+          cell.paragraphs = cell.paragraphs.map((p) => ({
+            ...p,
+            runs: p.runs.map((run) => (run.bold === undefined ? { ...run, bold: true } : run)),
+          }))
+        }
+      }
       if (
         !rows.some((row) =>
           row.some((c) => c.paragraphs.some((p) => p.runs.some((r) => r.text.trim()))),
@@ -696,6 +745,10 @@ export function parsePageSpecObject(
                 },
               }
             : {}),
+          ...(bandedRows ? { bandedRows: true } : {}),
+          ...(bandFill ? { bandFill } : {}),
+          ...(headerRow ? { headerRow: true } : {}),
+          ...(headerFill ? { headerFill } : {}),
         },
         i,
       )
@@ -767,6 +820,21 @@ export function parsePageSpecObject(
         typeof el.numberFormat === 'string' ? el.numberFormat.trim().slice(0, 60) : ''
       const isBar = HORIZONTAL_KINDS.has(kind) || kind === 'comboBarLine'
       const isLine = kind === 'line' || kind === 'comboBarLine'
+      if (CHARTEX_SINGLE_SERIES.has(kind) && series.length !== 1) {
+        warnings.push(`element ${i}: chart "${kind}" takes exactly one series`)
+      }
+      if (CHARTEX_POSITIVE.has(kind) && series.some((s) => s.values.some((v) => !(v >= 0)))) {
+        warnings.push(`element ${i}: chart "${kind}" needs non-negative values`)
+      }
+      if (
+        kind === 'boxWhisker' &&
+        series.length === 1 &&
+        new Set(categories).size === categories.length
+      ) {
+        warnings.push(
+          `element ${i}: chart "boxWhisker" needs repeated category labels (several observations per category)`,
+        )
+      }
       charts += 1
       keep(
         {

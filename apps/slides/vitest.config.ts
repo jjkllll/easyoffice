@@ -87,6 +87,10 @@ export default defineConfig({
         here,
         '../../packages/pipelines/src/slides/outline.ts',
       ),
+      '@easyoffice/pipelines/slides/style-presets': resolve(
+        here,
+        '../../packages/pipelines/src/slides/style-presets.ts',
+      ),
       '@easyoffice/pipelines/slides': resolve(here, '../../packages/pipelines/src/slides/index.ts'),
       '@easyoffice/docx-engine/metafile': resolve(
         here,

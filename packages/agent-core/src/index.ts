@@ -10,11 +10,12 @@ export type {
   AgentToolResult,
   AgentTransport,
   MindMapTreeNode,
+  PreRouteExecution,
   ToolDisplay,
   ToolExecution,
 } from './types'
 export { addTokenUsage } from './types'
-export { composeSkills } from './skill'
+export { composeSkills, withExtraTool } from './skill'
 export { withAttachedSkills, type AttachedSkill } from './attached-skills'
 export { createKnowledgeBaseSkill, formatKbSize } from './knowledge-base-skill'
 export type { KnowledgeBaseDeps, KbFileInfo, KbSearchHit, KbReadPage } from './knowledge-base-skill'
@@ -72,4 +73,11 @@ export type {
 export { createIpcTransport, IPC_STREAM_SILENCE_TIMEOUT_MS } from './electron-transport'
 export { streamText } from './stream-text'
 export type { StreamTextOptions, StreamTextOutcome } from './stream-text'
+export { decisionBridge, preRouteDecision, preRouteWithDecision } from './decision-route'
+export type {
+  DecisionBridge,
+  DecisionRouteResult,
+  DecisionSkillExecution,
+  DecisionSkillTool,
+} from './decision-route'
 export type { IpcStreamChunk, IpcStreamStart, IpcTransportOptions } from './electron-transport'

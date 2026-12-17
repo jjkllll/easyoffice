@@ -114,6 +114,19 @@ export type VoiceModelFamily =
   | 'punctuation'
   | 'funasr'
 
+/**
+ * A domestic file-by-file mirror of an archive (ModelScope). Same weights, but
+ * a domestic connection downloads it at LAN-ish speed instead of the ~0.1 MB/s
+ * a GitHub release asset or its proxy manages from China. Only the runtime
+ * (int8) files are listed, so the mirror route also pulls a fraction of the
+ * 1 GB archive.
+ */
+export interface VoiceModelMirror {
+  kind: 'modelscope'
+  repo: string
+  files: { path: string; sizeBytes?: number }[]
+}
+
 export interface VoiceModelMeta {
   id: string
   /** English name; the pane localizes the role/status text around it */
@@ -127,6 +140,8 @@ export interface VoiceModelMeta {
   source: VoiceModelSource
   /** checked download size, or null until it is measured */
   archiveBytes: number | null
+  /** domestic mirror of the same weights, used by the 'cn'/auto route */
+  mirror?: VoiceModelMirror
 }
 
 const GITHUB_RELEASE_BASE = 'https://github.com/k2-fsa/sherpa-onnx/releases/download'
@@ -146,6 +161,15 @@ export const VOICE_MODEL_CATALOG: readonly VoiceModelMeta[] = [
       archive: 'sherpa-onnx-streaming-paraformer-bilingual-zh-en.tar.bz2',
     },
     archiveBytes: 998_800_000,
+    mirror: {
+      kind: 'modelscope',
+      repo: 'pengzhendong/sherpa-onnx-streaming-paraformer-bilingual-zh-en',
+      files: [
+        { path: 'encoder.int8.onnx', sizeBytes: 165_462_184 },
+        { path: 'decoder.int8.onnx', sizeBytes: 71_664_561 },
+        { path: 'tokens.txt', sizeBytes: 75_756 },
+      ],
+    },
   },
   {
     id: 'paraformer-stream-zh-yue-en',
@@ -191,6 +215,14 @@ export const VOICE_MODEL_CATALOG: readonly VoiceModelMeta[] = [
       archive: 'sherpa-onnx-paraformer-zh-2024-03-09.tar.bz2',
     },
     archiveBytes: null,
+    mirror: {
+      kind: 'modelscope',
+      repo: 'pengzhendong/sherpa-onnx-paraformer-zh',
+      files: [
+        { path: 'model.int8.onnx', sizeBytes: 227_343_000 },
+        { path: 'tokens.txt', sizeBytes: 75_756 },
+      ],
+    },
   },
 ]
 

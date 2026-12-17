@@ -1345,6 +1345,7 @@ export const vi = {
   appAllowEditRanges: 'Cho phép chỉnh sửa các vùng',
   appGroupClipboard: 'Bảng nhớ tạm',
   appPaste: 'Dán',
+  appOpen: 'Mở',
   appPasteTitle: 'Dán ⌘V',
   appPasteSpecial: 'Dán đặc biệt',
   appPasteSpecialTitle: 'Chỉ dán giá trị, công thức hoặc định dạng',

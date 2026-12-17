@@ -9,8 +9,11 @@ export type {
   AiProviderId,
   AiProviderMeta,
   AiSettings,
+  AiLocalDecisionSettings,
+  AiLocalDownloadSource,
   AiLocalLlmSettings,
   AiLocalPriority,
+  AiLocalRoute,
   CodexModelCatalog,
 } from './types'
 export {
@@ -88,6 +91,7 @@ export type {
   AiVoiceSettings,
   VoiceModelFamily,
   VoiceModelMeta,
+  VoiceModelMirror,
   VoiceModelRelease,
   VoiceModelRole,
   VoiceModelRuntime,

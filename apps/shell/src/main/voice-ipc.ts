@@ -50,7 +50,7 @@ import { preloadLocalEngine, transcribeLocally, VoiceEngineError } from './voice
 import { LocalStreamingSession } from './streaming-session'
 import { downloadResumable } from './resumable-download'
 import { extractTarBz2 } from './archive-extract'
-import { lastProbe, resolveDownloadRoute, routeUrl } from './voice-mirror'
+import { lastProbe, resolveVoiceRoute, routeUrl } from './voice-mirror'
 import { HOME_CHANNELS } from '../shared/home-api'
 import type {
   VoiceCatalogSnapshot,
@@ -186,11 +186,12 @@ async function fetchInto(
   model: VoiceModelMeta,
   signal: AbortSignal,
   baseBytes: number,
+  totalBytes = voiceModelDownloadBytes(model),
 ): Promise<number> {
   return downloadResumable(url, target, {
     signal,
     baseBytes,
-    modelBytes: voiceModelDownloadBytes(model),
+    modelBytes: totalBytes,
     onProgress: (progress) =>
       broadcast(HOME_CHANNELS.voiceProgress, {
         modelId: model.id,
@@ -209,13 +210,37 @@ async function stageArchive(
   downloadSource?: VoiceDownloadSource,
 ): Promise<string> {
   if (model.source.kind !== 'archive') throw new Error('model is not an archive')
+  const source = downloadSource ?? readSettings().voice?.local.downloadSource ?? 'auto'
+  const direct = voiceModelArchiveUrl(model)
+  const mirror = model.mirror
+  // Domestic networks download the ModelScope mirror at tens of MB/s; the
+  // GitHub archive (even through a proxy) crawls at ~0.1 MB/s for ~1 GB.
+  if (mirror) {
+    const mirrorProbeUrl = voiceModelFileUrl(mirror.repo, mirror.files[0]?.path ?? '')
+    const { route } = await resolveVoiceRoute({ archiveUrl: direct, mirrorProbeUrl, source })
+    if (route === 'modelscope') {
+      try {
+        return await stageModelScope(model, staging, signal, mirror)
+      } catch (error) {
+        if (signal.aborted) throw error
+        // the mirror probed fast but the transfer failed: fall back to the archive
+        console.warn(`[voice] mirror failed, falling back to the archive: ${String(error)}`)
+      }
+    }
+  }
   const archivePath = join(staging, model.source.archive)
   // a complete archive from an earlier attempt (extraction failed) is reused
   if (!existsSync(archivePath)) {
-    const source = downloadSource ?? readSettings().voice?.local.downloadSource ?? 'auto'
-    const direct = voiceModelArchiveUrl(model)
-    const { route } = await resolveDownloadRoute(direct, source)
-    await fetchInto(routeUrl(direct, route), archivePath, model, signal, 0)
+    const { route } = await resolveVoiceRoute({ archiveUrl: direct, source })
+    const archiveRoute = route === 'cn' ? 'cn' : 'github'
+    await fetchInto(
+      routeUrl(direct, archiveRoute),
+      archivePath,
+      model,
+      signal,
+      0,
+      model.archiveBytes ?? 0,
+    )
   }
   if (signal.aborted) throw new DOMException('aborted', 'AbortError')
   broadcast(HOME_CHANNELS.voiceProgress, {
@@ -231,15 +256,16 @@ async function stageArchive(
   return root
 }
 
-/** Fetches a ModelScope model file by file (the FunASR native layout, and our GitHub mirror). */
+/** Fetches a ModelScope model file by file (the FunASR native layout, and our domestic mirror). */
 async function stageModelScope(
   model: VoiceModelMeta,
   staging: string,
   signal: AbortSignal,
+  source: { repo: string; files: { path: string; sizeBytes?: number }[] },
 ): Promise<string> {
-  if (model.source.kind !== 'modelscope') throw new Error('model is not a ModelScope repo')
   let base = 0
-  for (const file of model.source.files) {
+  const total = source.files.reduce((sum, file) => sum + (file.sizeBytes ?? 0), 0)
+  for (const file of source.files) {
     if (signal.aborted) throw new DOMException('aborted', 'AbortError')
     const target = join(staging, file.path)
     mkdirSync(dirname(target), { recursive: true })
@@ -249,11 +275,12 @@ async function stageModelScope(
       continue
     }
     base += await fetchInto(
-      voiceModelFileUrl(model.source.repo, file.path),
+      voiceModelFileUrl(source.repo, file.path),
       target,
       model,
       signal,
       base,
+      total,
     )
   }
   return staging
@@ -271,7 +298,7 @@ async function installModel(
     const root =
       model.source.kind === 'archive'
         ? await stageArchive(model, staging, signal, downloadSource)
-        : await stageModelScope(model, staging, signal)
+        : await stageModelScope(model, staging, signal, model.source)
     if (!voiceModelLooksInstalled(model.role, walk(root).files, model.runtime)) {
       throw new Error('downloaded files did not match the expected model layout')
     }

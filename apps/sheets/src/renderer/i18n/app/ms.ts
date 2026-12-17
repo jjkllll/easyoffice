@@ -1356,6 +1356,7 @@ export const ms = {
   appAllowEditRanges: 'Benarkan Edit Julat',
   appGroupClipboard: 'Papan Klip',
   appPaste: 'Tampal',
+  appOpen: 'Buka',
   appPasteTitle: 'Tampal ⌘V',
   appPasteSpecial: 'Tampal Istimewa',
   appPasteSpecialTitle: 'Tampal nilai, formula atau pemformatan sahaja',

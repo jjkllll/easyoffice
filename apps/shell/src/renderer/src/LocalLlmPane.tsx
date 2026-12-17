@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   LLM_CATALOG,
   budgetFor,
+  isValidMirrorBase,
   recommend,
   type DownloadSource,
   type MachineProfile,
@@ -11,8 +12,9 @@ import {
 } from '../../../../../packages/local-models/src'
 import type { TFunc } from './locale'
 import type { AiLocalPriority } from '@easyoffice/ai-provider/browser'
+import { DownloadAlert, useDownloadAlert } from './local-models-alert'
 import { llmFill, llmLabels } from './llm-labels'
-import { LlmModelList } from './LlmModelList'
+import { ModelRowList } from './LlmModelList'
 
 type LocalPriority = AiLocalPriority
 
@@ -21,13 +23,6 @@ type LocalPriority = AiLocalPriority
  * same manifest the downloader uses, so the page never claims "unsupported"
  * while a verified build exists for the platform.
  */
-
-const KINDS = [
-  { id: 'llm', label: 'LLM', port: 18321 },
-  { id: 'asr', label: 'Speech', port: 18322 },
-  { id: 'matting', label: 'Cutout', port: 18323 },
-  { id: 'image', label: 'Image', port: 18324 },
-] as const
 
 interface ProgressEvent {
   modelId: string
@@ -40,7 +35,9 @@ interface ProgressEvent {
 interface LocalModelsApi {
   machine(): Promise<MachineProfile>
   reprobe(): Promise<MachineProfile>
-  installed(): Promise<Array<{ id: string; label: string; sizeGB: number }>>
+  installed(): Promise<
+    Array<{ id: string; label: string; sizeGB: number; decisionCapable?: boolean }>
+  >
   probeSources(modelId?: string): Promise<SourceProbe>
   download(modelId: string, source?: string, mirrorBase?: string): Promise<{ ok: boolean }>
   cancelDownload(modelId?: string): Promise<void>
@@ -53,8 +50,14 @@ interface LocalModelsApi {
     context?: number
     threads?: number
     gpuLayers?: number
-  }): Promise<{ baseUrl: string; apiKey: string; alias: string }>
-  stopRuntime(): Promise<void>
+  }): Promise<{
+    baseUrl: string
+    apiKey: string
+    alias: string
+    context?: number
+    evicted?: 'chat' | 'decision'
+  }>
+  stopRuntime(role?: 'chat' | 'decision'): Promise<void>
   runtimeLog(): Promise<string[]>
   runtimeInfo(): Promise<{ available: boolean; url: string; sizeHint: string; installed: boolean }>
   fetchRuntime(): Promise<{ ok: boolean; path?: string; error?: string }>
@@ -68,7 +71,7 @@ interface LocalModelsApi {
   active(): Promise<string>
   setActive(modelId: string): Promise<string>
   endpoint(): Promise<{ baseUrl: string; apiKey: string; model: string; running: boolean }>
-  test(input: { modelId: string; context?: number }): Promise<{
+  test(input: { modelId: string; context?: number; role?: 'chat' | 'decision' }): Promise<{
     ok: boolean
     stages: Array<{ stage: 'runtime' | 'connect' | 'chat'; ok: boolean; detail: string }>
   }>
@@ -80,6 +83,7 @@ interface RuntimeStatus {
   path: string
   version: string | null
   running: boolean
+  roles?: Array<'chat' | 'decision'>
   port: number
   modelId: string | null
   logTail: string[]
@@ -102,15 +106,25 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
   const [runtimeInfo, setRuntimeInfo] = useState<{ available: boolean } | null>(null)
   const [machine, setMachine] = useState<MachineProfile | null>(null)
   const [probing, setProbing] = useState(false)
-  const [installed] = useState<Array<{ id: string; label: string; sizeGB: number }>>([])
+  const [installed, setInstalled] = useState<
+    Array<{ id: string; label: string; sizeGB: number; decisionCapable?: boolean }>
+  >([])
+  const [activeModelId, setActiveModelId] = useState('')
+  const [runtimeModelId, setRuntimeModelId] = useState('')
+  const [starting, setStarting] = useState(false)
+  const [stopping, setStopping] = useState(false)
   const [source, setSource] = useState<DownloadSource>('auto')
   const [mirrorBase, setMirrorBase] = useState('')
   const [probeResult, setProbeResult] = useState<SourceProbe | null>(null)
   const [testing, setTesting] = useState(false)
   const [progress, setProgress] = useState<ProgressEvent | null>(null)
+  const failure = useDownloadAlert()
   const [notice, setNotice] = useState<string | null>(null)
   const [runtime, setRuntime] = useState<RuntimeStatus | null>(null)
   const [priority, setPriority] = useState<LocalPriority>('local-first')
+  const [dirty, setDirty] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [measured, setMeasured] = useState<Record<string, number>>({})
   const [execPath, setExecPath] = useState('')
   const [autoStart, setAutoStartEnabled] = useState(false)
@@ -138,6 +152,8 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
     setProbing(true)
     try {
       setMachine(reprobe ? await bridge.reprobe() : await bridge.machine())
+      setInstalled(await bridge.installed())
+      setActiveModelId(await bridge.active())
       setRuntime(await bridge.runtimeStatus())
       setRuntimeInfo(await bridge.runtimeInfo())
       setMeasured(await bridge.measured())
@@ -148,7 +164,12 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
 
   useEffect(() => {
     void window.aiOffice?.getAiSettings?.().then((settings) => {
-      if (settings?.localLlm?.priority) setPriority(settings.localLlm.priority)
+      const local = settings?.localLlm
+      if (local?.priority) setPriority(local.priority)
+      if (local?.downloadSource) setSource(local.downloadSource as DownloadSource)
+      if (local?.mirrorBase) setMirrorBase(local.mirrorBase)
+      setDirty(false)
+      setSaved(false)
     })
   }, [])
 
@@ -168,7 +189,7 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
 
   useEffect(() => {
     void load()
-  }, [load])
+  }, [load, failure])
 
   useEffect(() => {
     const bridge = api()
@@ -184,7 +205,7 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
         setFetching(null)
       }
     })
-  }, [load])
+  }, [load, failure])
 
   useEffect(() => {
     const bridge = api()
@@ -199,16 +220,73 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
           .then((current) => (current ? undefined : bridge.setActive(event.modelId)))
         void load()
       } else if (event.phase === 'error') {
-        setNotice(event.error ?? 'download failed')
+        failure.onEvent(event)
       }
     })
-  }, [load])
+  }, [load, failure])
+
+  const touch = (): void => {
+    setDirty(true)
+    setSaved(false)
+  }
+
+  const save = async (): Promise<void> => {
+    setSaving(true)
+    setNotice(null)
+    try {
+      const office = window.aiOffice
+      if (!office?.getAiSettings || !office.setAiSettings) {
+        throw new Error('当前窗口无法保存设置（宿主不可用）')
+      }
+      if (source === 'mirror' && !isValidMirrorBase(mirrorBase)) {
+        throw new Error('请填写有效的自定义镜像地址（http/https URL，不带账号或查询参数）')
+      }
+      const settings = await office.getAiSettings()
+      await office.setAiSettings({
+        ...settings,
+        localLlm: {
+          ...settings.localLlm,
+          priority,
+          downloadSource: source,
+          mirrorBase: mirrorBase.trim(),
+        },
+      })
+      const bridge = api()
+      if (bridge) {
+        await bridge.setAutoStart(autoStart)
+        const path = execPath.trim()
+        if (path) await bridge.setRuntimeConfig({ execPath: path })
+        setRuntime(await bridge.runtimeStatus())
+      }
+      setDirty(false)
+      setSaved(true)
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : String(error))
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const rec: Recommendation | null = useMemo(
     () => (machine ? recommend(machine, LLM_CATALOG, measured) : null),
     [machine, measured],
   )
   const budget = useMemo(() => (machine ? budgetFor(machine) : null), [machine])
+  const installedChatModels = useMemo(
+    () => installed.filter((entry) => entry.decisionCapable !== true),
+    [installed],
+  )
+  const chatRunning = runtime?.roles ? runtime.roles.includes('chat') : runtime?.running === true
+
+  useEffect(() => {
+    if (installedChatModels.some((entry) => entry.id === runtimeModelId)) return
+    const next =
+      installedChatModels.find((entry) => entry.id === activeModelId)?.id ??
+      installedChatModels[0]?.id ??
+      ''
+    setRuntimeModelId(next)
+  }, [activeModelId, installedChatModels, runtimeModelId])
+
   const isInstalled = (id: string): boolean => installed.some((entry) => entry.id === id)
   const downloading =
     progress &&
@@ -223,14 +301,37 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
     const bridge = api()
     if (!bridge) return
     setNotice(null)
+    setStarting(true)
+    setTestResult(null)
     try {
-      const started = await bridge.startRuntime({ modelId, context: 16_384 })
+      const started = await bridge.startRuntime({ modelId })
       await bridge.setActive(modelId)
+      setActiveModelId(modelId)
       // main writes the endpoint on start, so pickers see it; this is the fallback
       void started
       setRuntime(await bridge.runtimeStatus())
+      if (started.evicted === 'decision') {
+        setNotice('已停止自动启动的决策模型以释放内存，本地模型已启动。')
+      }
     } catch (error) {
       setNotice(error instanceof Error ? error.message : String(error))
+    } finally {
+      setStarting(false)
+    }
+  }
+
+  const stopModel = async (): Promise<void> => {
+    const bridge = api()
+    if (!bridge) return
+    setNotice(null)
+    setStopping(true)
+    try {
+      await bridge.stopRuntime('chat')
+      setRuntime(await bridge.runtimeStatus())
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : String(error))
+    } finally {
+      setStopping(false)
     }
   }
 
@@ -241,7 +342,7 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
     setTestingRuntime(true)
     setTestResult(null)
     try {
-      const result = await bridge.test({ modelId, context: 16_384 })
+      const result = await bridge.test({ modelId })
       setTestResult(result.stages)
       setRuntime(await bridge.runtimeStatus())
     } catch (error) {
@@ -270,6 +371,44 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
 
   return (
     <div className="set-llm">
+      <div className="set-pane-head">
+        <h3 className="set-pane-title">{t('llmTabLocal')}</h3>
+        <div className="set-pane-actions">
+          {saved && !dirty && <span className="set-llm-primary-meta">{t('setAiSaved')}</span>}
+          <button
+            type="button"
+            className="set-btn primary"
+            disabled={!dirty || saving}
+            onClick={() => void save()}
+          >
+            {t('setAiSave')}
+          </button>
+        </div>
+      </div>
+      {failure.alert && (
+        <DownloadAlert
+          alert={failure.alert}
+          onDismiss={failure.dismiss}
+          onChangeFolder={() => {
+            failure.dismiss()
+            void (
+              api() as unknown as {
+                pickModelsDir?: () => Promise<{ ok: boolean }>
+              }
+            )
+              ?.pickModelsDir?.()
+              .then((result: { ok: boolean; oldModels?: number; oldRoot?: string } | undefined) => {
+                if (!result?.ok) return
+                void load()
+                if ((result.oldModels ?? 0) > 0) {
+                  setNotice(
+                    `模型目录已更改；旧目录还有 ${result.oldModels} 个模型未自动迁移${result.oldRoot ? `（${result.oldRoot}）` : ''}，请从旧目录复制过来或重新下载。`,
+                  )
+                }
+              })
+          }}
+        />
+      )}
       <section className="set-llm-card">
         <div className="set-llm-card-head">
           <h3>{labels.machine}</h3>
@@ -403,7 +542,10 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
           <select
             className="set-llm-select"
             value={source}
-            onChange={(event) => setSource(event.target.value as DownloadSource)}
+            onChange={(event) => {
+              setSource(event.target.value as DownloadSource)
+              touch()
+            }}
           >
             <option value="auto">{labels.sourceAuto}</option>
             <option value="modelscope">{labels.sourceModelscope}</option>
@@ -415,7 +557,10 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
               className="set-llm-input"
               placeholder="https://…"
               value={mirrorBase}
-              onChange={(event) => setMirrorBase(event.target.value)}
+              onChange={(event) => {
+                setMirrorBase(event.target.value)
+                touch()
+              }}
             />
           )}
         </div>
@@ -441,26 +586,18 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
       <section className="set-llm-card">
         <div className="set-llm-card-head">
           <h3>{labels.runtime}</h3>
-          <span className={`set-llm-badge${runtime?.running ? ' ok' : ''}`}>
-            {runtime?.running
-              ? labels.running
-              : runtime?.source === 'missing'
-                ? labels.runtimeMissing
-                : labels.stopped}
+          <span className={`set-llm-badge${chatRunning ? ' ok' : ''}`}>
+            {starting
+              ? labels.starting
+              : stopping
+                ? labels.stopping
+                : chatRunning
+                  ? labels.running
+                  : runtime?.source === 'missing'
+                    ? labels.runtimeMissing
+                    : labels.stopped}
           </span>
           {runtime?.version && <span className="set-llm-primary-meta">{runtime.version}</span>}
-          <button
-            type="button"
-            className="set-llm-btn"
-            disabled={!runtime?.running}
-            onClick={() =>
-              void api()
-                ?.stopRuntime()
-                .then(() => void load())
-            }
-          >
-            {labels.stop}
-          </button>
         </div>
         {runtime?.source === 'missing' && (
           <div className="set-llm-row">
@@ -506,7 +643,10 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
             className="set-llm-input"
             placeholder={runtime?.path || labels.runtimeHint}
             value={execPath}
-            onChange={(event) => setExecPath(event.target.value)}
+            onChange={(event) => {
+              setExecPath(event.target.value)
+              touch()
+            }}
           />
           <button
             type="button"
@@ -554,35 +694,63 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
             type="checkbox"
             checked={autoStart}
             onChange={(event) => {
-              const next = event.target.checked
-              setAutoStartEnabled(next)
-              void api()?.setAutoStart(next)
+              setAutoStartEnabled(event.target.checked)
+              touch()
             }}
           />
           <span>{labels.autoStart}</span>
         </label>
         <p className="set-llm-note">{labels.autoStartHint}</p>
 
-        {rec?.primary && (
-          <div className="set-llm-row">
-            <button
-              type="button"
-              className="set-llm-btn primary"
-              disabled={!isInstalled(rec.primary.spec.id) || runtime?.running === true}
-              onClick={() => void startModel(rec.primary!.spec.id)}
-            >
-              {labels.start}
-            </button>
-            <button
-              type="button"
-              className="set-llm-btn"
-              disabled={testingRuntime || !isInstalled(rec.primary.spec.id)}
-              onClick={() => void runTest(rec.primary!.spec.id)}
-            >
-              {testingRuntime ? labels.testing : labels.test}
-            </button>
-          </div>
-        )}
+        <div className="set-llm-row">
+          <select
+            className="set-llm-select"
+            aria-label={labels.installedModels}
+            value={runtimeModelId}
+            disabled={starting || stopping || testingRuntime}
+            onChange={(event) => {
+              setRuntimeModelId(event.target.value)
+              setTestResult(null)
+            }}
+          >
+            {installedChatModels.length === 0 ? (
+              <option value="">{labels.noInstalled}</option>
+            ) : (
+              installedChatModels.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.label} · {llmFill(labels.downloadSize, { n: entry.sizeGB })}
+                </option>
+              ))
+            )}
+          </select>
+          <button
+            type="button"
+            className="set-llm-btn primary"
+            disabled={!runtimeModelId || chatRunning || starting || stopping || testingRuntime}
+            onClick={() => void startModel(runtimeModelId)}
+          >
+            {starting && <span className="set-ai-spin" aria-hidden="true" />}
+            {starting ? labels.starting : labels.start}
+          </button>
+          <button
+            type="button"
+            className="set-llm-btn"
+            disabled={!chatRunning || stopping || starting}
+            onClick={() => void stopModel()}
+          >
+            {stopping && <span className="set-ai-spin" aria-hidden="true" />}
+            {stopping ? labels.stopping : labels.stop}
+          </button>
+          <button
+            type="button"
+            className="set-llm-btn"
+            disabled={!runtimeModelId || testingRuntime || starting || stopping}
+            onClick={() => void runTest(runtimeModelId)}
+          >
+            {testingRuntime && <span className="set-ai-spin" aria-hidden="true" />}
+            {testingRuntime ? labels.testing : labels.test}
+          </button>
+        </div>
 
         {testResult && (
           <ul className="set-llm-models">
@@ -616,7 +784,7 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
         <div className="set-llm-card-head">
           <h3>{labels.installedModels}</h3>
         </div>
-        <LlmModelList />
+        <ModelRowList catalog={LLM_CATALOG} role="chat" scrollable />
       </section>
 
       <section className="set-llm-card">
@@ -628,14 +796,8 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
             className="set-llm-select"
             value={priority}
             onChange={(event) => {
-              const next = event.target.value as LocalPriority
-              setPriority(next)
-              void (async () => {
-                const office = window.aiOffice
-                if (!office?.getAiSettings || !office.setAiSettings) return
-                const settings = await office.getAiSettings()
-                await office.setAiSettings({ ...settings, localLlm: { priority: next } })
-              })()
+              setPriority(event.target.value as LocalPriority)
+              touch()
             }}
           >
             <option value="cloud-only">{labels.priorityCloudOnly}</option>
@@ -645,23 +807,6 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
           </select>
         </div>
         <p className="set-llm-note">{labels.priorityHint[priority] ?? labels.priorityNote}</p>
-      </section>
-
-      <section className="set-llm-card">
-        <div className="set-llm-card-head">
-          <h3>{labels.kinds}</h3>
-        </div>
-        <ul className="set-llm-kinds">
-          {KINDS.map((kind) => (
-            <li key={kind.id} className="set-llm-kind">
-              <span className="set-llm-kind-name">{kind.label}</span>
-              <span className="set-llm-kind-meta">
-                models/{kind.id} · :{kind.port}
-              </span>
-              <span className="set-llm-kind-state">{labels.comingSoon}</span>
-            </li>
-          ))}
-        </ul>
       </section>
     </div>
   )

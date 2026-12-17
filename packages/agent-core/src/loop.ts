@@ -9,6 +9,7 @@ import type {
   AgentToolDef,
   AgentToolResult,
   AgentTransport,
+  PreRouteExecution,
   ToolExecution,
 } from './types'
 
@@ -77,6 +78,16 @@ export interface AgentLoopOptions<TSnapshot = unknown> {
   now?(): number
   /** appended to the system prompt each turn (e.g. reply-language directive following the UI language) */
   systemSuffix?(): string
+  /**
+   * Zero-LLM pre-route (local decision model). Returning a handled execution
+   * finishes the run without calling the transport; null/throw falls through
+   * to the normal LLM path.
+   */
+  preRoute?(
+    instruction: string,
+    signal?: AbortSignal,
+    captureSnapshot?: () => unknown,
+  ): Promise<PreRouteExecution | null> | PreRouteExecution | null
 }
 
 const COMPACT_MAX_BYTES = 256 * 1024
@@ -662,7 +673,7 @@ export class AgentLoop<TSnapshot = unknown> {
         text: this.formatUser(instruction, context),
         ...(images?.length ? { images } : {}),
       }
-      void this.beginRun(userMsg, context ? instruction : null)
+      void this.beginRun(userMsg, context ? instruction : null, instruction, images?.length ?? 0)
     } catch (err) {
       this.failRun(err instanceof Error ? err.message : String(err))
     }
@@ -708,22 +719,8 @@ export class AgentLoop<TSnapshot = unknown> {
     return this.options.now?.() ?? Date.now()
   }
 
-  /** Compact (if needed), push the user message, then start the turn. Compaction failure doesn't block the run. */
-  private async beginRun(userMsg: AgentMessage, instruction: string | null): Promise<void> {
-    const generation = this.generation
-    // reset before compaction so the summary turn's billing folds into this run
-    this.runUsage = null
-    try {
-      await this.maybeCompact()
-    } catch {
-      // Proceed with the run even if compaction fails (an over-budget history only costs more, it's still correct)
-    }
-    if (generation !== this.generation) return // reset during compaction
-    if (this.cancelled) {
-      this.running = false
-      this.options.events?.onDone?.({ text: '', cancelled: true, turnLimit: false })
-      return
-    }
+  /** Common history bookkeeping for the user message that opens a run. */
+  private pushRunUser(userMsg: AgentMessage, instruction: string | null): AgentMessage {
     // Leftover unanswered user message (a previous run failed before replying):
     // drop it so the model never sees two adjacent user turns as one combined instruction
     while (this.history.at(-1)?.role === 'user') this.history.pop()
@@ -739,6 +736,103 @@ export class AgentLoop<TSnapshot = unknown> {
     this.runUserMsg = userMsg
     if (instruction !== null) this.staleContexts.push({ msg: userMsg, instruction })
     this.history.push(userMsg)
+    return userMsg
+  }
+
+  /**
+   * Ask the optional zero-LLM pre-route before anything is sent to the model.
+   * A handled result emits the same tool/run events as a normal single-tool
+   * turn, persists the exchange in history, and finishes without a transport
+   * call. null/throw means "keep the existing LLM path".
+   */
+  private async tryPreRoute(
+    rawInstruction: string,
+    userMsg: AgentMessage,
+    instruction: string | null,
+    generation: number,
+  ): Promise<boolean> {
+    if (!this.options.preRoute || this.cancelled) return false
+    let pre: PreRouteExecution | null = null
+    const captureSnapshot = this.options.captureSnapshot
+      ? (): unknown => this.options.captureSnapshot!()
+      : undefined
+    try {
+      pre = await this.options.preRoute(
+        rawInstruction,
+        this.abortController?.signal,
+        captureSnapshot,
+      )
+    } catch {
+      return false
+    }
+    if (generation !== this.generation) return true
+    if (this.cancelled) {
+      this.running = false
+      this.options.events?.onDone?.({ text: '', cancelled: true, turnLimit: false })
+      return true
+    }
+    if (!pre) return false
+    this.pushRunUser(userMsg, instruction)
+    const call: AgentToolCall = {
+      id: 'preroute',
+      name: pre.toolName ?? 'decide',
+      input: { intent: rawInstruction },
+    }
+    const execution: ToolExecution = {
+      output: pre.output,
+      summary: pre.summary ?? call.name,
+      ...(pre.isError ? { isError: true } : {}),
+      ...(pre.mutated ? { mutated: true } : {}),
+    }
+    this.executedCalls.push({ name: call.name, ok: !pre.isError })
+    this.options.events?.onToolStart?.(call)
+    this.options.events?.onToolExecuted?.({
+      call,
+      execution,
+      ...(pre.snapshotBefore !== undefined
+        ? { snapshotBefore: pre.snapshotBefore as TSnapshot }
+        : {}),
+    })
+    this.history.push({ role: 'assistant', text: pre.output || COMPLETED_VIA_TOOLS_TEXT })
+    this.running = false
+    this.runUserMsg = null
+    this.options.events?.onDone?.({
+      text: pre.output,
+      cancelled: false,
+      turnLimit: false,
+    })
+    return true
+  }
+
+  /** Compact (if needed), push the user message, then start the turn. Compaction failure doesn't block the run. */
+  private async beginRun(
+    userMsg: AgentMessage,
+    instruction: string | null,
+    rawInstruction: string,
+    imageCount: number,
+  ): Promise<void> {
+    const generation = this.generation
+    // reset before compaction so the summary turn's billing folds into this run
+    this.runUsage = null
+    if (
+      imageCount === 0 &&
+      (await this.tryPreRoute(rawInstruction, userMsg, instruction, generation))
+    ) {
+      return
+    }
+    if (generation !== this.generation) return
+    try {
+      await this.maybeCompact()
+    } catch {
+      // Proceed with the run even if compaction fails (an over-budget history only costs more, it's still correct)
+    }
+    if (generation !== this.generation) return // reset during compaction
+    if (this.cancelled) {
+      this.running = false
+      this.options.events?.onDone?.({ text: '', cancelled: true, turnLimit: false })
+      return
+    }
+    userMsg = this.pushRunUser(userMsg, instruction)
     this.startTurn()
   }
 

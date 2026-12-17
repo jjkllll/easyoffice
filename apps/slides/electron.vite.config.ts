@@ -81,6 +81,10 @@ const workspaceAlias = {
     here,
     '../../packages/pipelines/src/slides/outline.ts',
   ),
+  '@easyoffice/pipelines/slides/style-presets': resolve(
+    here,
+    '../../packages/pipelines/src/slides/style-presets.ts',
+  ),
   '@easyoffice/pipelines/slides': resolve(here, '../../packages/pipelines/src/slides/index.ts'),
   // Metafile (EMF/WMF) rasterizer shared with the docs engine (renderer-only: needs canvas)
   '@easyoffice/docx-engine/metafile': resolve(here, '../../packages/docx-engine/src/metafile.ts'),

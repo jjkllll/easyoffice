@@ -1392,6 +1392,7 @@ export const nl = {
   appAllowEditRanges: 'Bewerken van bereiken toestaan',
   appGroupClipboard: 'Klembord',
   appPaste: 'Plakken',
+  appOpen: 'Openen',
   appPasteTitle: 'Plakken ⌘V',
   appPasteSpecial: 'Plakken speciaal',
   appPasteSpecialTitle: 'Alleen waarden, formules of opmaak plakken',

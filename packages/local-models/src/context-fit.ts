@@ -29,7 +29,10 @@ function round(n: number): number {
  * Largest window the budget can hold. The weights and the runtime overhead are
  * paid once; each step is kept only when weights + KV at that step still fit.
  */
-export function fitContextWindow(spec: ContextFitInput, budget: ReturnType<typeof budgetFor>): number {
+export function fitContextWindow(
+  spec: ContextFitInput,
+  budget: ReturnType<typeof budgetFor>,
+): number {
   const ceiling = Math.min(spec.contextTokens, CONTEXT_STEPS[CONTEXT_STEPS.length - 1]!)
   const overhead = 0.8 // GB: the runtime itself, embeddings, compute buffers
   let chosen = CONTEXT_STEPS[0]!
@@ -42,9 +45,6 @@ export function fitContextWindow(spec: ContextFitInput, budget: ReturnType<typeo
 }
 
 /** The window for one model on this machine. */
-export function contextWindowFor(
-  spec: ContextFitInput,
-  machine: MachineProfile,
-): number {
+export function contextWindowFor(spec: ContextFitInput, machine: MachineProfile): number {
   return fitContextWindow(spec, budgetFor(machine))
 }

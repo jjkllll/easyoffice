@@ -4,7 +4,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { LLM_CATALOG } from '../../../../../packages/local-models/src'
-import { llmModelsRoot, modelDir } from './download'
+import { activeConfigPath, llmModelsRoot, modelWeightFile } from './download'
 
 /**
  * llama.cpp server lifecycle. The weights are already on disk; this module
@@ -14,6 +14,11 @@ import { llmModelsRoot, modelDir } from './download'
  */
 
 const HOST = '127.0.0.1'
+/** Reserved band. LLM slots avoid 18322–18324 (speech / cutout / image). */
+const ROLE_PORTS: Record<'chat' | 'decision', number[]> = {
+  chat: [18321, 18326, 18327],
+  decision: [18325],
+}
 const DEFAULT_PORT = 18321
 const START_TIMEOUT_MS = 180_000
 const VERSION_TIMEOUT_MS = 5_000
@@ -27,6 +32,8 @@ export interface RuntimeStatus {
   /** version line reported by the binary, when it answers */
   version: string | null
   running: boolean
+  /** which slots are up right now; a chip is per-slot, so both can be true */
+  roles: Array<'chat' | 'decision'>
   port: number
   modelId: string | null
   /** context window the running server was started with; null when stopped */
@@ -44,11 +51,61 @@ interface Running {
   modelAlias: string
   /** the context window this server runs with */
   context: number
+  /** chat and decision are separate slots */
+  role: 'chat' | 'decision'
+  /** started by auto-start or a lazy router warm-up, so a manual start may evict it */
+  autoStarted: boolean
   logTail: string[]
 }
 
-let running: Running | null = null
-let config = { execPath: '', port: DEFAULT_PORT }
+/** One process per role; chat and decision run side by side. */
+const slots = new Map<'chat' | 'decision', Running>()
+interface RuntimeConfig {
+  execPath: string
+  port: number
+}
+let config: RuntimeConfig | null = null
+
+function runtimeConfigPath(): string {
+  return join(app.getPath('userData'), 'local-models', 'runtime.json')
+}
+
+/** Runtime path/port survive restarts: the settings page has an explicit Save. */
+function readRuntimeConfig(): RuntimeConfig {
+  if (config) return config
+  const fallback: RuntimeConfig = { execPath: '', port: DEFAULT_PORT }
+  try {
+    const raw = JSON.parse(readFileSync(runtimeConfigPath(), 'utf8')) as {
+      execPath?: unknown
+      port?: unknown
+    }
+    config = {
+      execPath: typeof raw.execPath === 'string' ? raw.execPath : '',
+      port:
+        typeof raw.port === 'number' && raw.port >= 1024 && raw.port <= 65_535
+          ? raw.port
+          : DEFAULT_PORT,
+    }
+  } catch {
+    config = fallback
+  }
+  return config
+}
+
+function writeRuntimeConfig(next: RuntimeConfig): void {
+  config = next
+  try {
+    const dir = join(app.getPath('userData'), 'local-models')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(
+      runtimeConfigPath(),
+      JSON.stringify({ execPath: next.execPath, port: next.port }, null, 2),
+      'utf8',
+    )
+  } catch {
+    // an unwritable settings file must not break the running app
+  }
+}
 
 /**
  * Where the runtime lives: `resources/llama/<platform>-<arch>/` when packaged,
@@ -88,8 +145,14 @@ export function resolveRuntime(execPath: string): RuntimeSource {
 }
 
 function runtimeExecutable(): string {
-  if (config.execPath && existsSync(config.execPath)) return config.execPath
+  const cfg = readRuntimeConfig()
+  if (cfg.execPath && existsSync(cfg.execPath)) return cfg.execPath
   return bundledRuntimePath()
+}
+
+/** True when the configured (custom or bundled) llama.cpp executable is present. */
+export function runtimeAvailable(): boolean {
+  return Boolean(runtimeExecutable())
 }
 
 function versionOf(exe: string): Promise<string | null> {
@@ -125,6 +188,7 @@ function versionOf(exe: string): Promise<string | null> {
 }
 
 export async function runtimeStatus(): Promise<RuntimeStatus> {
+  const cfg = readRuntimeConfig()
   const exe = runtimeExecutable()
   if (!exe) {
     return {
@@ -132,43 +196,31 @@ export async function runtimeStatus(): Promise<RuntimeStatus> {
       path: '',
       version: null,
       running: false,
-      port: config.port,
+      roles: [],
+      port: cfg.port,
       modelId: null,
       context: null,
       logTail: [],
     }
   }
   const status: RuntimeStatus = {
-    source: resolveRuntime(config.execPath),
+    source: resolveRuntime(cfg.execPath),
     path: exe,
-    version: running ? null : await versionOf(exe),
-    running: running !== null,
-    port: running?.port ?? config.port,
-    modelId: running?.modelId ?? null,
+    version: slots.size > 0 ? null : await versionOf(exe),
+    running: slots.size > 0,
+    roles: [...slots.keys()],
+    port: [...slots.values()][0]?.port ?? cfg.port,
+    modelId: [...slots.values()][0]?.modelId ?? null,
     // the window the running server was started with: what the app must budget
-    context: running?.context ?? null,
-    logTail: running?.logTail.slice(-8) ?? [],
+    context: [...slots.values()][0]?.context ?? null,
+    logTail: [...slots.values()][0]?.logTail.slice(-8) ?? [],
   }
   return status
 }
 
-/** The .gguf this runtime would load: the active model's first installed file. */
+/** The .gguf this runtime would load (downloaded under the model dir or imported by absolute path). */
 export function installedModelFile(modelId: string): string | null {
-  const dir = modelDir(modelId)
-  try {
-    const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as {
-      files?: unknown
-    }
-    const files = Array.isArray(manifest.files)
-      ? manifest.files.filter((f): f is string => typeof f === 'string')
-      : []
-    const gguf = files.find((file) => file.toLowerCase().endsWith('.gguf'))
-    if (!gguf) return null
-    const path = join(dir, gguf)
-    return existsSync(path) ? path : null
-  } catch {
-    return null
-  }
+  return modelWeightFile(modelId)
 }
 
 /**
@@ -176,6 +228,31 @@ export function installedModelFile(modelId: string): string | null {
  * to survive restarts, or a saved endpoint would stop authenticating after the
  * app relaunches; it is generated once and kept beside the weights (0600).
  */
+/** Is something already answering on this port? */
+async function portInUse(port: number): Promise<boolean> {
+  try {
+    const response = await fetch(`http://${HOST}:${port}/v1/models`, {
+      signal: AbortSignal.timeout(1_200),
+    })
+    return response.status > 0
+  } catch {
+    return false
+  }
+}
+
+/**
+ * First free port for one role. A port taken by something else is not a fatal
+ * error: the runtime moves to the next slot and the endpoint is written with
+ * the port it actually bound, so the picker keeps working.
+ */
+export async function pickPort(role: 'chat' | 'decision', preferred?: number): Promise<number> {
+  const candidates = preferred ? [preferred, ...ROLE_PORTS[role]] : [...ROLE_PORTS[role]]
+  for (const port of candidates) {
+    if (!(await portInUse(port))) return port
+  }
+  throw new Error(`every reserved port for ${role} is busy (${candidates.join(', ')})`)
+}
+
 function apiKey(): string {
   const path = join(app.getPath('userData'), 'models', '.llm-key')
   try {
@@ -231,9 +308,16 @@ export function serverArgs(options: {
   return args
 }
 
-async function waitForServer(port: number, apiKey: string, timeoutMs: number): Promise<void> {
+async function waitForServer(
+  port: number,
+  apiKey: string,
+  timeoutMs: number,
+  failure?: () => string | null,
+): Promise<void> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
+    const failed = failure?.()
+    if (failed) throw new Error(failed)
     try {
       const response = await fetch(`http://${HOST}:${port}/v1/models`, {
         headers: { Authorization: `Bearer ${apiKey}` },
@@ -256,6 +340,43 @@ export interface StartOptions {
   threads: number
   gpuLayers: number | 'auto'
   port?: number
+  /** chat and decision are separate slots with separate endpoints */
+  role?: 'chat' | 'decision'
+  /** set for launch auto-start / lazy decision warm-up (eligible for memory eviction) */
+  autoStarted?: boolean
+}
+
+/** Set by the IPC layer so every start path (UI, auto-start, test, router) shares the same memory check. */
+let startMemoryGuard:
+  ((modelId: string, context: number) => Promise<string | null> | string | null) | null = null
+
+export function setStartMemoryGuard(
+  guard: ((modelId: string, context: number) => Promise<string | null> | string | null) | null,
+): void {
+  startMemoryGuard = guard
+}
+
+/** Set by the IPC layer to turn gpuLayers:'auto' into a safe decision from the machine profile. */
+let autoGpuLayers:
+  | ((modelId: string) => Promise<number> | number)
+  | null = null
+
+export function setAutoGpuLayers(
+  fn: ((modelId: string) => Promise<number> | number) | null,
+): void {
+  autoGpuLayers = fn
+}
+
+export function runningSlots(): Array<{
+  role: 'chat' | 'decision'
+  modelId: string
+  context: number
+}> {
+  return [...slots.values()].map((slot) => ({
+    role: slot.role,
+    modelId: slot.modelId,
+    context: slot.context,
+  }))
 }
 
 /** Start llama-server for one installed model; resolves once /v1/models answers. */
@@ -265,16 +386,39 @@ export async function startRuntime(options: StartOptions): Promise<{
   alias: string
   /** the context window the server was started with (it is the model's, fitted to the machine) */
   context: number
+  /** an auto-started slot stopped to make room for this one */
+  evicted?: 'chat' | 'decision'
 }> {
-  if (running) throw new Error(`the local model ${running.modelId} is already running`)
+  const role = options.role ?? 'chat'
+  if (slots.has(role)) {
+    throw new Error(`the ${role} slot already runs ${slots.get(role)!.modelId}`)
+  }
   const exe = runtimeExecutable()
   if (!exe) throw new Error('no llama.cpp runtime found; set its path or install the bundled build')
   const modelFile = installedModelFile(options.modelId)
   if (!modelFile) throw new Error(`model ${options.modelId} is not installed`)
+  let evicted: 'chat' | 'decision' | undefined
+  if (startMemoryGuard) {
+    let problem = await startMemoryGuard(options.modelId, options.context)
+    if (problem) {
+      const other = [...slots.values()].find((slot) => slot.role !== role)
+      if (other?.autoStarted) {
+        stopRole(other.role)
+        evicted = other.role
+        problem = await startMemoryGuard(options.modelId, options.context)
+      }
+    }
+    if (problem) throw new Error(problem)
+  }
   const spec = LLM_CATALOG.find((entry) => entry.id === options.modelId)
   const alias = spec?.id ?? options.modelId
-  const port = options.port ?? config.port
+  const port = options.port ?? (await pickPort(role))
   const key = apiKey()
+  let gpuLayers = options.gpuLayers
+  if (gpuLayers === 'auto' && autoGpuLayers) {
+    const resolved = await autoGpuLayers(options.modelId)
+    if (typeof resolved === 'number') gpuLayers = resolved
+  }
   const args = serverArgs({
     modelFile,
     port,
@@ -282,16 +426,16 @@ export async function startRuntime(options: StartOptions): Promise<{
     alias,
     context: options.context,
     threads: options.threads,
-    gpuLayers: options.gpuLayers,
+    gpuLayers,
   })
 
   mkdirSync(llmModelsRoot(), { recursive: true })
   const child = spawn(exe, args, {
     windowsHide: true,
-    cwd: join(app.getPath('userData'), 'models', 'llm'),
+    cwd: llmModelsRoot(),
   })
   const logTail: string[] = []
-  const record = (chunk: Buffer): void => {
+  const sink = (chunk: Buffer): void => {
     for (const line of chunk.toString().split('\n')) {
       const text = line.trim()
       if (!text) continue
@@ -299,36 +443,54 @@ export async function startRuntime(options: StartOptions): Promise<{
       if (logTail.length > 40) logTail.shift()
     }
   }
-  child.stdout.on('data', record)
-  child.stderr.on('data', record)
+  child.stdout.on('data', sink)
+  child.stderr.on('data', sink)
   let exited: string | null = null
+  let spawnError: string | null = null
+  child.on('error', (error) => {
+    spawnError = `llama-server failed to start: ${error.message}`
+    exited = spawnError
+    if (slots.get(role)?.child === child) slots.delete(role)
+  })
   child.on('exit', (code) => {
     exited = `llama-server exited with code ${code ?? 'null'}`
+    // a crashed slot must not keep blocking its role
+    if (slots.get(role)?.child === child) slots.delete(role)
   })
 
-  running = {
+  const record: Running = {
     child,
     port,
     apiKey: key,
     modelId: options.modelId,
     modelAlias: alias,
     context: options.context,
+    role,
+    autoStarted: options.autoStarted === true,
     logTail,
   }
+  slots.set(role, record)
   try {
-    await waitForServer(port, key, START_TIMEOUT_MS)
+    await waitForServer(port, key, START_TIMEOUT_MS, () => spawnError)
   } catch (error) {
-    stopRuntime()
+    stopRole(role)
     throw new Error(
       `${error instanceof Error ? error.message : String(error)}${exited ? ` (${exited})` : ''}\n${logTail.slice(-6).join('\n')}`,
       { cause: error },
     )
   }
-  return { baseUrl: `http://${HOST}:${port}/v1`, apiKey: key, alias, context: options.context }
+  return {
+    baseUrl: `http://${HOST}:${port}/v1`,
+    apiKey: key,
+    alias,
+    context: options.context,
+    ...(evicted ? { evicted } : {}),
+  }
 }
 
 /** One non-streaming round trip: proves the weights actually answer. */
 export async function smokeChat(): Promise<{ ok: boolean; detail: string; tokPerSec?: number }> {
+  const running = slots.get('chat') ?? [...slots.values()][0]
   if (!running) return { ok: false, detail: 'the server is not running' }
   const startedAt = Date.now()
   try {
@@ -366,10 +528,50 @@ export async function smokeChat(): Promise<{ ok: boolean; detail: string; tokPer
   }
 }
 
-export function stopRuntime(): void {
-  const current = running
-  running = null
+/**
+ * Ask the running server one typed question. Proving the decision protocol
+ * works is different from proving chat works, and for kev/laya/lev it is the
+ * only meaningful check.
+ */
+export async function probeSystemOne(timeoutMs = 60_000): Promise<{ ok: boolean; detail: string }> {
+  const running = slots.get('decision') ?? [...slots.values()][0]
+  if (!running) return { ok: false, detail: 'the server is not running' }
+  const startedAt = Date.now()
+  try {
+    const response = await fetch(`http://${HOST}:${running.port}/v1/systemone`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${running.apiKey}`,
+      },
+      body: JSON.stringify({
+        state: 'The user asked: is this local model working?',
+        questions: {
+          ok: { type: 'noul', instructions: 'Is the statement positive?' },
+        },
+      }),
+      signal: AbortSignal.timeout(Math.max(1, timeoutMs)),
+    })
+    const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1)
+    if (!response.ok) return { ok: false, detail: `HTTP ${response.status} after ${elapsed}s` }
+    const body = (await response.json()) as {
+      answers?: Record<string, { noul?: number }>
+      usage?: { input_tokens?: number }
+    }
+    const p = body.answers?.ok?.noul
+    return {
+      ok: typeof p === 'number',
+      detail: `${elapsed}s · ${body.usage?.input_tokens ?? 0} tok · p(ok)=${typeof p === 'number' ? p.toFixed(2) : '?'}`,
+    }
+  } catch (error) {
+    return { ok: false, detail: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+export function stopRole(role: 'chat' | 'decision'): void {
+  const current = slots.get(role)
   if (!current) return
+  slots.delete(role)
   try {
     current.child.kill()
   } catch {
@@ -377,31 +579,54 @@ export function stopRuntime(): void {
   }
 }
 
-export function runningInfo(): { modelId: string; port: number; baseUrl: string } | null {
+export function stopRuntime(): void {
+  for (const role of [...slots.keys()]) stopRole(role)
+}
+
+/** Auth key of a running slot (internal callers only: never sent to a window). */
+export function slotKey(role: 'chat' | 'decision'): string {
+  return slots.get(role)?.apiKey ?? ''
+}
+
+export function runningInfo(role?: 'chat' | 'decision'): {
+  modelId: string
+  port: number
+  baseUrl: string
+  role: 'chat' | 'decision'
+} | null {
+  const running = role ? slots.get(role) : [...slots.values()][0]
   if (!running) return null
   return {
     modelId: running.modelId,
     port: running.port,
     baseUrl: `http://${HOST}:${running.port}/v1`,
+    role: running.role,
   }
 }
 
 export function setRuntimeConfig(input: { execPath?: string; port?: number }): void {
-  if (typeof input.execPath === 'string') config = { ...config, execPath: input.execPath }
-  if (typeof input.port === 'number' && input.port >= 1024 && input.port <= 65_535) {
-    config = { ...config, port: input.port }
+  const current = readRuntimeConfig()
+  const next: RuntimeConfig = {
+    execPath: typeof input.execPath === 'string' ? input.execPath : current.execPath,
+    port:
+      typeof input.port === 'number' && input.port >= 1024 && input.port <= 65_535
+        ? input.port
+        : current.port,
   }
+  writeRuntimeConfig(next)
 }
 
 /** Which installed model the runtime should load when started without one. */
 function activePath(): string {
-  return join(app.getPath('userData'), 'models', 'llm', 'active.json')
+  return activeConfigPath()
 }
 
 export interface ActiveModelConfig {
   modelId: string
   /** start this model as soon as the app is ready */
   autoStart: boolean
+  /** start the decision model too, when one is configured */
+  decisionAutoStart?: boolean
 }
 
 export function readActiveConfig(): ActiveModelConfig {
@@ -409,10 +634,12 @@ export function readActiveConfig(): ActiveModelConfig {
     const raw = JSON.parse(readFileSync(activePath(), 'utf8')) as {
       modelId?: unknown
       autoStart?: unknown
+      decisionAutoStart?: unknown
     }
     return {
       modelId: typeof raw.modelId === 'string' ? raw.modelId : '',
       autoStart: raw.autoStart === true,
+      decisionAutoStart: raw.decisionAutoStart === true,
     }
   } catch {
     return { modelId: '', autoStart: false }
@@ -421,6 +648,18 @@ export function readActiveConfig(): ActiveModelConfig {
 
 export function readActiveModel(): string {
   return readActiveConfig().modelId
+}
+
+/** The decision slot's own autostart switch. */
+export function setDecisionAutoStart(enabled: boolean): boolean {
+  const current = readActiveConfig()
+  mkdirSync(join(app.getPath('userData'), 'models', 'llm'), { recursive: true })
+  writeFileSync(
+    activePath(),
+    JSON.stringify({ ...current, decisionAutoStart: enabled === true }, null, 2),
+    'utf8',
+  )
+  return enabled === true
 }
 
 /** Remember the autostart switch; the model id stays as it is. */
@@ -472,7 +711,7 @@ export function recordMeasured(modelId: string, tokPerSec: number): void {
 }
 
 export function runtimeLogTail(): string[] {
-  return running?.logTail.slice(-8) ?? []
+  return [...slots.values()].flatMap((slot) => slot.logTail.slice(-4))
 }
 
 export function openModelsFolder(): void {

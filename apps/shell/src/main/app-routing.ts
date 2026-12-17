@@ -1,9 +1,12 @@
 import type { DocumentTabKind } from '../shared/tabs-api'
 
 // shared by the open route, the open-dialog filter and the rename gate so they cannot drift
-// .odt/.odp (and the .ott/.ots/.otp templates), legacy Word .doc/.dot, PowerPoint .ppt
-// and .hwp/.hwpx open through the docs/slides/sheets import filters (converted copies)
-const DOCX_RE = /\.(docx|doc|dot|odt|ott|hwpx|hwp)$/i
+// .odt/.odp (and the .ott/.ots/.otp templates), legacy Word .doc/.dot, OOXML
+// variants (.docm/.dotx/.dotm), WPS Writer (.wps/.wpt), RTF, Word 2003 XML,
+// MHTML archives, PowerPoint .ppt and .hwp/.hwpx open through the
+// docs/slides/sheets import filters (converted copies)
+const DOCX_RE =
+  /\.(docx|docm|dotx|dotm|doc|dot|wps|wpt|rtf|xml|mht|mhtml|odt|ott|hwpx|hwp)$/i
 const XLSX_RE = /\.(xlsx|xlsm|xls|csv|tsv|ods|ots)$/i
 const PPTX_RE = /\.(pptx|ppt|odp|otp)$/i
 const PDF_RE = /\.pdf$/i

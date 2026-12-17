@@ -136,6 +136,29 @@ describe('run_command', () => {
     expect(result.mutated).toBe(true)
   })
 
+  it('does not claim success for a selection-only font command with no selection', async () => {
+    const editor = createEditor(['text'])
+    const run = vi.fn()
+    const result = await executeTool(
+      editor,
+      { id: 'c3', name: 'run_command', input: { id: 'font-grow' } },
+      NUM_IDS,
+      undefined,
+      undefined,
+      null,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      run,
+    )
+    expect(run).toHaveBeenCalledWith('font-grow', undefined)
+    expect(result.isError).toBe(true)
+    expect(result.output).toContain('apply_ops')
+  })
+
   it('refuses an unknown id and never pretends to have run it', async () => {
     const editor = createEditor(['text'])
     const run = vi.fn()

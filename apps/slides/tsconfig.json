@@ -37,6 +37,7 @@
         "../../packages/pipelines/src/slides/deck-style.ts"
       ],
       "@easyoffice/pipelines/slides/outline": ["../../packages/pipelines/src/slides/outline.ts"],
+      "@easyoffice/pipelines/slides/style-presets": ["../../packages/pipelines/src/slides/style-presets.ts"],
       "@easyoffice/docx-engine/metafile": ["../../packages/docx-engine/src/metafile.ts"],
       "@easyoffice/docx-engine/math": ["../../packages/docx-engine/src/math.ts"],
       "@easyoffice/electron-utils": ["../../packages/electron-utils/src/index.ts"]

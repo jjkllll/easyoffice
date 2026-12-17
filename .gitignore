@@ -49,3 +49,18 @@ _scratch-*
 
 # local LLM runtime fetched by tools/fetch-llama-runtime.mjs (large binaries)
 apps/shell/build/llama/
+
+# Shell build scratch (packaging/verification leftovers; not source)
+/apps/shell/build/app.asar.bak
+/apps/shell/build/asar-check/
+/apps/shell/build/asar-old/
+/apps/shell/build/asar-tmp/
+/apps/shell/build/verify*/
+/apps/shell/build/shell-new/
+/apps/shell/build/node_modules/
+
+# Local screenshots / scratch images
+/*.png
+
+# Local software-copyright application materials (never pushed)
+/ruanzhu/

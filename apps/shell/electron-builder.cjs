@@ -386,7 +386,21 @@ function ensureThirdPartyNotices() {
 // 97-2003 .doc/.dot it would hijack the system editor, so Windows leaves those
 // out (mac/Linux still declare them for Open With). EasyOffice opens .doc/.dot
 // through its own Open dialog on every platform.
-const WIN_OPEN_WITH_ONLY_EXTS = new Set(['txt', 'json', 'doc', 'dot', 'ppt'])
+const WIN_OPEN_WITH_ONLY_EXTS = new Set([
+  'txt',
+  'json',
+  'doc',
+  'dot',
+  'docm',
+  'dotx',
+  'dotm',
+  'wps',
+  'wpt',
+  'rtf',
+  'mht',
+  'mhtml',
+  'ppt',
+])
 const FILE_ASSOCIATIONS = [
   {
     ext: 'docx',
@@ -411,6 +425,64 @@ const FILE_ASSOCIATIONS = [
     role: 'Editor',
     icon: 'docx',
     mimeType: 'application/msword',
+  },
+  {
+    // import-only: macro-enabled OOXML normalizes to a plain .docx copy
+    ext: 'docm',
+    name: 'Word Macro-Enabled Document',
+    role: 'Editor',
+    icon: 'docx',
+    mimeType: 'application/vnd.ms-word.document.macroEnabled.12',
+  },
+  {
+    ext: 'dotx',
+    name: 'Word Template',
+    role: 'Editor',
+    icon: 'docx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.template',
+  },
+  {
+    ext: 'dotm',
+    name: 'Word Macro-Enabled Template',
+    role: 'Editor',
+    icon: 'docx',
+    mimeType: 'application/vnd.ms-word.template.macroEnabled.12',
+  },
+  {
+    // import-only: WPS Writer document, converted to a .docx copy
+    ext: 'wps',
+    name: 'WPS Writer Document',
+    role: 'Editor',
+    icon: 'docx',
+    mimeType: 'application/kswps',
+  },
+  {
+    ext: 'wpt',
+    name: 'WPS Writer Template',
+    role: 'Editor',
+    icon: 'docx',
+    mimeType: 'application/kswpt',
+  },
+  {
+    ext: 'rtf',
+    name: 'Rich Text Format',
+    role: 'Editor',
+    icon: 'docx',
+    mimeType: 'application/rtf',
+  },
+  {
+    ext: 'mht',
+    name: 'MHTML Web Archive',
+    role: 'Editor',
+    icon: 'docx',
+    mimeType: 'multipart/related',
+  },
+  {
+    ext: 'mhtml',
+    name: 'MHTML Web Archive',
+    role: 'Editor',
+    icon: 'docx',
+    mimeType: 'multipart/related',
   },
   {
     ext: 'xlsx',
@@ -652,11 +724,38 @@ const config = {
     output: process.env.BUILD_DIR || 'release',
   },
   files: ['out/**'],
+  // the matting worker is forked as a file: keep it outside the asar archive
+  asarUnpack: ['out/main/cutout-worker.js'],
   extraResources: [
     {
       from: 'build/THIRD-PARTY-NOTICES.txt',
       to: 'THIRD-PARTY-NOTICES.txt',
     },
+    // Native ONNX runtime for CPU matting (main-process inference; a .node
+    // binding cannot load from inside the asar). Only the CPU binaries ship:
+    // DirectML/dxcompiler are dropped, other platforms' folders too.
+    ...(existsSync('../../node_modules/onnxruntime-node')
+      ? [
+          {
+            from: '../../node_modules/onnxruntime-node',
+            to: 'onnx/node_modules/onnxruntime-node',
+            filter: [
+              '**/*',
+              '!**/darwin/**',
+              '!**/linux/**',
+              '!**/win32/arm64/**',
+              '!**/*.d.ts',
+              '!**/*.map',
+              '!**/DirectML.dll',
+              '!**/dxcompiler.dll',
+            ],
+          },
+          {
+            from: '../../node_modules/onnxruntime-common',
+            to: 'onnx/node_modules/onnxruntime-common',
+          },
+        ]
+      : []),
     // Local LLM runtime (tools/fetch-llama-runtime.mjs). Optional on purpose:
     // a source checkout without the fetch still packages, and the settings page
     // then asks for a llama-server path instead of shipping a dead button.

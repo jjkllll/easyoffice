@@ -10,6 +10,7 @@ import type { PdfApi, UiTheme } from '../shared/ipc'
 const api: PdfApi = {
   consumePending: () => ipcRenderer.invoke(PDF_CHANNELS.consumePending),
   openSourcePath: (path: string) => ipcRenderer.invoke('home:open-path', path),
+  openFileDialog: () => ipcRenderer.invoke('home:pick-open-file', ['pdf']),
   readFile: (path) => ipcRenderer.invoke(PDF_CHANNELS.readFile, path),
   readFileChunk: (path: string, start: number, end: number) =>
     ipcRenderer.invoke(PDF_CHANNELS.readFileChunk, path, start, end),
@@ -176,6 +177,12 @@ const projectApi = {
 
 contextBridge.exposeInMainWorld('pdfApi', api)
 contextBridge.exposeInMainWorld('projectApi', projectApi)
+contextBridge.exposeInMainWorld('localModels', {
+  decisionReady: () => ipcRenderer.invoke('local-models:decision-ready'),
+  route: (input: unknown) => ipcRenderer.invoke('local-models:route', input),
+  routeLog: () => ipcRenderer.invoke('local-models:route-log'),
+})
+
 contextBridge.exposeInMainWorld('macroApi', createMacroBridge(ipcRenderer))
 
 // open documents dragged from the OS onto this tab as a new shell tab

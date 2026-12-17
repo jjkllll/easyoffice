@@ -79,6 +79,7 @@ const UNIT_LABEL_KEYS = {
   pi: 'setUnitPi',
 } as const satisfies Record<MeasurementUnit, string>
 import { LocalLlmPane } from './LocalLlmPane'
+import { LocalDecisionPane } from './LocalDecisionPane'
 import { PersonIcon } from './PersonIcon'
 import './settings.css'
 import './settings-skin.css'
@@ -411,14 +412,15 @@ function foldModels(providerId: string, models: string[]) {
 /** AI model pane: provider / model / key / base URL, saved to userData/ai-settings.json */
 /** Settings › 大语言模型: API providers (unchanged pane) / local models. */
 function AiModelSection({ t }: { t: TFunc }) {
-  const [sub, setSub] = useState<'api' | 'local'>(() => {
+  const [sub, setSub] = useState<'api' | 'local' | 'decision'>(() => {
     try {
-      return localStorage.getItem('settings.aiModelSubTab') === 'local' ? 'local' : 'api'
+      const saved = localStorage.getItem('settings.aiModelSubTab')
+      return saved === 'local' || saved === 'decision' ? saved : 'api'
     } catch {
       return 'api'
     }
   })
-  const pick = (next: 'api' | 'local') => {
+  const pick = (next: 'api' | 'local' | 'decision') => {
     setSub(next)
     try {
       localStorage.setItem('settings.aiModelSubTab', next)
@@ -447,8 +449,23 @@ function AiModelSection({ t }: { t: TFunc }) {
         >
           {t('llmTabLocal')}
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={sub === 'decision'}
+          className={`set-subtab${sub === 'decision' ? ' is-on' : ''}`}
+          onClick={() => pick('decision')}
+        >
+          {t('llmTabDecision')}
+        </button>
       </div>
-      {sub === 'api' ? <AiModelPane t={t} /> : <LocalLlmPane t={t} />}
+      {sub === 'api' ? (
+        <AiModelPane t={t} />
+      ) : sub === 'local' ? (
+        <LocalLlmPane t={t} />
+      ) : (
+        <LocalDecisionPane />
+      )}
     </div>
   )
 }
@@ -2311,9 +2328,7 @@ export function SettingsModal({
                 focusBlock={target?.block}
               />
             )}
-            {section === 'voice' && (
-              <VoiceSettingsPane onManageModels={() => setSection('localModels')} />
-            )}
+            {section === 'voice' && <VoiceSettingsPane />}
             {section === 'localModels' && <LocalModelsSection />}
             {section === 'general' && (
               <>

@@ -54,6 +54,7 @@
   },
   "author": "EasyOffice",
   "dependencies": {
+    "onnxruntime-node": "^1.31.1",
     "sherpa-onnx-node": "^2.0.4",
     "tar-stream": "^3.3.0",
     "unbzip2-stream": "^1.4.3"

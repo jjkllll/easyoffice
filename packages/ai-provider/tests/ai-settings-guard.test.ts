@@ -145,16 +145,19 @@ describe('sanitizeAiSettings', () => {
     expect(validCliPath(cliPath)).toBe(true)
   })
 
-  it.skipIf(process.platform === 'win32')('keeps Windows-style paths with spaces and non-ASCII (reviewer case: C:\\Users\\Ana María\\codex.exe)', () => {
-    // on POSIX the reviewer's string cannot name a real file, so exercise the
-    // same shape (backslashes, dot, space, í) as a literal file name; on
-    // Windows the exact reviewer string is stat'd directly and behaves the same
-    const dir = mkdtempSync(join(tmpdir(), 'easyoffice-ai-guard-'))
-    tempDirs.push(dir)
-    const cliPath = join(dir, 'C:\\Users\\Ana María\\codex.exe')
-    writeFileSync(cliPath, 'bin\n')
-    expect(validCliPath(cliPath)).toBe(true)
-  })
+  it.skipIf(process.platform === 'win32')(
+    'keeps Windows-style paths with spaces and non-ASCII (reviewer case: C:\\Users\\Ana María\\codex.exe)',
+    () => {
+      // on POSIX the reviewer's string cannot name a real file, so exercise the
+      // same shape (backslashes, dot, space, í) as a literal file name; on
+      // Windows the exact reviewer string is stat'd directly and behaves the same
+      const dir = mkdtempSync(join(tmpdir(), 'easyoffice-ai-guard-'))
+      tempDirs.push(dir)
+      const cliPath = join(dir, 'C:\\Users\\Ana María\\codex.exe')
+      writeFileSync(cliPath, 'bin\n')
+      expect(validCliPath(cliPath)).toBe(true)
+    },
+  )
 
   it('expands ~/bin/codex for the existence check and stores it expanded', () => {
     const home = mkdtempSync(join(tmpdir(), 'easyoffice-ai-guard-home-'))
@@ -370,5 +373,39 @@ describe('validCliPath', () => {
     expect(validCliPath(dir)).toBe(false) // exists but is a directory
     expect(validCliPath(42)).toBe(false)
     expect(validCliPath('')).toBe(false)
+  })
+})
+
+describe('sanitizeAiSettings — local model preferences', () => {
+  it('keeps a valid download route and mirror, and drops an invalid source', () => {
+    const saved = sanitizeAiSettings({
+      ...baseSettings(),
+      localLlm: {
+        priority: 'local-first',
+        downloadSource: 'mirror',
+        mirrorBase: ' https://mirror.example/ ',
+        decision: {
+          enabled: true,
+          modelId: 'kev-4b-q4km',
+          route: 'tool-turns',
+          fallbackToMain: true,
+          context: 8192,
+          maxTokens: 1024,
+          temperature: 0.2,
+          jsonMode: true,
+        },
+      },
+    })
+    expect(saved?.localLlm).toMatchObject({
+      priority: 'local-first',
+      downloadSource: 'mirror',
+      mirrorBase: 'https://mirror.example/',
+      decision: { enabled: true, modelId: 'kev-4b-q4km' },
+    })
+    const bad = sanitizeAiSettings({
+      ...baseSettings(),
+      localLlm: { priority: 'local-first', downloadSource: 'ftp://elsewhere' },
+    })
+    expect(bad?.localLlm?.downloadSource).toBeUndefined()
   })
 })

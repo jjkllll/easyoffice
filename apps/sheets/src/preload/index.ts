@@ -1117,6 +1117,12 @@ const aiNamingApi = {
 
 contextBridge.exposeInMainWorld('desktopApi', desktopApi)
 contextBridge.exposeInMainWorld('aiNamingApi', aiNamingApi)
+contextBridge.exposeInMainWorld('localModels', {
+  decisionReady: () => ipcRenderer.invoke('local-models:decision-ready'),
+  route: (input: unknown) => ipcRenderer.invoke('local-models:route', input),
+  routeLog: () => ipcRenderer.invoke('local-models:route-log'),
+})
+
 contextBridge.exposeInMainWorld('macroApi', createMacroBridge(ipcRenderer))
 
 // The frame's own spell engine (Chromium Hunspell / the OS dictionary): the

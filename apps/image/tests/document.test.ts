@@ -9,7 +9,12 @@ import {
   sizeAfter,
   type Op,
 } from '../src/renderer/src/document'
-import { defaultQuality, encodeToTargetSize, extensionFor, suggestName } from '../src/renderer/src/export'
+import {
+  defaultQuality,
+  encodeToTargetSize,
+  extensionFor,
+  suggestName,
+} from '../src/renderer/src/export'
 
 describe('document geometry', () => {
   it('rotating a quarter turn swaps the axes, two turns do not', () => {
@@ -60,7 +65,9 @@ describe('document geometry', () => {
   })
 
   it('describes ops for the history panel and formats sizes', () => {
-    expect(describeOp({ kind: 'crop', rect: { x: 0, y: 0, width: 20, height: 10 } })).toBe('裁剪 20×10')
+    expect(describeOp({ kind: 'crop', rect: { x: 0, y: 0, width: 20, height: 10 } })).toBe(
+      '裁剪 20×10',
+    )
     expect(formatBytes(2048)).toBe('2.0 KB')
     expect(formatBytes(5 * 1024 * 1024)).toBe('5.00 MB')
   })
@@ -91,7 +98,7 @@ describe('size-targeted compression', () => {
 
   it('reports over-target instead of pretending it fit', async () => {
     const canvas = fakeCanvas(() => 0)
-    const encode = async () => ({ size: 900 * 1024 } as unknown as Blob)
+    const encode = async () => ({ size: 900 * 1024 }) as unknown as Blob
     const result = await encodeToTargetSize(canvas, { format: 'jpeg' }, 100 * 1024, encode as never)
     expect(result.overTarget).toBe(true)
   })
@@ -117,7 +124,7 @@ describe('reserved region generation', () => {
     expect(IMAGE_GEN_PLACEHOLDER.available).toBe(false)
     // the matting models stay the only ones a user can actually fetch
     expect(availableModels().every((model) => model.kind === 'matte')).toBe(true)
-    expect(availableModels().map((model) => model.id)).toEqual(['modnet-lite', 'birefnet-lite'])
+    expect(availableModels().map((model) => model.id)).toEqual(['u2netp'])
   })
 
   it('records a generated region as a read-only op with a readable label', () => {

@@ -115,7 +115,8 @@ export const boldToken = (bold: boolean | undefined, explicitFont: boolean, base
 export const styleSegCss = (s: CharStyle, scale: number, draftFont?: string): CSSProperties => ({
   ...(s.color ? { color: s.color } : {}),
   ...(s.font ? { fontFamily: editFontCss(s.font) } : {}),
-  ...(s.size !== undefined ? { fontSize: s.size * scale * 0.92 } : {}),
+  // 1:1 with the engine's own size; a shrink factor here misplaces styled runs
+  ...(s.size !== undefined ? { fontSize: s.size * scale } : {}),
   ...boldCss(s.bold, !!(s.font ?? draftFont)),
   ...(s.italic !== undefined ? { fontStyle: s.italic ? 'italic' : 'normal' } : {}),
 })
@@ -367,7 +368,7 @@ export const textInsertPreviewStyle = (
   const style: CSSProperties = {
     left: vx * scale,
     top: (vy - insert.input.fontSize) * scale,
-    fontSize: insert.input.fontSize * scale * 0.92,
+    fontSize: insert.input.fontSize * scale,
     lineHeight: insert.input.lineLeading ? `${insert.input.lineLeading * scale}px` : 1.2,
     color: `rgb(${insert.input.color.join(', ')})`,
     whiteSpace: 'pre',
@@ -388,13 +389,18 @@ export const textEditPreviewParts = (
   scale: number,
   erased = false,
 ): { style: CSSProperties; coverStyle: CSSProperties | null } => {
-  const fs = (te.input.newFontSize ?? te.input.fontSize) * scale * 0.92
+  // same size the engine draws with: any scaling factor here shifts every glyph
+  const fs = (te.input.newFontSize ?? te.input.fontSize) * scale
   const lineCount = te.input.newText.split('\n').length
   const leadPx = te.input.lineLeading ? te.input.lineLeading * scale : fs * 1.2
+  const rect = te.moveBy ? shiftRect(te.input.rect, te.moveBy) : te.input.rect
   const style: CSSProperties = {
     // A moved block previews at its new position; input.rect stays at the original
     // (it is the save-time match key, and the cover below must hide the original ink)
-    ...pdfRectToCss(geom, te.moveBy ? shiftRect(te.input.rect, te.moveBy) : te.input.rect, scale),
+    ...pdfRectToCss(geom, rect, scale),
+    // the rebuilt text keeps the document's line breaks; without 'pre' the browser
+    // collapses them and the paragraph previews as one long line
+    whiteSpace: 'pre',
     fontSize: fs,
     ...(te.input.lineLeading ? { lineHeight: `${leadPx}px` } : {}),
     ...paperCss(erased, te.paper),
@@ -446,6 +452,20 @@ export const textEditPreviewParts = (
   )
   if (typeof style.width === 'number' && widest > style.width) {
     style.width = widest + 2
+  }
+  // First-line indent / hanging indent: the engine shifts each line by its own
+  // x offset, so the preview's first line must shift by the same amount.
+  const firstOffset = te.input.lineXOffsets?.[0] ?? 0
+  if (!te.input.align && firstOffset > 0.5) {
+    style.textIndent = `${firstOffset * scale}px`
+  }
+  // body lines carry the offset of their own row (hanging indent). Padding would
+  // eat into the wrap width, so the box grows by the same amount.
+  const rowOffset = te.input.lineXOffsets?.[1] ?? 0
+  if (!te.input.align && rowOffset > 0.5) {
+    const pad = rowOffset * scale
+    style.paddingLeft = `${pad}px`
+    if (typeof style.width === 'number') style.width += pad
   }
   if (te.input.align) {
     // The preview is a flex container and its text is one shrink-to-fit anonymous
@@ -558,6 +578,8 @@ export interface TextDraft {
     lineHeight: number
     align: 'left' | 'center' | 'right'
     bottomPt: number
+    /** x start of each original line (indent evidence for left-set paragraphs) */
+    lineStarts?: number[]
   }
   /** Carried from a reopened moved edit: the floating editor draws at rect + moveBy
       (where the preview sits) while rect itself stays the save-time match key */
@@ -618,6 +640,20 @@ export function mergeTextDraft(
         const slack = d.block!.widthPt - measurePt(l, size, css, cssStyle)
         return Math.max(0, d.block!.align === 'center' ? slack / 2 : slack)
       })
+    } else {
+      // A left-set paragraph can still carry a first-line or hanging indent: its
+      // lines do not all start at the block's left edge. Reflow alone would draw
+      // them flush, so each line's own start travels as an x offset (the same
+      // convention centered/right blocks use). All-flush paragraphs stay on the
+      // lossless in-place path (undefined offsets).
+      const starts = (d.block.lineStarts ?? []).map((x) => x - d.block!.leftPt)
+      const bodyStarts = starts.length > 1 ? starts.slice(1) : starts
+      const body = [...bodyStarts].sort((a, b) => a - b)[Math.floor(bodyStarts.length / 2)] ?? 0
+      const offsets = wrapped.map((_, i) => (i === 0 ? (starts[0] ?? body) : body))
+      // ponytail: the first line keeps the body wrap width, so an indented first
+      // line can overhang by the indent; wrap the first paragraph narrower if that
+      // ever shows.
+      if (offsets.some((o) => o > 0.5)) lineXOffsets = offsets.map((o) => Math.max(0, o))
     }
   }
   // Selection-level styles: draft-space per-char keys carried onto the committed

@@ -47,6 +47,7 @@ export {
   mirrorFileUrl,
   modelFileUrls,
   modelscopeFileUrl,
+  isValidMirrorBase,
 } from './sources'
 export type { ResolvedSource } from './sources'
 export { LLM_CATALOG } from './catalog'
@@ -60,3 +61,20 @@ export {
 export type { LocalPriority, ProviderChoice } from './priority'
 export { localReady, setLocalReadinessProbe } from './readiness'
 export { isLocalEndpointFailure } from './failure'
+
+export { DECISION_CATALOG, isDecisionModel, recommendDecision } from './decision'
+export type { DecisionPick } from './decision'
+
+export { SYSTEMONE_PROBE, buildSystemOneRequest, parseSystemOneResponse } from './systemone'
+export type {
+  SystemOneAnswer,
+  SystemOneQuestion,
+  SystemOneRequest,
+  SystemOneResponse,
+} from './systemone'
+
+export { SKILL_PACKS, buildSkillQuestion, candidateSkills, readSkillDecision } from './skills'
+export type { SkillApp, SkillDecision, SkillNeeds, SkillRisk, SkillSpec } from './skills'
+
+export { overallBudget, promptBudget, toolTokens } from './prompt-budget'
+export type { PromptBudget } from './prompt-budget'

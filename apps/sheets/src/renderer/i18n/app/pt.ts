@@ -1397,6 +1397,7 @@ export const pt = {
   appAllowEditRanges: 'Permitir Edição de Intervalos',
   appGroupClipboard: 'Área de Transferência',
   appPaste: 'Colar',
+  appOpen: 'Abrir',
   appPasteTitle: 'Colar ⌘V',
   appPasteSpecial: 'Colar Especial',
   appPasteSpecialTitle: 'Colar somente valores, fórmulas ou formatação',

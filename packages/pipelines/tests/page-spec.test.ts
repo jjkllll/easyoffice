@@ -790,6 +790,33 @@ describe('page spec table', () => {
     expect(t.anchor.originalXml).toContain('<a:srgbClr val="1F3A5F"/>')
     expect(t.anchor.originalXml).toContain('<a:lnL w="6350"')
   })
+
+  it('applies headerRow/bandedRows convenience styles while authored cells win', async () => {
+    const r = parsePageSpec(
+      JSON.stringify({
+        elements: [
+          textSpec('Title'),
+          {
+            ...table,
+            headerRow: true,
+            headerFill: '#EEF2F7',
+            bandedRows: true,
+            bandFill: '#F7F8FA',
+          },
+        ],
+      }),
+    )
+    if (!r.ok) throw new Error(r.error)
+    const t = r.spec.elements[1]!
+    if (t.type !== 'table') throw new Error('not a table')
+    expect(t.rows[0]![0]!.fill).toBe('#1F3A5F')
+    expect(t.rows[0]![1]!.fill).toBe('#EEF2F7')
+    expect(t.rows[0]![1]!.paragraphs[0]!.runs[0]!.bold).toBe(true)
+    expect(t.rows[1]![0]!.fill).toBeUndefined()
+    expect(t.rows[2]![0]!.fill).toBe('#F7F8FA')
+    const { bytes } = await buildPagePptx(r.spec, { fetchImage: async () => null })
+    expect((await openPptx(bytes)).deck.slides[0]!.elements[1]!.type).toBe('table')
+  })
 })
 
 describe('page spec chart', () => {
@@ -860,6 +887,72 @@ describe('page spec chart', () => {
     expect(model.categories).toEqual(['Q1', 'Q2', 'Q3'])
     expect(model.series[0]).toMatchObject({ name: 'Revenue', values: [120, 135, 150] })
     expect(opened.archive.readText('ppt/charts/chart1.xml')).toContain('barDir val="bar"')
+  })
+
+  it('builds the extended native ChartEx kinds and warns on invalid data', async () => {
+    const kinds = ['waterfall', 'funnel', 'treemap', 'sunburst', 'histogram', 'pareto']
+    for (const kind of kinds) {
+      const r = parsePageSpec(
+        JSON.stringify({
+          elements: [
+            textSpec('Title'),
+            {
+              ...chart,
+              chart: kind,
+              categories: ['A', 'B', 'C'],
+              series: [{ name: 'S', values: kind === 'waterfall' ? [10, -3, 5] : [30, 20, 10] }],
+            },
+          ],
+        }),
+      )
+      if (!r.ok) throw new Error(`${kind}: ${r.error}`)
+      const { bytes } = await buildPagePptx(r.spec, { fetchImage: async () => null })
+      const opened = await openPptx(bytes)
+      expect(opened.deck.slides[0]!.elements[1]!.type).toBe('chart')
+      expect(opened.archive.entries.has('ppt/charts/chartEx1.xml')).toBe(true)
+    }
+    const box = parsePageSpec(
+      JSON.stringify({
+        elements: [
+          textSpec('Title'),
+          {
+            ...chart,
+            chart: 'boxWhisker',
+            categories: ['A', 'A', 'A', 'B', 'B', 'B'],
+            series: [{ name: 'S', values: [1, 2, 3, 4, 5, 6] }],
+          },
+        ],
+      }),
+    )
+    if (!box.ok) throw new Error(box.error)
+    const builtBox = await buildPagePptx(box.spec, { fetchImage: async () => null })
+    expect((await openPptx(builtBox.bytes)).deck.slides[0]!.elements[1]!.type).toBe('chart')
+    const boxWarn = parsePageSpec(
+      JSON.stringify({
+        elements: [
+          textSpec('Title'),
+          {
+            ...chart,
+            chart: 'boxWhisker',
+            categories: ['A', 'B', 'C'],
+            series: [{ name: 'S', values: [1, 2, 3] }],
+          },
+        ],
+      }),
+    )
+    if (!boxWarn.ok) throw new Error(boxWarn.error)
+    expect(boxWarn.warnings.join(' ')).toContain('needs repeated category labels')
+    const bad = parse({
+      chart: 'funnel',
+      series: [
+        { name: 'A', values: [1, 2, 3] },
+        { name: 'B', values: [4, 5, 6] },
+      ],
+    })
+    const neg = parse({ chart: 'treemap', series: [{ name: 'A', values: [1, -2, 3] }] })
+    if (!bad.ok || !neg.ok) throw new Error('parse failed')
+    expect(bad.warnings.join(' ')).toContain('takes exactly one series')
+    expect(neg.warnings.join(' ')).toContain('needs non-negative values')
   })
   it('a bar chart is set as the page says: no axis, bars touching, formatted labels inside them', async () => {
     const r = parse({

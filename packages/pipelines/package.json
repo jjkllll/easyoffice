@@ -14,6 +14,7 @@
     "./slides/page-patch": "./src/slides/page-patch.ts",
     "./slides/deck-style": "./src/slides/deck-style.ts",
     "./slides/outline": "./src/slides/outline.ts"
+    ,"./slides/style-presets": "./src/slides/style-presets.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

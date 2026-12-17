@@ -1396,6 +1396,7 @@ export const it = {
   appAllowEditRanges: 'Consenti modifica intervalli',
   appGroupClipboard: 'Appunti',
   appPaste: 'Incolla',
+  appOpen: 'Apri',
   appPasteTitle: 'Incolla ⌘V',
   appPasteSpecial: 'Incolla speciale',
   appPasteSpecialTitle: 'Incolla solo valori, formule o formattazione',

@@ -1316,6 +1316,7 @@ export const th = {
   appAllowEditRanges: 'อนุญาตให้แก้ไขช่วง',
   appGroupClipboard: 'คลิปบอร์ด',
   appPaste: 'วาง',
+  appOpen: 'เปิด',
   appPasteTitle: 'วาง ⌘V',
   appPasteSpecial: 'วางแบบพิเศษ',
   appPasteSpecialTitle: 'วางเฉพาะค่า สูตร หรือการจัดรูปแบบ',

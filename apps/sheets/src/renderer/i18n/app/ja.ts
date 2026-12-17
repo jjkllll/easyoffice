@@ -1406,6 +1406,7 @@ export const ja = {
   // Home tab
   appGroupClipboard: 'クリップボード',
   appPaste: '貼り付け',
+  appOpen: '開く',
   appPasteTitle: '貼り付け ⌘V',
   appPasteSpecial: '形式を選択して貼り付け',
   appPasteSpecialTitle: '値、数式、書式のみ貼り付け',

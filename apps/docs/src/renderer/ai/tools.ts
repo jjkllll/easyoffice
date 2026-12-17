@@ -141,7 +141,10 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        id: { type: 'string', description: 'command id, e.g. "bold", "align-center", "export-pdf"' },
+        id: {
+          type: 'string',
+          description: 'command id, e.g. "bold", "align-center", "export-pdf"',
+        },
         payload: { type: 'string', description: 'optional value the command reads' },
       },
       required: ['id'],
@@ -1478,7 +1481,11 @@ async function runPrintTool(
     pages: typeof input.pages === 'string' ? input.pages : 'all',
     copies: Number(input.copies ?? 1),
     duplex:
-      input.duplex === 'longEdge' ? 'longEdge' : input.duplex === 'shortEdge' ? 'shortEdge' : 'simplex',
+      input.duplex === 'longEdge'
+        ? 'longEdge'
+        : input.duplex === 'shortEdge'
+          ? 'shortEdge'
+          : 'simplex',
     printer: typeof input.printer === 'string' ? input.printer : undefined,
     systemDialog: input.systemDialog === true,
   })
@@ -1538,7 +1545,22 @@ function executeSyncTool(
       if (def.planned) return fail('执行命令', `「${id}」是计划中的命令，还没有实现`)
       if (!runCommand) return fail('执行命令', '当前界面没有接上命令总线')
       const payload = typeof call.input.payload === 'string' ? call.input.payload : undefined
+      const docBefore = editor.state.doc
       runCommand(id, payload)
+      const changed = !editor.state.doc.eq(docBefore)
+      // These two ribbon commands format the current selection/caret only. With
+      // no selection they merely set stored marks, so claiming success strands
+      // the model in a no-op loop (e.g. "标题放大一档" with the caret elsewhere).
+      if (
+        (id === 'font-grow' || id === 'font-shrink') &&
+        !changed &&
+        editor.state.selection.empty
+      ) {
+        return fail(
+          `执行 ${id}`,
+          `「${id}」只作用于当前选区/光标，文档没有变化；请改用 apply_ops 并指定 target（如 {"nodeType":"docHeading"}）来放大/缩小指定标题。`,
+        )
+      }
       return {
         output: `已执行命令 ${id}${payload !== undefined ? `（参数：${payload}）` : ''}。`,
         mutated: true,

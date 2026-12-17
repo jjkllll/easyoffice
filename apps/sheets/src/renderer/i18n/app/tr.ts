@@ -1384,6 +1384,7 @@ export const tr = {
   appAllowEditRanges: 'Düzenlenebilir Aralıklar',
   appGroupClipboard: 'Pano',
   appPaste: 'Yapıştır',
+  appOpen: 'Aç',
   appPasteTitle: 'Yapıştır ⌘V',
   appPasteSpecial: 'Özel Yapıştır',
   appPasteSpecialTitle: 'Yalnızca değerleri, formülleri veya biçimlendirmeyi yapıştır',

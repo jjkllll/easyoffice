@@ -1375,6 +1375,7 @@ export const ko = {
   // Home tab
   appGroupClipboard: '클립보드',
   appPaste: '붙여넣기',
+  appOpen: '열기',
   appPasteTitle: '붙여넣기 ⌘V',
   appPasteSpecial: '선택하여 붙여넣기',
   appPasteSpecialTitle: '값, 수식 또는 서식만 붙여넣기',

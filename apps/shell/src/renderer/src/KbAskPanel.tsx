@@ -702,8 +702,10 @@ export function KbAskPanel({
       // keep the mount snapshot
     }
     if (askSeqRef.current !== seq) return
-    // a question about an attached file needs no starred corpus
-    if (corpusRef.current.length === 0 && availableAttachments().length === 0) {
+    // An empty knowledge base must not block ordinary chat: the KB skill already
+    // hides itself when there is no corpus, so a greeting/general question goes
+    // straight to the model. Only a host without the KB bridge has no loop.
+    if (!loopRef.current) {
       setMessages((prev) => [
         ...prev,
         { role: 'user', text: instruction, toolNotes: [], artifacts: [] },

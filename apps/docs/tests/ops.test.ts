@@ -123,6 +123,28 @@ describe('setFont', () => {
     expect(textStyleOf(editor, 1)).toBeNull()
   })
 
+  it('targets style-based headings (Heading 1 paragraph style) without a selection', () => {
+    const editor = createEditor([
+      para([text('Styled title')], { styleId: 'Heading1' }),
+      para([text('Body text')]),
+    ])
+    const styles = {
+      list: () => [
+        { styleId: 'Heading1', name: 'Heading 1', type: 'paragraph' as const, headingLevel: 1 },
+      ],
+      upsert: () => null,
+    }
+    const outcome = executeOps(
+      editor,
+      [{ op: 'setFont', target: { nodeType: 'docHeading', headingLevel: 1 }, fontSize: 18 }],
+      { styles },
+    )
+    expect(outcome.ok).toBe(true)
+    expect(outcome.results[0]).toMatchObject({ matched: 1, changed: 1 })
+    expect(textStyleOf(editor, 0)).toMatchObject({ sizeHalfPoints: 36 })
+    expect(textStyleOf(editor, 1)).toBeNull()
+  })
+
   it('null clears one attr, keeping the others; mark removed when all attrs empty', () => {
     const editor = createEditor([
       para([

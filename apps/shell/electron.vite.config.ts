@@ -8,7 +8,17 @@ export default defineConfig({
   // so externalizing them would break Node ESM resolution at runtime.
   main: {
     // node:sqlite is a Node 22+ builtin the bundler's builtin list may predate
-    build: { rollupOptions: { external: ['node:sqlite'] } },
+    // the native addon must stay a runtime require (its .node cannot be bundled)
+    build: {
+      rollupOptions: {
+        external: ['node:sqlite', 'onnxruntime-node'],
+        input: {
+          index: resolve(__dirname, 'src/main/index.ts'),
+          // CPU matting runs in its own process (see local-models/cutout-worker.ts)
+          'cutout-worker': resolve(__dirname, 'src/main/local-models/cutout-worker.ts'),
+        },
+      },
+    },
   },
   preload: {
     build: {

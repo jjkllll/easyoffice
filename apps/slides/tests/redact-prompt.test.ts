@@ -78,7 +78,8 @@ const access = (slides: RenderSlide[]): DeckAccess =>
     applyDeck: () => {},
   }) as unknown as DeckAccess
 
-const promptFor = (slides: RenderSlide[]) => createSlidesSkill(access(slides)).systemPrompt
+const promptFor = (slides: RenderSlide[]) =>
+  createSlidesSkill(access(slides)).buildContext?.() ?? ''
 
 describe('the model is told what the placeholders mean', () => {
   it('names a span withheld in the text', () => {
@@ -140,9 +141,9 @@ describe('the model is told what the placeholders mean', () => {
   it('is rebuilt per request, so a mark applied now is in the next prompt', () => {
     const slides = [deck(shape([glyph('plain')]))]
     const skill = createSlidesSkill(access(slides))
-    expect(skill.systemPrompt).not.toContain(HEADER)
+    expect(skill.buildContext?.() ?? '').not.toContain(HEADER)
     // the reader applies a mark; the same skill object now reports it
     ;(slides[0]!.nodes[0] as ShapeRenderNode).text!.lines[0]!.runs[0]!.redact = 'added later'
-    expect(skill.systemPrompt).toContain('{{added later}}')
+    expect(skill.buildContext?.() ?? '').toContain('{{added later}}')
   })
 })

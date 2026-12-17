@@ -39,6 +39,16 @@ declare global {
       aiModelStatus: (id?: string) => Promise<AiModelStatus[]>
       aiModelDelete: (id: string) => Promise<AiModelStatus>
       aiModelBytes: (id: string) => Promise<Uint8Array | null>
+      /** CPU fallback through the main process (no GPU backend available) */
+      aiCutoutCpu: (payload: {
+        modelId: string
+        side: number
+        rgba: Uint8Array
+      }) => Promise<{ mask: Uint8Array; side: number }>
+      /** stop a CPU matting run */
+      aiCutoutCancel: () => Promise<{ ok: boolean }>
+      /** a weight appeared or disappeared: cached sessions must be dropped */
+      onAiModelChanged: (handler: (id: string) => void) => () => void
       aiModelDownload: (
         id: string,
       ) => Promise<{ ok: boolean; error?: string; downloaded?: boolean; size?: string }>

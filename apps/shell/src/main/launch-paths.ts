@@ -5,8 +5,16 @@ import { existsSync } from 'node:fs'
  *  the app accepts is one the OS can send it. */
 export const LAUNCHABLE_EXTS = [
   'docx',
+  'docm',
+  'dotx',
+  'dotm',
   'doc',
   'dot',
+  'wps',
+  'wpt',
+  'rtf',
+  'mht',
+  'mhtml',
   'odt',
   'ott',
   'hwpx',
@@ -40,7 +48,7 @@ export const LAUNCHABLE_EXTS = [
 ] as const
 
 const SUPPORTED_LAUNCH_RE = new RegExp(`\\.(${LAUNCHABLE_EXTS.join('|')})$`, 'i')
-const UNSUPPORTED_LAUNCH_RE = /\.(rtf|pps|xlsb|pages|key|numbers)$/i
+const UNSUPPORTED_LAUNCH_RE = /\.(pps|xlsb|pages|key|numbers)$/i
 
 interface LaunchPayload {
   launchPaths?: unknown

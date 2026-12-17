@@ -26,5 +26,11 @@
       "@easyoffice/xlsx-gateway/*": ["../../packages/xlsx-gateway/src/*"]
     }
   },
-  "include": ["src", "tests", "electron.vite.config.ts", "vitest.config.ts"]
+  "include": [
+    "src",
+    "tests",
+    "electron.vite.config.ts",
+    "vitest.config.ts",
+    "../../packages/pdf2docx/src/bidi-js.d.ts"
+  ]
 }

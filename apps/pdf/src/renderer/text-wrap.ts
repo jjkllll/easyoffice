@@ -258,3 +258,14 @@ export function joinBlockLines(lines: string[]): string {
   }
   return unifyRadicals(out)
 }
+
+/** The block's text with its own line breaks kept. joinBlockLines makes one
+    paragraph for reflow; the *editor* must show the document's lines as they
+ * are, or a wrapped line reads as one long line and the next one appears to
+ * jump up. */
+export function blockDraftText(lines: string[]): string {
+  return lines
+    .map((line) => unifyRadicals(line.trim()))
+    .filter(Boolean)
+    .join('\n')
+}

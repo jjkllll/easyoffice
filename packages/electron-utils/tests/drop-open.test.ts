@@ -145,9 +145,15 @@ describe('partitionDropPayload', () => {
   })
 
   it('collects known-unsupported extensions uniquely, first-seen order', () => {
-    const result = partitionDropPayload(['old.doc', 'x.pages', 'y.rtf', 'z.doc'])
+    const result = partitionDropPayload(['x.pages', 'y.xlsb', 'z.pages'])
     expect(result.supported).toEqual([])
-    expect(result.unsupportedExts).toEqual(['doc', 'pages', 'rtf'])
+    expect(result.unsupportedExts).toEqual(['pages', 'xlsb'])
+  })
+
+  it('treats legacy Word, RTF and WPS files as openable: Docs converts them', () => {
+    const result = partitionDropPayload(['old.doc', 'y.rtf', 'z.wps', 't.wpt'])
+    expect(result.supported).toEqual(['old.doc', 'y.rtf', 'z.wps', 't.wpt'])
+    expect(result.unsupportedExts).toEqual([])
   })
 
   it('treats a dropped legacy .ppt as openable: Slides converts it', () => {

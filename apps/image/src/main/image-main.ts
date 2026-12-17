@@ -1,7 +1,24 @@
-import { BrowserWindow, WebContentsView, app, dialog, ipcMain, type WebContents } from 'electron'
-import { existsSync, readFileSync, rmSync, statSync, writeFileSync, createWriteStream } from 'node:fs'
+import {
+  BrowserWindow,
+  WebContentsView,
+  app,
+  dialog,
+  ipcMain,
+  webContents,
+  type WebContents,
+} from 'electron'
+import {
+  existsSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  createWriteStream,
+} from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { rendererUrl } from '@easyoffice/electron-utils'
+import { createHash } from 'node:crypto'
+import { gunzipSync } from 'node:zlib'
 import {
   MODELS,
   MODEL_HOSTS,
@@ -9,8 +26,6 @@ import {
   isUsableModel,
   modelById,
   modelUrl,
-  pickModelHost,
-  type ModelHost,
   type ModelSpec,
 } from '../shared/ai-model'
 
@@ -72,7 +87,14 @@ export function createImageView(openPath?: string): WebContentsView {
 
 let ipcRegistered = false
 
-function registerImageIpc(): void {
+/** Tell every image view that a weight changed: cached ONNX sessions must go. */
+export function broadcastAiModelChanged(id: string): void {
+  for (const contents of webContents.getAllWebContents()) {
+    if (!contents.isDestroyed()) contents.send('image:ai-model-changed', id)
+  }
+}
+
+export function registerImageIpc(): void {
   if (ipcRegistered) return
   ipcRegistered = true
 
@@ -105,7 +127,9 @@ function registerImageIpc(): void {
     const bytes = extractBytes(request.data)
     if (!bytes) return null
     const suggested =
-      typeof request.name === 'string' && request.name.trim() ? request.name.trim() : `image.${ext === 'jpeg' ? 'jpg' : ext}`
+      typeof request.name === 'string' && request.name.trim()
+        ? request.name.trim()
+        : `image.${ext === 'jpeg' ? 'jpg' : ext}`
     const target = await dialog.showSaveDialog(win ?? undefined!, {
       title: '保存图片',
       defaultPath: suggested,
@@ -144,25 +168,22 @@ function registerImageIpc(): void {
    * Write one converted copy into the chosen folder. A name already taken gets
    * "-1", "-2": batch output must never overwrite the originals or each other.
    */
-  ipcMain.handle(
-    'image:batch-save',
-    async (_event, payload: unknown) => {
-      const request = (payload ?? {}) as { dir?: unknown; name?: unknown; data?: unknown }
-      const dir = typeof request.dir === 'string' ? request.dir : ''
-      const name = typeof request.name === 'string' ? request.name : ''
-      const bytes = extractBytes(request.data)
-      if (!dir || !name || !bytes) return null
-      const { existsSync } = await import('node:fs')
-      const { extname, join } = await import('node:path')
-      const stem = name.slice(0, name.length - extname(name).length)
-      const ext = extname(name)
-      let target = join(dir, name)
-      for (let n = 1; existsSync(target); n++) target = join(dir, `${stem}-${n}${ext}`)
-      const { writeFileSync } = await import('node:fs')
-      writeFileSync(target, bytes)
-      return { path: target, size: bytes.length }
-    },
-  )
+  ipcMain.handle('image:batch-save', async (_event, payload: unknown) => {
+    const request = (payload ?? {}) as { dir?: unknown; name?: unknown; data?: unknown }
+    const dir = typeof request.dir === 'string' ? request.dir : ''
+    const name = typeof request.name === 'string' ? request.name : ''
+    const bytes = extractBytes(request.data)
+    if (!dir || !name || !bytes) return null
+    const { existsSync } = await import('node:fs')
+    const { extname, join } = await import('node:path')
+    const stem = name.slice(0, name.length - extname(name).length)
+    const ext = extname(name)
+    let target = join(dir, name)
+    for (let n = 1; existsSync(target); n++) target = join(dir, `${stem}-${n}${ext}`)
+    const { writeFileSync } = await import('node:fs')
+    writeFileSync(target, bytes)
+    return { path: target, size: bytes.length }
+  })
 
   // ---- AI background removal: the weights are downloaded on demand ----
   ipcMain.handle('image:ai-model-status', (_event, id: unknown) => {
@@ -170,6 +191,7 @@ function registerImageIpc(): void {
     return aiModelStatus(modelById(id))
   })
   ipcMain.handle('image:ai-model-delete', (_event, id: unknown) => {
+    broadcastAiModelChanged(typeof id === 'string' ? id : '')
     const model = modelById(typeof id === 'string' ? id : '')
     try {
       const path = aiModelPath(model)
@@ -187,59 +209,113 @@ function registerImageIpc(): void {
       return null
     }
   })
+  /**
+   * Download one weight. Every host is tried in order (the domestic mirror first)
+   * instead of picking one by a HEAD probe: a mirror that answers HEAD but 403s
+   * the CDN redirect, or an unreachable origin, used to end up as a bare
+   * "fetch failed" with no fallback.
+   */
   ipcMain.handle('image:ai-model-download', async (event, id: unknown) => {
     const model = modelById(typeof id === 'string' ? id : '')
     if (aiModelStatus(model).downloaded) return { ok: true, ...aiModelStatus(model) }
-    const host = await pickReachableHost()
     const target = aiModelPath(model)
     const partial = `${target}.part`
-    try {
-      const res = await fetch(modelUrl(host, model), { redirect: 'follow' })
-      if (!res.ok || !res.body) return { ok: false, error: `下载失败（HTTP ${res.status}）` }
-      const total = Number(res.headers.get('content-length') ?? 0)
-      const file = createWriteStream(partial)
-      let received = 0
-      let lastSent = 0
-      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-        file.write(chunk)
-        received += chunk.byteLength
-        // throttle: a 200 MB download at one event per chunk would flood the UI
-        if (received - lastSent > 2 * 1024 * 1024) {
-          lastSent = received
-          if (!event.sender.isDestroyed()) {
-            event.sender.send('image:ai-model-progress', {
-              received,
-              total,
-              host: host.label,
-              id: model.id,
-            })
-          }
+    const failures: string[] = []
+    // ordered fastest-first: the domestic npm copy, then the domestic HF mirror,
+    // then huggingface (which is often unreachable)
+    type Source = { label: string; kind: 'onnx' | 'npm'; url: string }
+    const sources: Source[] = [
+      ...(model.npmTarball
+        ? [{ label: '国内加速', kind: 'npm' as const, url: model.npmTarball.url }]
+        : []),
+      ...MODEL_HOSTS.map((host) => ({
+        label: host.label,
+        kind: 'onnx' as const,
+        url: modelUrl(host, model),
+      })),
+    ]
+    for (const source of sources) {
+      try {
+        const res = await fetch(source.url, { redirect: 'follow' })
+        if (!res.ok || !res.body) {
+          failures.push(`${source.label}: HTTP ${res.status}`)
+          continue
         }
-      }
-      await new Promise<void>((resolve, reject) => {
-        file.end(() => resolve())
-        file.on('error', reject)
-      })
-      const bytes = readFileSync(partial)
-      if (!isUsableModel(bytes, model)) {
+        const total = Number(res.headers.get('content-length') ?? 0)
+        const file = createWriteStream(partial)
+        // an error must reach this promise, or a broken write looks like success
+        const errored = new Promise<never>((_, reject) => file.once('error', reject))
+        let received = 0
+        let lastSent = 0
+        const body = res.body as unknown as AsyncIterable<Uint8Array>
+        const written = (async (): Promise<void> => {
+          for await (const chunk of body) {
+            file.write(chunk)
+            received += chunk.byteLength
+            // throttle: a 200 MB download at one event per chunk would flood the UI
+            if (received - lastSent > 2 * 1024 * 1024) {
+              lastSent = received
+              if (!event.sender.isDestroyed()) {
+                event.sender.send('image:ai-model-progress', {
+                  received,
+                  total,
+                  host: source.label,
+                  id: model.id,
+                })
+              }
+            }
+          }
+          await new Promise<void>((resolve) => file.end(() => resolve()))
+        })()
+        await Promise.race([written, errored])
+        if (source.kind === 'npm' && model.npmTarball) {
+          // the tarball holds the weight under package/: pull the member out
+          const member = readTarMember(readFileSync(partial), model.npmTarball.member)
+          rmSync(partial, { force: true })
+          if (!member) {
+            failures.push(`${source.label}: 压缩包内没有模型文件`)
+            continue
+          }
+          writeFileSync(partial, member)
+        }
+        const bytes = readFileSync(partial)
+        if (!isUsableModel(bytes, model)) {
+          rmSync(partial, { force: true })
+          failures.push(`${source.label}: 拿到的不是模型文件`)
+          continue
+        }
+        // A short body or a damaged transfer yields a file of the right size that
+        // ORT refuses to parse ("protobuf parsing failed"); the digest is the only
+        // thing that turns that into "download again".
+        if (total > 0 && received !== total) {
+          rmSync(partial, { force: true })
+          failures.push(`${source.label}: 不完整 ${received}/${total} 字节`)
+          continue
+        }
+        const digest = createHash('sha256').update(bytes).digest('hex')
+        if (model.sha256 && digest !== model.sha256) {
+          rmSync(partial, { force: true })
+          failures.push(`${source.label}: 校验失败`)
+          continue
+        }
+        writeFileSync(target, bytes)
         rmSync(partial, { force: true })
-        return { ok: false, error: '下载的文件不是有效的模型（内容过小或格式不对）' }
+        broadcastAiModelChanged(model.id)
+        if (!event.sender.isDestroyed()) {
+          event.sender.send('image:ai-model-progress', {
+            received: bytes.byteLength,
+            total: bytes.byteLength,
+            host: source.label,
+            done: true,
+          })
+        }
+        return { ok: true, ...aiModelStatus(model) }
+      } catch (error) {
+        rmSync(partial, { force: true })
+        failures.push(`${source.label}: ${String(error).slice(0, 80)}`)
       }
-      writeFileSync(target, bytes)
-      rmSync(partial, { force: true })
-      if (!event.sender.isDestroyed()) {
-        event.sender.send('image:ai-model-progress', {
-          received: bytes.byteLength,
-          total: bytes.byteLength,
-          host: host.label,
-          done: true,
-        })
-      }
-      return { ok: true, ...aiModelStatus(model) }
-    } catch (error) {
-      rmSync(partial, { force: true })
-      return { ok: false, error: `下载失败：${String(error).slice(0, 120)}` }
     }
+    return { ok: false, error: failures.join(' · ') || '没有可用的下载地址' }
   })
 
   /** the renderer reports whether it holds edits that are not exported yet */
@@ -295,7 +371,6 @@ function registerImageIpc(): void {
     return true
   })
 }
-
 
 // ── Unsaved edits: a dirty flag per view, a close prompt, and a recovery copy ──
 
@@ -379,6 +454,31 @@ function readRecoveryCopy(webContentsId: number): ImageRecovery | null {
   }
 }
 
+/** Read one member out of a gzipped tar (a small, self-contained reader). */
+function readTarMember(tgz: Buffer, member: string): Buffer | null {
+  let tar: Buffer
+  try {
+    tar = gunzipSync(tgz)
+  } catch {
+    return null
+  }
+  let off = 0
+  while (off + 512 <= tar.length) {
+    const name = tar.toString('utf8', off, off + 100).replace(/\0.*$/, '')
+    if (!name) return null
+    const size = parseInt(
+      tar
+        .toString('utf8', off + 124, off + 136)
+        .replace(/\0.*$/, '')
+        .trim() || '0',
+      8,
+    )
+    if (name === member) return tar.subarray(off + 512, off + 512 + size)
+    off += 512 + Math.ceil(size / 512) * 512
+  }
+  return null
+}
+
 /** Where a downloaded weight lives (per user profile, not per install). */
 function aiModelPath(model: ModelSpec): string {
   return join(app.getPath('userData'), 'models', `${model.id}.onnx`)
@@ -392,42 +492,20 @@ export interface AiModelStatus {
   path: string
 }
 
-function aiModelStatus(model: ModelSpec = modelById('birefnet-lite')): AiModelStatus {
+function aiModelStatus(model: ModelSpec = modelById('u2netp')): AiModelStatus {
   const path = aiModelPath(model)
   try {
     const bytes = statSync(path).size
-    return { id: model.id, downloaded: bytes >= model.minBytes, bytes, size: formatModelSize(bytes), path }
+    return {
+      id: model.id,
+      downloaded: bytes >= model.minBytes,
+      bytes,
+      size: formatModelSize(bytes),
+      path,
+    }
   } catch {
     return { id: model.id, downloaded: false, bytes: 0, size: formatModelSize(0), path }
   }
-}
-
-/**
- * Pick the host to download from: a mirror that answers a tiny HEAD request wins,
- * then HuggingFace. Both serve the same bytes; the mirror is the only workable
- * option for users who cannot reach huggingface.co.
- */
-async function pickReachableHost(): Promise<ModelHost> {
-  const reachable = { mirror: false, huggingface: false } as Record<ModelHost['id'], boolean>
-  await Promise.all(
-    MODEL_HOSTS.map(async (host) => {
-      try {
-        const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), 4000)
-        const probe = MODELS[0]!
-        const res = await fetch(`${host.root}/${modelUrl(host, probe).split(`${host.root}/`)[1]}`, {
-          method: 'HEAD',
-          signal: controller.signal,
-          redirect: 'follow',
-        })
-        clearTimeout(timer)
-        reachable[host.id] = res.ok
-      } catch {
-        reachable[host.id] = false
-      }
-    }),
-  )
-  return pickModelHost(reachable)
 }
 
 function extractBytes(payload: unknown): Buffer | null {

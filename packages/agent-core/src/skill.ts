@@ -85,3 +85,27 @@ export function composeSkills(id: string, intro: string, skills: AgentSkill[]): 
     },
   }
 }
+
+/**
+ * Wrap a composed skill so one extra tool can join its tool list conditional on
+ * a live predicate (e.g. a tool that only exists while a feature is enabled).
+ * The tools getter stays live, so the loop sees the change on the next request.
+ */
+export function withExtraTool(
+  skill: AgentSkill,
+  makeTool: () => AgentToolDef | null | undefined,
+): AgentSkill {
+  return {
+    id: skill.id,
+    get systemPrompt() {
+      return skill.systemPrompt
+    },
+    get tools() {
+      const extra = makeTool()
+      return extra ? [...skill.tools, extra] : skill.tools
+    },
+    ...(skill.buildContext ? { buildContext: () => skill.buildContext!() } : {}),
+    executeTool: (call, signal) => skill.executeTool(call, signal),
+    ...(skill.verifyResponse ? { verifyResponse: skill.verifyResponse } : {}),
+  }
+}

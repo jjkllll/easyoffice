@@ -28,7 +28,6 @@ import {
   type Stroke,
 } from './mark'
 
-
 /**
  * The 操作 page. Four siblings, the same level as 裁剪 above them:
  *
@@ -37,9 +36,11 @@ import {
  *  - 文字 / 贴纸: placed objects. They are not painted along a path, so each
  *    carries its own colour, size and opacity.
  */
-type SectionId = 'crop' | 'mark' | 'text' | 'sticker' | 'cutout'
+export type SectionId = 'crop' | 'mark' | 'text' | 'sticker' | 'cutout'
 
 export function MarkPanel({
+  openSection,
+  onOpenSection,
   tool,
   shape,
   paint,
@@ -86,6 +87,9 @@ export function MarkPanel({
   sticker: StickerId
   onSticker: (sticker: StickerId) => void
   onTool: (tool: MarkTool) => void
+  /** which section is expanded (app state, so a tab switch keeps it) */
+  openSection: SectionId | null
+  onOpenSection: (section: SectionId | null) => void
   onColor: (color: string) => void
   onSize: (size: number) => void
   onOpacity: (opacity: number) => void
@@ -118,6 +122,8 @@ export function MarkPanel({
     modelStates: Record<string, { downloaded: boolean; size: string }>
     modelProgress: { received: number; total: number } | null
     aiBusy: boolean
+    aiElapsed: number
+    onAiCancel: () => void
     onModelPick: (id: ModelId) => void
     onModelDownload: () => void
     onModelDelete: () => void
@@ -129,15 +135,15 @@ export function MarkPanel({
   const [textPalette, setTextPalette] = useState(false)
   const [stickerPalette, setStickerPalette] = useState(false)
   /**
-   * The four sections are exclusive: one open at a time, so the panel never
+   * The five sections are exclusive: one open at a time, so the panel never
    * turns into a long scroll and the canvas only ever shows one tool's settings.
-   * Opening another closes the first; clicking the open one closes it.
+   * The open one lives in the app (not here) so switching side tab and coming
+   * back reopens the same section instead of snapping to 标记.
    */
-  const [openSection, setOpenSection] = useState<SectionId | null>('mark')
   const sectionProps = (id: SectionId) => ({
     open: openSection === id,
     // clicking the open section closes it: "one open at a time" includes none
-    onToggle: () => setOpenSection((current) => (current === id ? null : id)),
+    onToggle: () => onOpenSection(openSection === id ? null : id),
   })
   return (
     <div className="image-mark">
@@ -152,55 +158,52 @@ export function MarkPanel({
           ) : null
         }
       >
-      {crop ? (
-        <div className="image-crop-controls">
-          <p className="image-mark-hint">
-            在图上拖动选框：拖角改大小、拖框内移动、框外重新拉一个。框外内容会被删掉。
-          </p>
-          <div className="image-crop-ratios">
-            {CROP_RATIOS.map((preset) => {
-              const resolved = preset.value === 0 ? docSize.width / docSize.height : preset.value
-              return (
-                <button
-                  key={preset.label}
-                  type="button"
-                  className={`image-crop-ratio${cropRatio === resolved ? ' on' : ''}`}
-                  onClick={() => onCropRatio(preset.value)}
-                >
-                  {preset.label}
-                </button>
-              )
-            })}
+        {crop ? (
+          <div className="image-crop-controls">
+            <p className="image-mark-hint">
+              在图上拖动选框：拖角改大小、拖框内移动、框外重新拉一个。框外内容会被删掉。
+            </p>
+            <div className="image-crop-ratios">
+              {CROP_RATIOS.map((preset) => {
+                const resolved = preset.value === 0 ? docSize.width / docSize.height : preset.value
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    className={`image-crop-ratio${cropRatio === resolved ? ' on' : ''}`}
+                    onClick={() => onCropRatio(preset.value)}
+                  >
+                    {preset.label}
+                  </button>
+                )
+              })}
+            </div>
+            <p className="image-mark-hint">
+              选区 {Math.round(crop.width)} × {Math.round(crop.height)} px
+            </p>
+            <div className="image-crop-actions">
+              <button type="button" className="image-dialog-btn" onClick={onCropSelectAll}>
+                全选
+              </button>
+              <button type="button" className="image-dialog-btn primary" onClick={onCropApply}>
+                应用裁剪
+              </button>
+            </div>
           </div>
-          <p className="image-mark-hint">
-            选区 {Math.round(crop.width)} × {Math.round(crop.height)} px
-          </p>
-          <div className="image-crop-actions">
-            <button type="button" className="image-dialog-btn" onClick={onCropSelectAll}>
-              全选
-            </button>
-            <button type="button" className="image-dialog-btn primary" onClick={onCropApply}>
-              应用裁剪
-            </button>
-          </div>
-        </div>
-      ) : (
-        <button
-          type="button"
-          className="image-crop-start"
-          onClick={onCropStart}
-          disabled={docSize.width <= 0}
-        >
-          开始裁剪
-        </button>
-      )}
+        ) : (
+          <button
+            type="button"
+            className="image-crop-start"
+            onClick={onCropStart}
+            disabled={docSize.width <= 0}
+          >
+            开始裁剪
+          </button>
+        )}
       </PanelSection>
 
       {/* 去背景: same shell as the other four, so the page reads as one list */}
-      <PanelSection
-        title="去背景"
-        {...sectionProps('cutout')}
-      >
+      <PanelSection title="去背景" {...sectionProps('cutout')}>
         <CutoutSection {...cutout} />
       </PanelSection>
 
@@ -219,84 +222,85 @@ export function MarkPanel({
           </button>
         }
       >
-
-      {/* 轨迹: what the pointer traces */}
-      <div className="image-mark-group" role="group" aria-label="轨迹">
-        <span className="image-mark-group-label">轨迹</span>
-        <div className="image-mark-tools">
-          {MARK_SHAPES.map((entry) => (
-            <button
-              key={entry.id}
-              type="button"
-              className={`image-mark-tool${tool === 'paint' && shape === entry.id ? ' on' : ''}`}
-              aria-pressed={tool === 'paint' && shape === entry.id}
-              onClick={() => onShape(entry.id)}
-            >
-              {entry.label}
-            </button>
-          ))}
+        {/* 轨迹: what the pointer traces */}
+        <div className="image-mark-group" role="group" aria-label="轨迹">
+          <span className="image-mark-group-label">轨迹</span>
+          <div className="image-mark-tools">
+            {MARK_SHAPES.map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                className={`image-mark-tool${tool === 'paint' && shape === entry.id ? ' on' : ''}`}
+                aria-pressed={tool === 'paint' && shape === entry.id}
+                onClick={() => onShape(entry.id)}
+              >
+                {entry.label}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
 
-      {/* 内容: what is painted along the path */}
-      <div className="image-mark-group" role="group" aria-label="内容">
-        <span className="image-mark-group-label">内容</span>
-        <div className="image-mark-tools">
-          {MARK_PAINTS.map((entry) => (
-            <button
-              key={entry.id}
-              type="button"
-              className={`image-mark-tool${tool === 'paint' && paint === entry.id ? ' on' : ''}`}
-              aria-pressed={tool === 'paint' && paint === entry.id}
-              onClick={() => onPaint(entry.id)}
-            >
-              {entry.id === 'color' ? (
-                <span
-                  className="image-mark-colour-box"
-                  style={{ background: color }}
-                  aria-label="当前颜色"
-                  title="点击选择颜色"
-                  onClick={(event) => {
-                    // choosing a colour must not change the active tool
-                    event.stopPropagation()
-                    setPaletteOpen((open) => !open)
-                  }}
-                />
-              ) : null}
-              {entry.label}
-            </button>
-          ))}
+        {/* 内容: what is painted along the path */}
+        <div className="image-mark-group" role="group" aria-label="内容">
+          <span className="image-mark-group-label">内容</span>
+          <div className="image-mark-tools">
+            {MARK_PAINTS.map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                className={`image-mark-tool${tool === 'paint' && paint === entry.id ? ' on' : ''}`}
+                aria-pressed={tool === 'paint' && paint === entry.id}
+                onClick={() => onPaint(entry.id)}
+              >
+                {entry.id === 'color' ? (
+                  <span
+                    className="image-mark-colour-box"
+                    style={{ background: color }}
+                    aria-label="当前颜色"
+                    title="点击选择颜色"
+                    onClick={(event) => {
+                      // choosing a colour must not change the active tool
+                      event.stopPropagation()
+                      setPaletteOpen((open) => !open)
+                    }}
+                  />
+                ) : null}
+                {entry.label}
+              </button>
+            ))}
+          </div>
+          {paletteOpen ? (
+            <ColourPalette colour={color} onColour={onColor} onDone={() => setPaletteOpen(false)} />
+          ) : null}
         </div>
-        {paletteOpen ? <ColourPalette colour={color} onColour={onColor} onDone={() => setPaletteOpen(false)} /> : null}
-      </div>
 
-      <label className="image-adjust-row">
-        <span className="image-adjust-label">粗细</span>
-        <input
-          type="range"
-          min={1}
-          max={80}
-          value={size}
-          aria-label="笔画粗细"
-          onChange={(event) => onSize(Number(event.target.value))}
-        />
-        <em>{size}</em>
-      </label>
+        <label className="image-adjust-row">
+          <span className="image-adjust-label">粗细</span>
+          <input
+            type="range"
+            min={1}
+            max={80}
+            value={size}
+            aria-label="笔画粗细"
+            onChange={(event) => onSize(Number(event.target.value))}
+          />
+          <em>{size}</em>
+        </label>
 
-      <label className="image-adjust-row">
-        <span className="image-adjust-label">不透明度</span>
-        <input
-          type="range"
-          min={10}
-          max={100}
-          value={Math.round(opacity * 100)}
-          aria-label="笔画不透明度"
-          onChange={(event) => onOpacity(Number(event.target.value) / 100)}
-        />
-        <em>{Math.round(opacity * 100)}</em>
-      </label>
+        <label className="image-adjust-row">
+          <span className="image-adjust-label">不透明度</span>
+          <input
+            type="range"
+            min={10}
+            max={100}
+            value={Math.round(opacity * 100)}
+            aria-label="笔画不透明度"
+            onChange={(event) => onOpacity(Number(event.target.value) / 100)}
+          />
+          <em>{Math.round(opacity * 100)}</em>
+        </label>
 
-      {/* 文字: a placed object, with its own colour, size and opacity */}
+        {/* 文字: a placed object, with its own colour, size and opacity */}
       </PanelSection>
 
       <PanelSection
@@ -441,14 +445,19 @@ export function MarkPanel({
       </PanelSection>
 
       <div className="image-mark-actions">
-        <button type="button" className="image-dialog-btn" disabled={drawn === 0} onClick={onUndoStroke}>
+        <button
+          type="button"
+          className="image-dialog-btn"
+          disabled={drawn === 0}
+          onClick={onUndoStroke}
+        >
           撤销一笔
         </button>
       </div>
 
       <p className="image-adjust-hint">
-        先选轨迹（画什么形状），再选内容（用什么画），然后在图片上拖动。文字与贴纸点一下放置。
-        已画 {drawn} 笔。
+        先选轨迹（画什么形状），再选内容（用什么画），然后在图片上拖动。文字与贴纸点一下放置。 已画{' '}
+        {drawn} 笔。
       </p>
     </div>
   )

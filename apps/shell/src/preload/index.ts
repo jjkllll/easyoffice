@@ -819,16 +819,19 @@ contextBridge.exposeInMainWorld('localModels', {
     ipcRenderer.invoke('local-models:download', modelId, source, mirrorBase),
   cancelDownload: (modelId?: string) => ipcRenderer.invoke('local-models:cancel-download', modelId),
   remove: (modelId: string) => ipcRenderer.invoke('local-models:remove', modelId),
+  importModels: (role?: 'chat' | 'decision') => ipcRenderer.invoke('local-models:import', role),
   runtimeStatus: () => ipcRenderer.invoke('local-models:runtime-status'),
   setRuntimeConfig: (input: { execPath?: string; port?: number }) =>
     ipcRenderer.invoke('local-models:runtime-config', input),
   startRuntime: (input: {
     modelId: string
+    role?: 'chat' | 'decision'
     context?: number
     threads?: number
     gpuLayers?: number
   }) => ipcRenderer.invoke('local-models:runtime-start', input),
-  stopRuntime: () => ipcRenderer.invoke('local-models:runtime-stop'),
+  stopRuntime: (role?: 'chat' | 'decision') =>
+    ipcRenderer.invoke('local-models:runtime-stop', role),
   runtimeLog: () => ipcRenderer.invoke('local-models:runtime-log'),
   runtimeInfo: () => ipcRenderer.invoke('local-models:runtime-info'),
   fetchRuntime: () => ipcRenderer.invoke('local-models:fetch-runtime'),
@@ -843,9 +846,27 @@ contextBridge.exposeInMainWorld('localModels', {
   setActive: (modelId: string) => ipcRenderer.invoke('local-models:set-active', modelId),
   setAutoStart: (enabled: boolean) => ipcRenderer.invoke('local-models:set-auto-start', enabled),
   autoStart: () => ipcRenderer.invoke('local-models:auto-start'),
+  decisionAutoStart: () => ipcRenderer.invoke('local-models:decision-auto-start-on'),
+  setDecisionAutoStart: (enabled: boolean) =>
+    ipcRenderer.invoke('local-models:decision-auto-start', enabled),
+  decisionReady: () => ipcRenderer.invoke('local-models:decision-ready'),
+  route: (input: unknown) => ipcRenderer.invoke('local-models:route', input),
+  routeLog: () => ipcRenderer.invoke('local-models:route-log'),
   windows: () => ipcRenderer.invoke('local-models:windows'),
   endpoint: () => ipcRenderer.invoke('local-models:endpoint'),
   openModels: () => ipcRenderer.invoke('local-models:open-models'),
+  modelsDir: () => ipcRenderer.invoke('local-models:models-dir'),
+  pickModelsDir: () => ipcRenderer.invoke('local-models:pick-models-dir'),
+  downloadState: () => ipcRenderer.invoke('local-models:download-state'),
+  mattingList: () => ipcRenderer.invoke('local-models:matting-list'),
+  mattingRemove: (modelId: string) => ipcRenderer.invoke('local-models:matting-remove', modelId),
+  /** the image module owns matting weights; these two channels reach it */
+  mattingDownload: (modelId: string) => ipcRenderer.invoke('image:ai-model-download', modelId),
+  onMattingProgress: (handler: (event: unknown) => void) => {
+    const listener = (_event: unknown, payload: unknown): void => handler(payload)
+    ipcRenderer.on('image:ai-model-progress', listener)
+    return () => ipcRenderer.removeListener('image:ai-model-progress', listener)
+  },
   test: (input: { modelId: string; context?: number }) =>
     ipcRenderer.invoke('local-models:test', input),
   onProgress: (handler: (event: unknown) => void) => {

@@ -18,10 +18,19 @@ describe('format registry', () => {
   it('mirrors the shell open routing for the mcp-driven families', () => {
     expect(formatFamily('docx').editorOpen).toEqual([
       'docx',
-      'odt',
-      'ott',
+      'docm',
+      'dotx',
+      'dotm',
       'doc',
       'dot',
+      'wps',
+      'wpt',
+      'rtf',
+      'xml',
+      'mht',
+      'mhtml',
+      'odt',
+      'ott',
       'hwpx',
       'hwp',
     ])
@@ -42,7 +51,26 @@ describe('format registry', () => {
     // legacy Word .doc/.dot the same way
     for (const [family, exts] of [
       ['xlsx', ['tsv', 'ods', 'ots']],
-      ['docx', ['odt', 'ott', 'doc', 'dot', 'hwpx', 'hwp']],
+      [
+        'docx',
+        [
+          'docm',
+          'dotx',
+          'dotm',
+          'doc',
+          'dot',
+          'wps',
+          'wpt',
+          'rtf',
+          'xml',
+          'mht',
+          'mhtml',
+          'odt',
+          'ott',
+          'hwpx',
+          'hwp',
+        ],
+      ],
       ['pptx', ['odp', 'otp']],
     ] as const) {
       const entry = formatFamily(family)
@@ -123,7 +151,24 @@ describe('capabilityReport', () => {
     const report = capabilityReport()
     expect(report.map((r) => r.family)).toEqual(['docx', 'xlsx', 'pptx', 'md', 'html', 'pdf'])
     const docx = report.find((r) => r.family === 'docx')!
-    expect(docx.editor.open).toEqual(['docx', 'odt', 'ott', 'doc', 'dot', 'hwpx', 'hwp'])
+    expect(docx.editor.open).toEqual([
+      'docx',
+      'docm',
+      'dotx',
+      'dotm',
+      'doc',
+      'dot',
+      'wps',
+      'wpt',
+      'rtf',
+      'xml',
+      'mht',
+      'mhtml',
+      'odt',
+      'ott',
+      'hwpx',
+      'hwp',
+    ])
     expect(docx.editor.export).toEqual(['pdf'])
     expect(docx.mcp).toEqual({ generate: 'docx', save: ['docx'], read: 'docx' })
     // editor-only family carries no mcp key

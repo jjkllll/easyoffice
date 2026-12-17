@@ -1354,6 +1354,7 @@ export const hi = {
   appAllowEditRanges: 'श्रेणियाँ संपादित करने दें',
   appGroupClipboard: 'क्लिपबोर्ड',
   appPaste: 'चिपकाएँ',
+  appOpen: 'खोलें',
   appPasteTitle: 'चिपकाएँ ⌘V',
   appPasteSpecial: 'विशेष चिपकाएँ',
   appPasteSpecialTitle: 'केवल मान, सूत्र या स्वरूपण चिपकाएँ',

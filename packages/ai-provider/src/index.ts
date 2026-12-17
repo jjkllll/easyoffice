@@ -164,6 +164,7 @@ export type {
   AiVoiceSettings,
   VoiceModelFamily,
   VoiceModelMeta,
+  VoiceModelMirror,
   VoiceModelRelease,
   VoiceModelRole,
   VoiceModelRuntime,

@@ -316,8 +316,37 @@ export interface AiSettings {
 
 export type AiLocalPriority = 'cloud-only' | 'cloud-first' | 'local-first' | 'local-only'
 
+export type AiLocalDownloadSource = 'auto' | 'modelscope' | 'huggingface' | 'mirror'
+
 export interface AiLocalLlmSettings {
   priority: AiLocalPriority
+  /** where the local model page downloads weights from */
+  downloadSource?: AiLocalDownloadSource | undefined
+  /** custom mirror base URL when downloadSource is "mirror" */
+  mirrorBase?: string | undefined
+  /** the local decision model (small GGUF, tool/JSON capable) */
+  decision?: AiLocalDecisionSettings | undefined
+}
+
+export type AiLocalRoute = 'manual' | 'tool-turns' | 'always'
+
+/** Decision model: which one, when it is used, and with what sampling. */
+export interface AiLocalDecisionSettings {
+  enabled: boolean
+  modelId: string
+  /** manual = the picker only; tool-turns = tool-bearing turns use it; always = every turn */
+  route: AiLocalRoute
+  fallbackToMain: boolean
+  context: number
+  maxTokens: number
+  temperature: number
+  jsonMode: boolean
+  /**
+   * Shadow mode: while the LLM keeps doing the work, also ask the decision model
+   * which skill it would pick and record it. Zero user-visible effect — it is
+   * how the router earns the right to take over.
+   */
+  shadow?: boolean | undefined
 }
 
 /** pre-provider settings shape (single OpenAI-compatible endpoint); migrated into "custom" */

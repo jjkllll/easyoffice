@@ -43,15 +43,35 @@ export interface ModelSpec {
   toolCalling: boolean
   /** Apache-2.0 and friends; null when the catalogue entry has no SPDX id */
   license: string | null
+  /** what the model is for; decision models are chosen for latency, not knowledge */
+  role?: 'chat' | 'decision'
+  /** can it emit a stable JSON/typed answer (decision work) */
+  structuredOutput?: boolean
+  /**
+   * Which server API drives it: a normal chat model answers /v1/chat/completions,
+   * a TypeSafe/System One decision model answers /v1/systemone with typed
+   * questions and probabilities (kev, laya, lev, openjev, julia-1).
+   */
+  api?: 'chat' | 'systemone'
+  /**
+   * False when the artifact cannot be fetched and run as-is (a LoRA adapter, a
+   * head, a repo without GGUF). The UI then explains instead of downloading.
+   */
+  installable?: boolean
+  /** one line the settings page shows under the row */
+  note?: string
   /** where the weights live on each source; the catalogue never stores full URLs */
   sources: ModelSources
   /** optional integrity digests per file, when the publisher provides them */
   digests?: Record<string, string>
 }
 
-/** Repository + file names, per source. A mirror reuses the HuggingFace paths. */
+/**
+ * Repository + file names, per source. A mirror reuses the HuggingFace paths.
+ * `huggingface` is optional: some models are published on ModelScope only.
+ */
 export interface ModelSources {
-  huggingface: { repo: string; files: string[] }
+  huggingface?: { repo: string; files: string[] }
   modelscope?: { repo: string; files: string[] }
 }
 

@@ -105,6 +105,27 @@ describe('resumable download', () => {
     expect(existsSync(`${target}.part`)).toBe(false)
   })
 
+  it('rejects a 416 resume whose remote total disagrees with the partial size', async () => {
+    const server = createServer((_req, res) => {
+      res.writeHead(416, { 'content-range': 'bytes */3' })
+      res.end()
+    })
+    servers.push(server)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    const port = typeof address === 'object' && address ? address.port : 0
+    const dir = scratch()
+    const target = join(dir, 'model.bin')
+    writeFileSync(`${target}.part`, Buffer.from('longer-than-remote'))
+    await expect(
+      downloadResumable(`http://127.0.0.1:${port}/model.bin`, target, {
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow(/does not match remote size/)
+    expect(existsSync(`${target}.part`)).toBe(false)
+    expect(existsSync(target)).toBe(false)
+  })
+
   it('reads the total out of Content-Range', () => {
     expect(totalFromContentRange('bytes 10-99/100')).toBe(100)
     expect(totalFromContentRange('bytes 10-99/*')).toBeNull()

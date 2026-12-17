@@ -5,7 +5,7 @@ import { RbGroupMenu } from './ribbon-group-menu'
 import type { StyleSetSource } from '../style-set-previews'
 import type { SavedTheme } from '../saved-themes'
 import { ArrangeGroup } from './ribbon-arrange-group'
-import type { Lang } from '@easyoffice/i18n'
+import { platformShortcuts, type Lang } from '@easyoffice/i18n'
 
 import type {
   ChangeEvent,
@@ -211,6 +211,7 @@ import {
   IconLineSpacing,
   IconMergeCells,
   IconNumbered,
+  IconOpen,
   IconPaste,
   IconPasteMerge,
   IconPasteSource,
@@ -3435,6 +3436,17 @@ function RibbonInner({
             {/* ---- Clipboard ---- */}
             <div className="ribbon-group" data-tight="1001">
               <div className="ribbon-group-items">
+                <button
+                  className="rb-big"
+                  data-tip={`${t('ribbonOpen')} ${platformShortcuts('⌘O')}`}
+                  aria-label={t('ribbonOpen')}
+                  onClick={() => runCommand('open')}
+                >
+                  <span className="rb-big-icon">
+                    <IconOpen size={28} />
+                  </span>
+                  <span>{t('ribbonOpen')}</span>
+                </button>
                 <div className="rb-split-wrap rb-big-split">
                   <button
                     className="rb-big"

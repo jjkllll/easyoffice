@@ -3,6 +3,7 @@ import {
   LLM_CATALOG,
   chooseSource,
   hfFileUrl,
+  isValidMirrorBase,
   mirrorFileUrl,
   modelFileUrls,
   modelscopeFileUrl,
@@ -30,6 +31,15 @@ describe('url builders', () => {
       'https://mirror.example/Qwen/X/resolve/main/a.gguf',
     )
   })
+
+  it('validates a custom mirror base URL', () => {
+    expect(isValidMirrorBase('https://mirror.example/')).toBe(true)
+    expect(isValidMirrorBase('http://127.0.0.1:8080/hf')).toBe(true)
+    expect(isValidMirrorBase('')).toBe(false)
+    expect(isValidMirrorBase('not-a-url')).toBe(false)
+    expect(isValidMirrorBase('ftp://mirror.example')).toBe(false)
+    expect(isValidMirrorBase('https://user:pass@mirror.example')).toBe(false)
+  })
 })
 
 describe('chooseSource', () => {
@@ -44,6 +54,11 @@ describe('chooseSource', () => {
   it('prefers the faster side when both answer', () => {
     expect(chooseSource('auto', probe(120, 900), available)).toBe('modelscope')
     expect(chooseSource('auto', probe(900, 120), available)).toBe('huggingface')
+  })
+
+  it('prefers the domestic copy when neither probe answered', () => {
+    // both blocked: still try ModelScope first, it is the one that usually works
+    expect(chooseSource('auto', probe(null, null), { modelscope: true })).toBe('modelscope')
   })
 
   it('falls back to whichever side answers', () => {

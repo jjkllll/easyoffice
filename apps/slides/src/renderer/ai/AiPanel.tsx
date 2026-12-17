@@ -22,6 +22,7 @@ import {
   imageGenerationAvailable,
   mediaAnalysisAvailable,
 } from '@easyoffice/ai-provider/browser'
+import { structuredLlmSettings } from './structured-llm'
 import { generatedImageDisplayUrl } from '@easyoffice/electron-utils/generated-image-url'
 import type { AiSettings, AttachmentAddResult, AttachmentMeta } from '../../shared/ipc'
 import { ATTACHMENT_IMAGE_EXTS } from '../../shared/ipc'
@@ -41,6 +42,7 @@ import type { PrintLayout } from '../../shared/print-html'
 import {
   createSlidesSkill,
   type DeckAccess,
+  type SlidesSkill,
   type ClarifyQuestion,
   type DeckProgressEvent,
 } from './slides-skill'
@@ -54,6 +56,11 @@ import {
   styleRequest,
 } from '@easyoffice/pipelines/slides/prompts'
 import { parseDeckStyle } from '@easyoffice/pipelines/slides/deck-style'
+import {
+  matchStylePreset,
+  selectStylePreset,
+  stylePresetSkill,
+} from '@easyoffice/pipelines/slides/style-presets'
 import { generatePage, pagePromptVariant } from './page-generate'
 import { createPageDraftBoard, createPageDraftFeed, type PageDraft } from './page-draft'
 import {
@@ -78,6 +85,7 @@ import {
 } from './edit-queue'
 import { createFilesSkill } from './files-skill'
 import { createElectronTransport } from './transport'
+import { slidesPreRoute } from './slides-decide'
 import { renderSlidesToPngBase64 } from '../export-render'
 import {
   isQcEnabled,
@@ -709,6 +717,10 @@ export function AiPanel({
   const runQcPassRef = useRef<() => Promise<void>>(() => Promise.resolve())
   /** DeckAccess reused by the QC pass (same executors as the main loop's slides skill) */
   const accessRef = useRef<DeckAccess | null>(null)
+  /** The main slides skill, also used as the pre-route decision executor */
+  const slidesSkillRef = useRef<SlidesSkill | null>(null)
+  /** Whether this plain-text send may take the zero-LLM pre-route */
+  const preRouteAllowedRef = useRef(false)
   /** Wall-clock start of the current run, drives the elapsed badge */
   const runStartedAtRef = useRef(0)
   const historyBatchActiveRef = useRef(false)
@@ -906,7 +918,15 @@ export function AiPanel({
       maxTokens?: number,
       opts?: LlmRequestOptions,
     ): Promise<LlmResult> =>
-      runLlmAttempt(settingsRef.current, system, user, timeoutMs, signal, maxTokens, opts)
+      runLlmAttempt(
+        structuredLlmSettings(settingsRef.current),
+        system,
+        user,
+        timeoutMs,
+        signal,
+        maxTokens,
+        opts,
+      )
 
     // Fonts a generated deck may name: loaded once, then every Style Skill is settled onto them
     // (names mapped, catalog families downloaded) before a page is measured in its fonts.
@@ -1163,6 +1183,19 @@ export function AiPanel({
       // In-tool independent Style Skill generation: one focused LLM call thinking only about the design system.
       generateStyleSkill: async (a) => {
         const said = `${a.topic} ${a.styleHint ?? ''} ${a.questionnaire ?? ''} ${a.context ?? ''}`
+        // No user-stated look: instantiate a designed style preset instead of
+        // letting the model invent a generic one. A stated look (or brand
+        // preference) still goes through the LLM style path below.
+        if (!a.styleHint?.trim()) {
+          // The deck topic decides the look; only when it names none do the
+          // wider context hints pick one (context can mention data incidentally).
+          const preset = matchStylePreset(a.topic) ?? selectStylePreset(said)
+          const presetText = stylePresetSkill(preset.id)
+          if (presetText) {
+            const fonts = await settleStyleFonts(presetText, said)
+            return { ok: true, styleSkill: fonts.style }
+          }
+        }
         const { system: sys, user: userMsg } = styleRequest({
           ...a,
           fonts: await fontMenuFor(said),
@@ -1203,6 +1236,8 @@ export function AiPanel({
         })
       },
       fitWidthPx,
+      decisionEnabled: () => settingsRef.current?.localLlm?.decision?.enabled === true,
+      decisionShadow: () => settingsRef.current?.localLlm?.decision?.shadow === true,
       layoutCheckFollows: isQcEnabled,
       onProgress: (event: DeckProgressEvent) => {
         // Notify the App layer to update the canvas top progress bar
@@ -1376,13 +1411,31 @@ export function AiPanel({
       },
     }
     accessRef.current = access
+    const slidesSkill = createSlidesSkill(access)
+    slidesSkillRef.current = slidesSkill
     loopRef.current = new AgentLoop({
       transport: createElectronTransport(() => settingsRef.current),
       systemSuffix: aiLangDirective,
       skill: composeSkills('slides+files', '', [
-        createSlidesSkill(access),
+        slidesSkill,
         createFilesSkill(availableAttachments, (path) => readAttachmentPathsRef.current.add(path)),
       ]),
+      preRoute: (instruction) =>
+        slidesPreRoute({
+          instruction,
+          allowed: preRouteAllowedRef.current,
+          shadow: settingsRef.current?.localLlm?.decision?.shadow === true,
+          context: {
+            hasDocument: slidesRef.current.length > 0,
+            hasSelection: selectedRef.current.length > 0,
+          },
+          tool: slidesSkillRef.current,
+          bridge: (
+            globalThis as {
+              localModels?: { route?: (input: unknown) => Promise<unknown> }
+            }
+          ).localModels,
+        }),
       events: {
         onText: (text) => {
           streamedTextRef.current = text
@@ -1753,7 +1806,16 @@ export function AiPanel({
         runStartingRef.current = false
         await onBeforeRunRef.current?.()
         if (await window.slidesApi.beginHistoryBatch()) historyBatchActiveRef.current = true
+        // Plain text commands only: attachments, attached skills and slide
+        // screenshots keep the normal LLM route (and the pre-route flag clear).
+        preRouteAllowedRef.current =
+          images.length === 0 &&
+          sentAtts.length === 0 &&
+          sentSkills.length === 0 &&
+          displayText === undefined &&
+          settingsRef.current?.localLlm?.decision?.enabled === true
         loop.run(modelInstruction, images)
+        preRouteAllowedRef.current = false
       })
       .catch(() => {
         runStartingRef.current = false

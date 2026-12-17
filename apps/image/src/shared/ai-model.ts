@@ -1,14 +1,16 @@
 /**
- * The local background-removal models, and where their weights come from.
+ * The local background-removal model, and where its weights come from.
  *
- * Weights are not shipped: the panel offers a download and the files land in the
+ * Weights are not shipped: the panel offers a download and the file lands in the
  * app's user-data folder. Two hosts serve identical bytes — the domestic mirror
  * and HuggingFace — and the mirror is tried first when it answers, which is what
  * a user in China needs (huggingface.co is frequently unreachable there).
  *
- * Two models, because the machines differ: BiRefNet at 1024² needs ~2 GB of
- * activations (a GPU, or a lot of free RAM), while MODNet at 512² runs in a few
- * hundred MB and works on an 8 GB laptop with an integrated GPU.
+ * One general-purpose model on purpose: U2Net portable (320², 4.4 MB) removes
+ * people AND products on a CPU-only machine in about a second. The older split
+ * (MODNet 512 portrait-only + BiRefNet 1024 needing ~2 GB) gave two models that
+ * were slow or useless for half the pictures, and a 1024 graph cannot run in the
+ * renderer's wasm heap at all.
  */
 
 /**
@@ -40,38 +42,38 @@ export interface ModelSpec {
    * logits. Applying sigmoid twice washes the mask out, so the spec says which.
    */
   outputIsProbability: boolean
+  /** Expected sha256 of the weight, when the upstream file is pinned */
+  sha256?: string
+  /**
+   * A fast domestic copy: an npm tarball that contains the same weight file.
+   * Measured on a domestic line: ~2 MB/s from registry.npmmirror.com against
+   * ~0.2 MB/s from hf-mirror.com and ~0.02 MB/s from huggingface.co.
+   */
+  npmTarball?: { url: string; member: string }
 }
 
-export type ModelId = 'modnet-lite' | 'birefnet-lite' | 'sd-turbo-lite'
+export type ModelId = 'u2netp' | 'sd-turbo-lite'
 
 export const MODELS: readonly ModelSpec[] = [
   {
-    id: 'modnet-lite',
+    id: 'u2netp',
     kind: 'matte',
     available: true,
-    label: 'MODNet 轻量（6 MB）',
-    note: '任何人都能跑：512 输入，内存占用小，适合人像/主体抠图',
-    repo: 'Xenova/modnet',
-    file: 'onnx/model_quantized.onnx',
+    label: '通用抠图 U2Net 便携版（4.4 MB）',
+    note: '人物和物体都能抠，320 输入，CPU 几秒完成',
+    repo: 'Heliosoph/u2net-onnx',
+    file: 'u2netp.onnx',
     minBytes: 3 * 1024 * 1024,
-    inputSide: 512,
-    mean: [0.5, 0.5, 0.5],
-    std: [0.5, 0.5, 0.5],
-    outputIsProbability: true,
-  },
-  {
-    id: 'birefnet-lite',
-    kind: 'matte',
-    available: true,
-    label: 'BiRefNet lite 高质量（214 MB）',
-    note: '边缘更准，但 1024 输入需要显存或约 2 GB 空闲内存',
-    repo: 'onnx-community/BiRefNet_lite-ONNX',
-    file: 'onnx/model.onnx',
-    minBytes: 150 * 1024 * 1024,
-    inputSide: 1024,
+    // sha256 of u2netp.onnx on HF/Heliosoph-u2net-onnx
+    sha256: '309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8',
+    npmTarball: {
+      url: 'https://registry.npmmirror.com/@rmbg/model-u2netp/-/model-u2netp-0.0.1.tgz',
+      member: 'package/u2netp.onnx',
+    },
+    inputSide: 320,
     mean: [0.485, 0.456, 0.406],
     std: [0.229, 0.224, 0.225],
-    outputIsProbability: false,
+    outputIsProbability: true,
   },
 ]
 
@@ -101,7 +103,7 @@ export function availableModels(): ModelSpec[] {
 }
 
 /** The model a fresh install offers: the one that runs everywhere. */
-export const DEFAULT_MODEL_ID: ModelId = 'modnet-lite'
+export const DEFAULT_MODEL_ID: ModelId = 'u2netp'
 
 export function modelById(id: string): ModelSpec {
   return MODELS.find((model) => model.id === id) ?? MODELS[0]!

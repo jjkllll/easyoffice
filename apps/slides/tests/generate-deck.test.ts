@@ -391,6 +391,82 @@ describe('generate_deck self-driven page-by-page generation', () => {
     }
     expect(bad.isError).toBe(true)
   })
+
+  it('missing approx_pages falls back to a ten-page plan instead of one page', async () => {
+    const { access, genPageCalls, planAsked } = makeAccess()
+    const res = (await createSlidesSkill(access).executeTool({
+      id: 'c-default-pages',
+      name: 'generate_deck',
+      input: { topic: 'Annual Report' },
+    })) as { output: string; isError?: boolean }
+    expect(res.isError).toBeFalsy()
+    expect(genPageCalls).toHaveLength(10)
+    expect(planAsked).toHaveLength(1)
+    expect(res.output).toContain('10/10 pages')
+  })
+
+  it('keeps planning the remainder when a batch returns fewer pages than asked', async () => {
+    const { access, genPageCalls } = makeAccess()
+    const plan = access.planDeckOutline!
+    const calls: Array<{ count: number; startPage: number; continueFrom?: unknown }> = []
+    access.planDeckOutline = async (a) => {
+      calls.push({
+        count: a.count,
+        startPage: a.startPage,
+        ...(a.continueFrom ? { continueFrom: a.continueFrom } : {}),
+      })
+      const r = await plan(a)
+      // First answer is short; the loop must ask for the rest with the earlier pages as context.
+      if (calls.length === 1 && r.ok && r.outline) {
+        const pages = (r.outline.pages as unknown[]).slice(0, 3)
+        return { ...r, outline: { ...r.outline, pages } }
+      }
+      return r
+    }
+    const res = (await createSlidesSkill(access).executeTool({
+      id: 'c-short-batch',
+      name: 'generate_deck',
+      input: { topic: 'Annual Report', approx_pages: 5 },
+    })) as { output: string; isError?: boolean }
+    expect(res.isError).toBeFalsy()
+    expect(calls.map((c) => [c.count, c.startPage])).toEqual([
+      [5, 1],
+      [2, 4],
+    ])
+    expect(calls[1]!.continueFrom).toBeTruthy()
+    expect(genPageCalls).toHaveLength(5)
+    expect(res.output).not.toContain('Only 3 of the 5 pages')
+  })
+
+  it('refuses a topic-only replace on an open deck with content unless replace is explicit', async () => {
+    const { access, genPageCalls } = makeAccess()
+    access.getSlides = () => openDeck
+    const res = (await createSlidesSkill(access).executeTool({
+      id: 'c-unsafe-replace',
+      name: 'generate_deck',
+      input: { topic: 'New Topic', approx_pages: 3 },
+    })) as { output: string; isError?: boolean }
+    expect(res.isError).toBe(true)
+    expect(res.output).toContain('insert_mode:"replace"')
+    expect(genPageCalls).toEqual([])
+  })
+
+  it('appends pages passed without a mode on an open deck with content', async () => {
+    const { access, landOrder } = makeAccess()
+    access.getSlides = () => openDeck
+    const res = (await createSlidesSkill(access).executeTool(deckCall(2))) as { isError?: boolean }
+    expect(res.isError).toBeFalsy()
+    expect(landOrder[0]).toContain('append:')
+  })
+
+  it('replaces an open deck only when replace is passed explicitly', async () => {
+    const { access, landOrder } = makeAccess()
+    access.getSlides = () => openDeck
+    const call = deckCall(2, 'replace')
+    const res = (await createSlidesSkill(access).executeTool(call)) as { isError?: boolean }
+    expect(res.isError).toBeFalsy()
+    expect(landOrder[0]).toContain('replace:')
+  })
 })
 
 describe('generate_deck slide size', () => {
@@ -681,6 +757,7 @@ describe('generate_deck in-tool image search', () => {
       input: {
         core_hook: 'h',
         style: 's',
+        include_images: true,
         pages: [
           {
             title: 'Cover',
@@ -734,6 +811,7 @@ describe('generate_deck in-tool image search', () => {
       input: {
         core_hook: 'h',
         style: 's',
+        include_images: true,
         pages: [
           { title: 'P1', brief: 'b', layout: 'content', image_queries: ['beijing hutong'] },
           { title: 'P2', brief: 'b', layout: 'content', image_queries: ['Beijing  Hutong'] }, // case/whitespace differences count as the same keyword
@@ -759,6 +837,7 @@ describe('generate_deck in-tool image search', () => {
       input: {
         core_hook: 'h',
         style: 's',
+        include_images: true,
         pages: [
           { title: 'P1', brief: 'b', layout: 'content', image_queries: ['great wall'] },
           { title: 'P2', brief: 'b', layout: 'content', image_queries: ['great wall'] },
@@ -782,6 +861,7 @@ describe('generate_deck in-tool image search', () => {
       input: {
         core_hook: 'h',
         style: 's',
+        include_images: true,
         pages: [
           { title: 'P1', brief: 'b', layout: 'content', image_queries: ['car carrier port'] },
           { title: 'P2', brief: 'b', layout: 'content', image_queries: ['car carrier port'] },
@@ -806,6 +886,7 @@ describe('generate_deck in-tool image search', () => {
       input: {
         core_hook: 'h',
         style: 's',
+        include_images: true,
         pages: [
           { title: 'P1', brief: 'b', layout: 'content', image_queries: ['cold chain chart'] },
         ],
@@ -828,6 +909,7 @@ describe('generate_deck in-tool image search', () => {
       input: {
         core_hook: 'h',
         style: 's',
+        include_images: true,
         pages: [{ title: 'P1', brief: 'b', layout: 'content', image_queries: ['maple bridge'] }],
       },
     })
@@ -845,7 +927,12 @@ describe('generate_deck in-tool image search', () => {
     const call: AgentToolCall = {
       id: 'c-topic-img',
       name: 'generate_deck',
-      input: { topic: 'City Nightscape', approx_pages: 3, context: 'real source material' },
+      input: {
+        topic: 'City Nightscape',
+        approx_pages: 3,
+        context: 'real source material',
+        include_images: true,
+      },
     }
     await skill.executeTool(call)
     // Three pages planned with the same keyword -> searched only once
@@ -867,7 +954,12 @@ describe('generate_deck in-tool image search', () => {
     await createSlidesSkill(access).executeTool({
       id: 'c-gen-pic',
       name: 'generate_deck',
-      input: { topic: 'Harbors', approx_pages: 1, context: 'real source material' },
+      input: {
+        topic: 'Harbors',
+        approx_pages: 1,
+        context: 'real source material',
+        include_images: true,
+      },
     })
     expect(planAsked).toEqual([true])
     expect(picturePrompts.sort()).toEqual(['16:9|no such thing', '16:9|paper boats on ink'])
@@ -892,7 +984,12 @@ describe('generate_deck in-tool image search', () => {
     await createSlidesSkill(access).executeTool({
       id: 'c-gen-off',
       name: 'generate_deck',
-      input: { topic: 'Harbors', approx_pages: 1, context: 'real source material' },
+      input: {
+        topic: 'Harbors',
+        approx_pages: 1,
+        context: 'real source material',
+        include_images: true,
+      },
     })
     expect(planAsked).toEqual([false])
     expect(picturePrompts).toEqual([])
@@ -915,6 +1012,7 @@ describe('generate_deck in-tool image search', () => {
       input: {
         core_hook: 'h',
         style: 's',
+        include_images: true,
         pages: [{ title: 'P1', brief: 'b', layout: 'content', image_queries: ['harbor', 'empty'] }],
       },
     })
@@ -935,6 +1033,7 @@ describe('generate_deck in-tool image search', () => {
       input: {
         core_hook: 'h',
         style: 's',
+        include_images: true,
         pages: [{ title: 'P1', brief: 'b', layout: 'content', image_queries: ['beijing hutong'] }],
       },
     }
@@ -942,6 +1041,24 @@ describe('generate_deck in-tool image search', () => {
     // Image-search failure doesn't affect the main chain: pages still land
     expect(res.isError).toBeFalsy()
     expect(getPages()).toBe(1)
+  })
+
+  it('images are opt-in: without include_images no search/generation runs and keywords are dropped', async () => {
+    const { access, imageSearchCalls, picturePrompts, imagesSeen, genPageCalls } = makeAccess({
+      planImageQueries: ['harbor'],
+      planImagePrompts: ['paper boats on ink'],
+      generatePicture: () => 'https://made.img/boat.png',
+    })
+    const res = (await createSlidesSkill(access).executeTool({
+      id: 'c-no-images',
+      name: 'generate_deck',
+      input: { topic: 'Harbors', approx_pages: 1, context: 'real source material' },
+    })) as { isError?: boolean }
+    expect(res.isError).toBeFalsy()
+    expect(imageSearchCalls).toEqual([])
+    expect(picturePrompts).toEqual([])
+    expect(imagesSeen[0]).toEqual([])
+    expect(genPageCalls).toHaveLength(1)
   })
 
   it('a later outline batch that fails is reported: the pages planned are not the deck asked for', async () => {
@@ -991,6 +1108,7 @@ describe('generate_deck in-tool image search', () => {
     }
     const call = deckCall(2, 'append')
     delete call.input.core_hook
+    call.input.include_images = true
     ;(call.input.pages as Array<Record<string, unknown>>)[1]!.image_prompts = ['a quiet harbour']
     const res = (await createSlidesSkill(access).executeTool(call)) as { isError?: boolean }
     expect(res.isError).toBeFalsy()

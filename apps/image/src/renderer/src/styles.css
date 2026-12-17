@@ -1159,11 +1159,20 @@ html.easyoffice-popover-open .ribbon-tabs {
 }
 .image-cutout-methods {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
+/* Three buttons share a narrow sidebar: flex: 1 gave each a third of the row and
+ * "识别中… 12s" wrapped inside the fixed 28px height, which looked deformed.
+ * Let them wrap onto a second row instead of squeezing the label. */
 .image-cutout-methods .image-dialog-btn {
-  flex: 1;
+  flex: 1 1 calc(50% - 4px);
+  min-width: 96px;
+  padding: 0 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .image-cutout-swatch {

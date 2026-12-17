@@ -1354,6 +1354,7 @@ export const cs = {
   appAllowEditRanges: 'Povolit úpravy oblastí',
   appGroupClipboard: 'Schránka',
   appPaste: 'Vložit',
+  appOpen: 'Otevřít',
   appPasteTitle: 'Vložit ⌘V',
   appPasteSpecial: 'Vložit jinak',
   appPasteSpecialTitle: 'Vložit pouze hodnoty, vzorce nebo formátování',

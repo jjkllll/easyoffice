@@ -1317,6 +1317,7 @@ export const ar = {
   appAllowEditRanges: 'السماح بتحرير النطاقات',
   appGroupClipboard: 'الحافظة',
   appPaste: 'لصق',
+  appOpen: 'فتح',
   appPasteTitle: 'لصق ⌘V',
   appPasteSpecial: 'لصق خاص',
   appPasteSpecialTitle: 'لصق القيم أو الصيغ أو التنسيقات فقط',

@@ -1355,6 +1355,7 @@ export const id = {
   appAllowEditRanges: 'Izinkan Edit Rentang',
   appGroupClipboard: 'Papan Klip',
   appPaste: 'Tempel',
+  appOpen: 'Buka',
   appPasteTitle: 'Tempel ⌘V',
   appPasteSpecial: 'Tempel Spesial',
   appPasteSpecialTitle: 'Tempel hanya nilai, rumus, atau pemformatan',

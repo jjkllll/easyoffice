@@ -1382,6 +1382,7 @@ export const pl = {
   appAllowEditRanges: 'Zezwalaj na edytowanie zakresów',
   appGroupClipboard: 'Schowek',
   appPaste: 'Wklej',
+  appOpen: 'Otwórz',
   appPasteTitle: 'Wklej ⌘V',
   appPasteSpecial: 'Wklej specjalnie',
   appPasteSpecialTitle: 'Wklej tylko wartości, formuły lub formatowanie',

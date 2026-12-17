@@ -2315,6 +2315,7 @@ export function Ribbon({
     onInsertSmartArt,
     onInsertTable,
     onInsertWordArt,
+    onOpen,
     onOpenZoom,
     hasSections,
     currentInSection,

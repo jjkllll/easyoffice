@@ -1582,6 +1582,16 @@ export function IconTextBox(props: IconProps) {
   )
 }
 
+/** Open: folder with an open flap */
+export function IconOpen(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M 2.76 6.89 C 2.76 5.68 3.73 4.71 4.94 4.71 H 9 L 11.04 6.75 H 19.06 C 20.27 6.75 21.24 7.73 21.24 8.93 V 10.68" />
+      <path d="M 4.58 9.69 H 20.58 C 21.82 9.69 22.64 10.85 22.4 12.05 L 20.71 19.66 C 20.53 20.53 19.76 21.16 18.86 21.16 H 3.85 C 2.63 21.16 1.79 20.01 2.03 18.81 L 4.58 9.69 Z" />
+    </Svg>
+  )
+}
+
 /** New slide (MS-style): slide frame with a title band and a split content area */
 export function IconNewSlide(props: IconProps) {
   return (

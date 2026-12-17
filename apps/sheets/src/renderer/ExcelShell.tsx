@@ -1107,6 +1107,7 @@ export function ExcelShell({
           showFormulas={showFormulas}
           onRefreshPivot={onRefreshPivot}
           onIsSelectionInPivot={onIsSelectionInPivot}
+          onOpenWorkbook={onOpenWorkbook}
           onCommand={dispatchCommand}
           onAiRun={(nextPrompt) => {
             setIsCopilotOpen(true)
@@ -2116,6 +2117,7 @@ function Ribbon({
   showFormulas,
   onRefreshPivot,
   onIsSelectionInPivot,
+  onOpenWorkbook,
 }: {
   readonly activeTab: RibbonTab
   readonly selectionFormat: SelectionFormat | null
@@ -2154,6 +2156,7 @@ function Ribbon({
   readonly onAiToggle: () => void
   readonly onRefreshPivot: () => string | null
   readonly onIsSelectionInPivot: () => boolean
+  readonly onOpenWorkbook: () => void
 }): React.JSX.Element {
   const { t, lang } = useI18n()
   /** re-render key so the bar-visibility button reflects the new state */
@@ -3829,6 +3832,19 @@ function Ribbon({
         </button>
       </RibbonGroup>
       <RibbonGroup label={t('appGroupClipboard')}>
+        <button
+          className="ribbon-tool as-button large"
+          data-tip={t('appOpenWorkbookTitle')}
+          aria-label={t('appOpenWorkbookTitle')}
+          onClick={onOpenWorkbook}
+        >
+          <span className="tool-icon-row">
+            <ToolSymbol symbol="📂" />
+          </span>
+          <span>
+            <strong>{t('appOpen')}</strong>
+          </span>
+        </button>
         <button
           className="ribbon-tool as-button large"
           data-tip={t('appPasteTitle')}

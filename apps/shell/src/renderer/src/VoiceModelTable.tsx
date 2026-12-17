@@ -1,10 +1,6 @@
 import { useEffect, useState } from 'react'
-import {
-  VOICE_MODEL_CATALOG,
-  voiceModelDownloadBytes,
-  voiceModelSelectable,
-} from '@easyoffice/ai-provider/browser'
-import type { AiSettings } from '@easyoffice/ai-provider/browser'
+import { VOICE_MODEL_CATALOG, voiceModelSelectable } from '@easyoffice/ai-provider/browser'
+import type { AiSettings, VoiceDownloadSource } from '@easyoffice/ai-provider/browser'
 import type { VoiceCatalogSnapshot, VoiceModelState, VoiceProgress } from '../../shared/home-api'
 import { useI18n } from './locale'
 import { voiceLabels } from './voice-labels'
@@ -30,7 +26,12 @@ function percentOf(progress: VoiceProgress | undefined): number | null {
   return Math.min(100, Math.round((progress.received / progress.total) * 100))
 }
 
-export function VoiceModelTable(): React.JSX.Element {
+export function VoiceModelTable({
+  downloadSource: sourceOverride,
+}: {
+  /** the download-source choice from the surrounding form, when it has one */
+  downloadSource?: VoiceDownloadSource
+} = {}): React.JSX.Element {
   const { lang } = useI18n()
   const labels = voiceLabels(lang)
   const [settings, setSettings] = useState<AiSettings | null>(null)
@@ -74,7 +75,7 @@ export function VoiceModelTable(): React.JSX.Element {
 
   const currentModelId = settings?.voice?.local.modelId ?? ''
   const activeRuntime = settings?.voice?.local.runtime ?? 'builtin'
-  const downloadSource = settings?.voice?.local.downloadSource ?? 'auto'
+  const downloadSource = sourceOverride ?? settings?.voice?.local.downloadSource ?? 'auto'
 
   const run = async (id: string, action: () => Promise<unknown>) => {
     setBusyRow(id)
@@ -110,19 +111,6 @@ export function VoiceModelTable(): React.JSX.Element {
 
   return (
     <div className="set-voice-models">
-      <div className="set-field">
-        <div className="set-field-text">
-          <div className="set-field-label">{labels.diskUsage}</div>
-          <div className="set-field-desc">
-            {formatBytes(catalog?.totalBytes ?? 0)} / {formatBytes(catalog?.freeBytes ?? 0)} ·{' '}
-            {catalog?.root ?? '—'}
-          </div>
-        </div>
-        <button className="set-btn" onClick={() => void window.aiOffice.openVoiceModelDir?.()}>
-          {labels.openDir}
-        </button>
-      </div>
-
       <div className="set-voice-list">
         {VOICE_MODEL_CATALOG.map((model) => {
           const state = stateOf(model.id)
@@ -137,12 +125,6 @@ export function VoiceModelTable(): React.JSX.Element {
               : state?.broken
                 ? labels.statusBroken
                 : labels.statusMissing
-          const expected = voiceModelDownloadBytes(model)
-          const size = state?.bytes
-            ? formatBytes(state.bytes)
-            : expected
-              ? `~${formatBytes(expected)}`
-              : '—'
           return (
             <div className="set-voice-row" key={model.id}>
               <div className="set-voice-info">
@@ -154,7 +136,7 @@ export function VoiceModelTable(): React.JSX.Element {
                   )}
                 </div>
                 <div className="set-voice-meta">
-                  {status} · {size}
+                  {status}
                   {percent !== null && ` · ${percent}%`}
                   {currentModelId === model.id && ` · ${labels.currentModel}`}
                   {!busy && state?.partialBytes ? ` · ${formatBytes(state.partialBytes)}` : ''}

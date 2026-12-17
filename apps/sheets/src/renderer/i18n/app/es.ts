@@ -1399,6 +1399,7 @@ export const es = {
   appAllowEditRanges: 'Permitir editar rangos',
   appGroupClipboard: 'Portapapeles',
   appPaste: 'Pegar',
+  appOpen: 'Abrir',
   appPasteTitle: 'Pegar ⌘V',
   appPasteSpecial: 'Pegado especial',
   appPasteSpecialTitle: 'Pegar solo valores, fórmulas o formato',

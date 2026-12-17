@@ -83,7 +83,24 @@ export function normalizeRecentQuery(
 /** sidebar filter keys that stand for a family of extensions, not one exact ext */
 export const EXT_FAMILY: Record<string, readonly string[]> = {
   // mirrors Home's FILTER_FAMILY and SEARCH_EXT_FAMILY
-  docx: ['docx', 'doc', 'dot', 'odt', 'ott', 'hwpx', 'hwp'],
+  docx: [
+    'docx',
+    'docm',
+    'dotx',
+    'dotm',
+    'doc',
+    'dot',
+    'wps',
+    'wpt',
+    'rtf',
+    'xml',
+    'mht',
+    'mhtml',
+    'odt',
+    'ott',
+    'hwpx',
+    'hwp',
+  ],
   // delimited text belongs to the sheets family: Home's own FILTER_FAMILY and
   // the shell's open routing both treat .csv/.tsv as spreadsheets, so a
   // sidebar filtered on "xlsx" must page them in too (csv was missing here).

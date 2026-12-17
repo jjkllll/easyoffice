@@ -26,11 +26,15 @@ describe('findOpenableDocPath', () => {
     expect(findOpenableDocPath(['EasyOffice Docs', '/tmp/LETTER.OTT'])).toBe('/tmp/LETTER.OTT')
     expect(findOpenableDocPath(['EasyOffice Docs', '/tmp/legacy.doc'])).toBe('/tmp/legacy.doc')
     expect(findOpenableDocPath(['EasyOffice Docs', '/tmp/TEMPLATE.DOT'])).toBe('/tmp/TEMPLATE.DOT')
+    // WPS Writer formats and other import formats the Word open filter accepts
+    for (const name of ['report.wps', 'template.wpt', 'notes.rtf', 'notes.txt', 'page.html', 'page.mht', 'doc.xml', 'a.pdf']) {
+      expect(findOpenableDocPath(['EasyOffice Docs', `/tmp/${name}`])).toBe(`/tmp/${name}`)
+    }
   })
 
   it('ignores Electron switches and unrelated files', () => {
     expect(
-      findOpenableDocPath(['EasyOffice Docs', '--inspect=document.docx', '/tmp/notes.txt']),
+      findOpenableDocPath(['EasyOffice Docs', '--inspect=document.docx', '/tmp/notes.xyz']),
     ).toBeNull()
   })
 })
@@ -42,27 +46,60 @@ describe('findOpenableDocPath', () => {
  */
 describe('OPENABLE_DOC_EXTENSIONS', () => {
   it('covers every extension the argv route and the guard accept', () => {
-    expect(OPENABLE_DOC_EXTENSIONS).toEqual(['docx', 'odt', 'ott', 'doc', 'dot', 'hwpx', 'hwp'])
+    expect(OPENABLE_DOC_EXTENSIONS).toEqual([
+      'docx',
+      'docm',
+      'dotx',
+      'dotm',
+      'doc',
+      'dot',
+      'wps',
+      'wpt',
+      'rtf',
+      'txt',
+      'xml',
+      'mht',
+      'mhtml',
+      'html',
+      'htm',
+      'odt',
+      'ott',
+      'hwpx',
+      'hwp',
+      'pdf',
+    ])
     for (const extension of OPENABLE_DOC_EXTENSIONS) {
       expect(isOpenableDocPath(`/tmp/Quarterly Plan.${extension.toUpperCase()}`)).toBe(true)
     }
   })
 
   it('rejects the neighbouring formats Docs does not open', () => {
-    for (const path of ['/tmp/notes.txt', '/tmp/legacy.rtf', '/tmp/deck.odp', '/tmp/book.ods']) {
+    for (const path of ['/tmp/deck.odp', '/tmp/book.ods', '/tmp/show.pptx', '/tmp/photo.png']) {
       expect(isOpenableDocPath(path)).toBe(false)
     }
   })
 })
 
 describe('docImportKindForPath', () => {
-  it('separates the two import filters from the native and foreign formats', () => {
+  it('separates the import filters from the native and foreign formats', () => {
     expect(docImportKindForPath('/tmp/notes.odt')).toBe('odf')
     expect(docImportKindForPath('/tmp/LETTER.OTT')).toBe('odf')
     expect(docImportKindForPath('/tmp/legacy.doc')).toBe('word97')
     expect(docImportKindForPath('/tmp/TEMPLATE.DOT')).toBe('word97')
+    expect(docImportKindForPath('/tmp/macro.docm')).toBe('ooxml')
+    expect(docImportKindForPath('/tmp/template.dotx')).toBe('ooxml')
+    expect(docImportKindForPath('/tmp/template.dotm')).toBe('ooxml')
+    expect(docImportKindForPath('/tmp/report.wps')).toBe('wps')
+    expect(docImportKindForPath('/tmp/report.wpt')).toBe('wps')
+    expect(docImportKindForPath('/tmp/notes.rtf')).toBe('rtf')
+    expect(docImportKindForPath('/tmp/notes.txt')).toBe('text')
+    expect(docImportKindForPath('/tmp/notes.xml')).toBe('xml')
+    expect(docImportKindForPath('/tmp/page.mht')).toBe('mhtml')
+    expect(docImportKindForPath('/tmp/page.mhtml')).toBe('mhtml')
+    expect(docImportKindForPath('/tmp/page.html')).toBe('html')
+    expect(docImportKindForPath('/tmp/page.htm')).toBe('html')
+    expect(docImportKindForPath('/tmp/report.pdf')).toBe('pdf')
     expect(docImportKindForPath('/tmp/report.docx')).toBeNull()
-    expect(docImportKindForPath('/tmp/notes.txt')).toBeNull()
     expect(docImportKindForPath('/tmp/noextension')).toBeNull()
   })
 })
@@ -84,15 +121,28 @@ describe('the open dialog and the external-open guard', () => {
     expect(source).toContain('if (!isOpenableDocPath(filePath)) return')
   })
 
-  it('opens .hwp/.hwpx as a converted .docx copy, like .odt', () => {
+  it('opens every import format as a converted .docx copy', () => {
     const prepare = source.slice(
       source.indexOf('async function prepareDocumentForOpen('),
       source.indexOf('async function loadDocx('),
     )
-    expect(prepare).toContain("const isHwp = importKind === 'hwp'")
-    expect(prepare).toContain("isHwp ? 'hwpImportDetail' : 'odtImportDetail'")
-    expect(prepare).toContain('? await convertHwpToDocx(source)')
-    expect(prepare).toContain(".replace(/\\.(odt|ott|hwpx?|doc|dot)$/i, '.docx')")
+    for (const converter of [
+      'convertLegacyDocToDocx(source)',
+      'convertHwpToDocx(source)',
+      'convertOdtToDocx(source)',
+      'convertOoxmlToDocx(source)',
+      'convertWpsToDocx(source)',
+      'convertRtfToDocx(source)',
+      'convertTextToDocx(source)',
+      'convertXmlDocToDocx(source)',
+      'htmlFileToDocx(filePath)',
+      'mhtToDocx(source)',
+      'pdfBytesToDocx(source)',
+    ]) {
+      expect(prepare).toContain(converter)
+    }
+    expect(source).toContain('basename(filePath).replace(DOC_IMPORT_EXT_RE, ')
+    expect(source).toContain("'convertImportDetail'")
     // loadDocx itself still opens nothing but .docx
     expect(source).toContain('!/\\.docx$/i.test(filePath)) return null')
   })

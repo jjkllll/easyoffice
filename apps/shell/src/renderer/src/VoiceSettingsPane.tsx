@@ -18,6 +18,7 @@ import type { VoiceCatalogSnapshot } from '../../shared/home-api'
 import { useVoiceRecorder } from '@easyoffice/ui'
 import { useI18n } from './locale'
 import { voiceLabels } from './voice-labels'
+import { VoiceModelTable } from './VoiceModelTable'
 
 /**
  * Settings › Voice input: engine choice (cloud transcription API or the local
@@ -49,11 +50,7 @@ const LANGUAGES = [
 const ENGINE_OPTIONS: { value: AiVoiceEngine }[] = [{ value: 'cloud' }, { value: 'local' }]
 const MODE_OPTIONS: { value: AiVoiceMode }[] = [{ value: 'streaming' }, { value: 'whole' }]
 
-export function VoiceSettingsPane({
-  onManageModels,
-}: {
-  onManageModels: () => void
-}): React.JSX.Element {
+export function VoiceSettingsPane(): React.JSX.Element {
   const { lang } = useI18n()
   const labels = voiceLabels(lang)
   const [settings, setSettings] = useState<AiSettings | null>(null)
@@ -396,12 +393,31 @@ export function VoiceSettingsPane({
                 ]}
                 onPick={pickModel}
               />
-              <button className="set-btn" onClick={onManageModels}>
-                {labels.manage}
-              </button>
             </div>
           </div>
           {testRow}
+          <div className="set-field">
+            <div className="set-field-text">
+              <div className="set-field-stack">
+                <div className="set-field-label">{labels.downloadSource}</div>
+                {voice.local.downloadSource === 'auto' && (
+                  <div className="set-field-desc">{labels.routeAutoHint}</div>
+                )}
+              </div>
+            </div>
+            <Dropdown
+              className="set-dd"
+              value={voice.local.downloadSource}
+              ariaLabel={labels.downloadSource}
+              options={[
+                { value: 'auto', label: labels.sourceAuto },
+                { value: 'github', label: labels.sourceGithub },
+                { value: 'cn', label: labels.sourceCn },
+              ]}
+              onPick={(value) => patchLocal({ downloadSource: value as AiVoiceDownloadSource })}
+            />
+          </div>
+          <VoiceModelTable downloadSource={voice.local.downloadSource} />
         </section>
       )}
 

@@ -43,6 +43,7 @@ import {
   IconLineSpacing,
   IconNewSlide,
   IconNumbered,
+  IconOpen,
   IconPaste,
   IconPlayCurrent,
   IconPlayFromStart,
@@ -149,6 +150,7 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
     onFormatBrushClick,
     onFormatBrushDoubleClick,
     onParagraphFormat,
+    onOpen,
     onPaste,
     onPickShape,
     onSetLayout,
@@ -368,6 +370,17 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
           icon: <IconPaste size={BIG} />,
         }}
       >
+        <button
+          className="rb-big"
+          onClick={() => onOpen()}
+          data-tip={`${t('ribbonFileOpen')} ${platformShortcuts('⌘O')}`}
+          aria-label={t('ribbonFileOpen')}
+        >
+          <span className="rb-big-icon">
+            <IconOpen size={BIG} />
+          </span>
+          <span>{t('ribbonFileOpen')}</span>
+        </button>
         <div className="rb-drop-wrap">
           <button
             className="rb-big rb-split"

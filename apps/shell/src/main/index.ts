@@ -33,7 +33,7 @@ import { atomicCopyFile, atomicWriteFile } from './atomic-write'
 import { openTrash } from './trash'
 import { registerAiNamingIpc } from './ai-naming-service'
 import { registerMacroIpc } from './macros'
-import { registerLocalModelIpc } from './local-models'
+import { registerLocalModelIpc, stopRuntime as stopLocalModelRuntime } from './local-models'
 import { tabStripOverlay } from './title-bar-overlay'
 import { shellWindowBackground } from './window-background'
 import {
@@ -287,7 +287,7 @@ import { renderObjectPreview, type ObjectPreviewDeps } from './object-preview'
 import { extract as pdfExtract } from '../../../../packages/pdf2docx/src'
 import { convertPdfFileToXlsxLocalWithPrompt } from './pdf2xlsx-local'
 import { closePdfPasswordDialog, promptPdfPassword } from './pdf-password-dialog'
-import { configureImageRuntime } from '../../../image/src/main/image-main'
+import { configureImageRuntime, registerImageIpc } from '../../../image/src/main/image-main'
 import {
   configureMarkdownRuntime,
   exportMarkdownPdfHeadless,
@@ -4182,7 +4182,24 @@ function ensureFileIndexer(): FileIndexer | null {
 }
 
 const SEARCH_EXT_FAMILY: Record<string, readonly string[]> = {
-  docx: ['docx', 'doc', 'dot', 'odt', 'ott', 'hwpx', 'hwp'],
+  docx: [
+    'docx',
+    'docm',
+    'dotx',
+    'dotm',
+    'doc',
+    'dot',
+    'wps',
+    'wpt',
+    'rtf',
+    'xml',
+    'mht',
+    'mhtml',
+    'odt',
+    'ott',
+    'hwpx',
+    'hwp',
+  ],
   xlsx: ['xlsx', 'xlsm', 'xls', 'csv', 'tsv', 'ods', 'ots'],
   pptx: ['pptx', 'ppt', 'odp', 'otp'],
   md: ['md', 'markdown', 'txt', 'json'],
@@ -4772,10 +4789,27 @@ function createShellWindow(): void {
  * Single source of truth for the open-dialog filter. .doc/.dot and .ppt route
  * into the docs/slides import filters (converted copies).
  */
-const OPEN_DIALOG_EXTENSIONS = [
+const DOC_WORD_EXTENSIONS = [
   'docx',
+  'docm',
+  'dotx',
+  'dotm',
   'doc',
   'dot',
+  'wps',
+  'wpt',
+  'rtf',
+  'xml',
+  'mht',
+  'mhtml',
+  'odt',
+  'ott',
+  'hwpx',
+  'hwp',
+] as const
+
+const OPEN_DIALOG_EXTENSIONS = [
+  ...DOC_WORD_EXTENSIONS,
   'xlsx',
   'xlsm',
   'xls',
@@ -4785,9 +4819,6 @@ const OPEN_DIALOG_EXTENSIONS = [
   'ots',
   'pptx',
   'ppt',
-  'odt',
-  'hwpx',
-  'hwp',
   'odp',
   'otp',
   'pdf',
@@ -5489,6 +5520,26 @@ function registerHomeIpc(): void {
     if (typeof path === 'string') toggleStarredFile(path)
   })
 
+  /**
+   * File > Open for an editor tab (PDF today): main shows the dialog and hands
+   * the picked path straight to the tab router. The renderer never supplies a
+   * path here, so the open-path guard does not apply.
+   */
+  ipcMain.handle('home:pick-open-file', async (event, extensions: unknown) => {
+    const exts = Array.isArray(extensions)
+      ? extensions.filter((value): value is string => typeof value === 'string' && value !== '')
+      : []
+    const win = BrowserWindow.fromWebContents(event.sender) ?? undefined
+    const picked = await dialog.showOpenDialog(win ?? (undefined as never), {
+      properties: ['openFile'],
+      filters: exts.length > 0 ? [{ name: exts.join(' / ').toUpperCase(), extensions: exts }] : [],
+    })
+    const path = picked.canceled ? '' : (picked.filePaths[0] ?? '')
+    if (!path) return null
+    routeDocumentPath(path)
+    return path
+  })
+
   ipcMain.handle(HOME_CHANNELS.openPath, (event, path: unknown) => {
     if (typeof path !== 'string' || !path || path.length > 4096) return 'refused'
     // Renderer-facing open channel: the path must be one the home UI can
@@ -5523,7 +5574,7 @@ function registerHomeIpc(): void {
       title: tm('dlgOpenTitle'),
       filters: [
         { name: tm('filterSupported'), extensions: OPEN_DIALOG_EXTENSIONS },
-        { name: tm('filterWord'), extensions: ['docx', 'doc', 'dot', 'odt', 'ott', 'hwpx', 'hwp'] },
+        { name: tm('filterWord'), extensions: [...DOC_WORD_EXTENSIONS] },
         {
           name: tm('filterExcel'),
           extensions: ['xlsx', 'xlsm', 'xls', 'csv', 'tsv', 'ods', 'ots'],
@@ -7614,6 +7665,9 @@ installNavigationGuard(app)
 installContextMenu(app, () => contextMenuLabels(currentLang()))
 registerAiIpc()
 registerMacroIpc()
+// the settings page lists and downloads matting weights; those channels live
+// in the image module, so register them even when no image tab is open
+registerImageIpc()
 registerLocalModelIpc()
 const openHomeSettings = (section: 'aiModel' | 'skills'): void => {
   const win = shellWindow
@@ -8064,6 +8118,7 @@ app.on('before-quit', () => {
   // No close prompt may fall through to "Save" during shutdown
   markSheetsShuttingDown()
   stopSheetsSidecar()
+  stopLocalModelRuntime()
   // release the MCP port synchronously (macOS keeps the process alive after
   // the last window closes, so window-all-closed is not enough)
   stopMcpSync()

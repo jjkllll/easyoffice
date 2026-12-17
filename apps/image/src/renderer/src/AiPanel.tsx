@@ -6,10 +6,11 @@ import type {
   VoiceStreamStopResult,
   VoiceTranscribeResult,
 } from '@easyoffice/ai-provider/browser'
-import { AgentLoop, createIpcTransport } from '@easyoffice/agent-core'
+import { AgentLoop, createIpcTransport, preRouteWithDecision } from '@easyoffice/agent-core'
 import type { AiSettings } from '@easyoffice/ai-provider'
 import '@easyoffice/ui/macro-bar.css'
 import { createImageSkill, type ImageSkillHost } from './ai-skill'
+import { createImageDecideSkill } from './macros/decide-skill'
 import { ImageMacroBar } from './macros/ImageMacroBar'
 import { ImageMacroEditor } from './macros/ImageMacroEditor'
 
@@ -63,6 +64,8 @@ export function ImageAiPanel({
   const loopRef = useRef<AgentLoop | null>(null)
   const settingsRef = useRef<AiSettings | null>(null)
   const runRef = useRef<RunState | null>(null)
+  const decideToolRef = useRef<ReturnType<typeof createImageDecideSkill> | null>(null)
+  const preRouteAllowedRef = useRef(false)
   const hostRef = useRef(host)
   useEffect(() => {
     hostRef.current = host
@@ -88,34 +91,67 @@ export function ImageAiPanel({
         unknownErrorText: () => 'AI 请求失败，请检查模型设置',
         timeoutErrorText: () => 'AI 请求超时',
       })
+      const imageSkill = createImageSkill({
+        describeDocument: () => hostRef.current.describeDocument(),
+        adjust: (param, value) => hostRef.current.adjust(param, value),
+        autoEnhance: () => hostRef.current.autoEnhance(),
+        filter: (preset, strength) => hostRef.current.filter(preset, strength),
+        crop: (rect) => hostRef.current.crop(rect),
+        rotate: (degrees) => hostRef.current.rotate(degrees),
+        flip: (axis) => hostRef.current.flip(axis),
+        resize: (width, height) => hostRef.current.resize(width, height),
+        canvas: (width, height, anchor, fill) =>
+          hostRef.current.canvas(width, height, anchor, fill),
+        cutout: (tolerance) => hostRef.current.cutout(tolerance),
+        exportImage: (format, quality, maxSide) =>
+          hostRef.current.exportImage(format, quality, maxSide),
+        undo: () => hostRef.current.undo(),
+        redo: () => hostRef.current.redo(),
+        reset: () => hostRef.current.reset(),
+        info: () => hostRef.current.info(),
+        // the ribbon's own callbacks: run_command reaches every entry
+        runCommand: (id) => hostRef.current.runCommand(id),
+        commandIds: () => hostRef.current.commandIds(),
+        newCanvas: (request) => hostRef.current.newCanvas(request),
+        layers: () => hostRef.current.layers(),
+        layerCommand: (action, options) => hostRef.current.layerCommand(action, options),
+        layerState: (options) => hostRef.current.layerState(options),
+      })
+      const settingsNow = settingsRef.current ?? settings
+      if (!decideToolRef.current) {
+        decideToolRef.current = createImageDecideSkill({
+          enabled: () => (settingsRef.current ?? settings)?.localLlm?.decision?.enabled === true,
+          route: (input) =>
+            (
+              globalThis as { localModels?: { route?(i: unknown): Promise<never> } }
+            ).localModels?.route?.(input) ??
+            Promise.resolve({
+              outcome: 'fallback',
+              reason: 'unreachable',
+              skill: null,
+              confidence: 0,
+              alternatives: [],
+              latencyMs: 0,
+            } as never),
+          host: hostRef.current,
+        })
+      }
+      if (settingsNow.localLlm?.decision?.enabled === true) {
+        imageSkill.tools.push(decideToolRef.current as never)
+      }
       loopRef.current = new AgentLoop({
         transport,
-        skill: createImageSkill({
-          describeDocument: () => hostRef.current.describeDocument(),
-          adjust: (param, value) => hostRef.current.adjust(param, value),
-          autoEnhance: () => hostRef.current.autoEnhance(),
-          filter: (preset, strength) => hostRef.current.filter(preset, strength),
-          crop: (rect) => hostRef.current.crop(rect),
-          rotate: (degrees) => hostRef.current.rotate(degrees),
-          flip: (axis) => hostRef.current.flip(axis),
-          resize: (width, height) => hostRef.current.resize(width, height),
-          canvas: (width, height, anchor, fill) =>
-            hostRef.current.canvas(width, height, anchor, fill),
-          cutout: (tolerance) => hostRef.current.cutout(tolerance),
-          exportImage: (format, quality, maxSide) =>
-            hostRef.current.exportImage(format, quality, maxSide),
-          undo: () => hostRef.current.undo(),
-          redo: () => hostRef.current.redo(),
-          reset: () => hostRef.current.reset(),
-          info: () => hostRef.current.info(),
-          // the ribbon's own callbacks: run_command reaches every entry
-          runCommand: (id) => hostRef.current.runCommand(id),
-          commandIds: () => hostRef.current.commandIds(),
-          newCanvas: (request) => hostRef.current.newCanvas(request),
-          layers: () => hostRef.current.layers(),
-          layerCommand: (action, options) => hostRef.current.layerCommand(action, options),
-          layerState: (options) => hostRef.current.layerState(options),
-        }),
+        skill: imageSkill,
+        preRoute: (instruction, _signal, captureSnapshot) =>
+          preRouteAllowedRef.current
+            ? preRouteWithDecision({
+                app: 'image',
+                intent: instruction,
+                context: { hasImage: true },
+                tool: decideToolRef.current,
+                ...(captureSnapshot ? { captureSnapshot } : {}),
+              })
+            : null,
         events: {
           onText: (text: string) => {
             if (runRef.current) runRef.current.answer = text
@@ -169,6 +205,7 @@ export function ImageAiPanel({
         { id: crypto.randomUUID(), role: 'user', text },
         { id: assistantId, role: 'assistant', text: '' },
       ])
+      preRouteAllowedRef.current = settingsRef.current?.localLlm?.decision?.enabled === true
       loop.run(text)
     },
     [draft],

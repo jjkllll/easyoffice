@@ -11,17 +11,14 @@ import {
 } from '../src/shared/ai-model'
 
 describe('the AI model registry', () => {
-  it('offers a light model that runs anywhere and a sharp one that needs room', () => {
-    const light = modelById('modnet-lite')
-    const sharp = modelById('birefnet-lite')
-    expect(light.minBytes).toBeLessThan(10 * 1024 * 1024)
-    expect(sharp.minBytes).toBeGreaterThan(100 * 1024 * 1024)
-    expect(light.inputSide).toBe(512)
-    expect(sharp.inputSide).toBe(1024)
-    // MODNet ends in a sigmoid, BiRefNet emits logits
-    expect(light.outputIsProbability).toBe(true)
-    expect(sharp.outputIsProbability).toBe(false)
-    expect(DEFAULT_MODEL_ID).toBe('modnet-lite')
+  it('offers one general CPU-friendly model, not a portrait-only / GPU pair', () => {
+    expect(MODELS.filter((model) => model.available)).toHaveLength(1)
+    const model = modelById('u2netp')
+    expect(model.minBytes).toBeLessThan(10 * 1024 * 1024)
+    expect(model.inputSide).toBe(320)
+    // U2Net ends in a sigmoid
+    expect(model.outputIsProbability).toBe(true)
+    expect(DEFAULT_MODEL_ID).toBe('u2netp')
   })
 
   it('asks the domestic mirror first and HuggingFace only as a fallback', () => {
@@ -42,7 +39,7 @@ describe('the AI model registry', () => {
   })
 
   it('rejects an error page or a half download', () => {
-    const model = modelById('modnet-lite')
+    const model = modelById('u2netp')
     expect(isUsableModel(new Uint8Array(1024), model)).toBe(false)
     const tiny = new Uint8Array(model.minBytes + 10)
     tiny[0] = 0x08 // a protobuf field, like the real file

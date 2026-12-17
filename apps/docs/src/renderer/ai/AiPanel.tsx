@@ -22,6 +22,7 @@ import {
   composeSkills,
   withAttachedSkills,
   createKnowledgeBaseSkill,
+  preRouteWithDecision,
   streamText,
   type AgentImage,
   type KbFileInfo,
@@ -62,6 +63,7 @@ import '@easyoffice/ui/macro-bar.css'
 import { isLocalEndpointFailure } from '../../../../../packages/local-models/src'
 import { MacroBar } from '../macros/MacroBar'
 import { createMacroSkill } from '../macros/create-macro-skill'
+import { createDecideSkill } from '../macros/decide-skill'
 import { runDocsMacro } from '../macros/host'
 import { parseMacro } from '../../../../../packages/macros/src'
 import { MindMapCard } from './MindMapCard'
@@ -870,74 +872,143 @@ export function AiPanel({
     decidePartial(false)
   }
 
+  /**
+   * The single `decide` tool: present in the model's tool list only while the
+   * local decision model is enabled. It is added/removed at runtime (the loop
+   * reads `skill.tools` per request), so flipping the switch needs no restart
+   * and a disabled switch leaves the tool list exactly as it is today.
+   */
+  const decideToolRef = useRef<ReturnType<typeof createDecideSkill> | null>(null)
+  if (!decideToolRef.current) {
+    decideToolRef.current = createDecideSkill({
+      enabled: () => settingsRef.current.localLlm?.decision?.enabled === true,
+      // the narrow channel uses the same transport, but a prompt of its own
+      transport: () => transportRef.current ?? null,
+      route: async (input) => {
+        const bridge = (globalThis as { localModels?: { route?(i: unknown): Promise<never> } })
+          .localModels
+        if (!bridge?.route) {
+          return {
+            outcome: 'fallback',
+            reason: 'unreachable',
+            skill: null,
+            confidence: 0,
+            alternatives: [],
+            latencyMs: 0,
+          } as never
+        }
+        return bridge.route(input) as never
+      },
+      editor: () => editorRef.current,
+      extras: () => docExtrasRef.current,
+    })
+  }
+  const skillRef = useRef<{ tools: Array<{ name: string }> } | null>(null)
+  /** whether this send is a plain text command eligible for the zero-LLM pre-route */
+  const preRouteAllowedRef = useRef(false)
+
   const loopRef = useRef<AgentLoop<PmNode> | null>(null)
+  // the switch is read per request, so this only has to keep the list in sync
+  const decisionOn = settings.localLlm?.decision?.enabled === true
+  useEffect(() => {
+    const skill = skillRef.current
+    const tool = decideToolRef.current
+    if (!skill || !tool) return
+    const present = skill.tools.some((entry) => entry.name === 'decide')
+    // the loop reads skill.tools per request, so mutating this array in place is
+    // enough — no restart, and the disabled state leaves the list as it was
+    if (decisionOn && !present) skill.tools.push(tool as unknown as { name: string })
+    if (!decisionOn && present) {
+      const kept = skill.tools.filter((entry) => entry.name !== 'decide')
+      skill.tools.splice(0, skill.tools.length, ...kept)
+    }
+  }, [decisionOn])
   if (!loopRef.current) {
     const numIds = (): NumIds => ({
       bullet: findNumId(blocksRef.current, 'bullet') ?? numIdFallbackRef.current?.bullet ?? null,
       ordered: findNumId(blocksRef.current, 'ordered') ?? numIdFallbackRef.current?.ordered ?? null,
     })
+    const composedSkill = composeSkills('docs+files+skills', '', [
+      // the reader's starred files; empty while the user stars nothing —
+      // buildContext then returns '' and the skill stays out of the way.
+      // Mounted only when the bridge carries the kb channel at all: a test
+      // mock or an older preload must not grow tools that cannot execute.
+      ...(typeof window.desktop?.kbList === 'function'
+        ? [
+            createKnowledgeBaseSkill({
+              listFiles: () => kbFilesRef.current,
+              search: (query, limit) => window.desktop.kbSearch({ q: query, limit }),
+              read: (path, offset) => window.desktop.kbRead(path, offset),
+            }),
+          ]
+        : []),
+      createDocsSkill(
+        () => editorRef.current,
+        numIds,
+        () => (trackChangesRef.current ? { author: aiRevisionAuthor() } : undefined),
+        () => commentsAccessRef.current,
+        () => hfAccessRef.current,
+        () => imageGenerationAvailable(settingsRef.current, gskLoggedInRef.current),
+        () => ({
+          write: (spec, onProgress, signal) => runDocWriterRef.current(spec, onProgress, signal),
+        }),
+        () => pageSetupAccessRef.current,
+        () => docExtrasRef.current,
+        () => notesAccessRef.current,
+        () => mediaAnalysisAvailable(settingsRef.current, gskLoggedInRef.current),
+        // the ribbon's dispatcher, so run_command reaches every menu/ribbon action
+        () => runCommandRef.current ?? undefined,
+      ),
+      createFilesSkill(availableAttachments),
+      createSkillsSkill(),
+      createMacroSkill({
+        open: (text) => openMacroEditorRef.current(text),
+        listExisting: async () => {
+          const bridge = window.macroApi
+          if (!bridge) return []
+          const result = await bridge.list()
+          return result.macros.map(
+            (entry) =>
+              `${entry.macro.id} | ${entry.macro.app} | ${entry.macro.name} | ${entry.macro.steps
+                .map((step) => step.kind)
+                .join('+')}${entry.builtin ? ' | builtin' : ''}`,
+          )
+        },
+        preview: async (text) => {
+          const parsed = parseMacro(text)
+          if (!parsed.ok) return [parsed.error]
+          // a macro with inputs/forEach cannot be dry-run without them: its
+          // structure was already validated, and the editor's run asks for them
+          if ((parsed.parsed.macro.inputs?.length ?? 0) > 0) return []
+          const report = await runDocsMacro(editorRef.current, parsed.parsed.macro, {
+            dryRun: true,
+          })
+          return report.ok ? [] : [report.stop?.message ?? 'dry run failed']
+        },
+      }),
+    ])
+    // the decision tool is part of the tool list only while the switch is on
+    if (settingsRef.current.localLlm?.decision?.enabled === true && decideToolRef.current) {
+      composedSkill.tools.push(decideToolRef.current as never)
+    }
+    skillRef.current = composedSkill as unknown as { tools: Array<{ name: string }> }
     loopRef.current = new AgentLoop<PmNode>({
       transport: transportRef.current,
       systemSuffix: aiLangDirective,
-      skill: composeSkills('docs+files+skills', '', [
-        // the reader's starred files; empty while the user stars nothing —
-        // buildContext then returns '' and the skill stays out of the way.
-        // Mounted only when the bridge carries the kb channel at all: a test
-        // mock or an older preload must not grow tools that cannot execute.
-        ...(typeof window.desktop?.kbList === 'function'
-          ? [
-              createKnowledgeBaseSkill({
-                listFiles: () => kbFilesRef.current,
-                search: (query, limit) => window.desktop.kbSearch({ q: query, limit }),
-                read: (path, offset) => window.desktop.kbRead(path, offset),
-              }),
-            ]
-          : []),
-        createDocsSkill(
-          () => editorRef.current,
-          numIds,
-          () => (trackChangesRef.current ? { author: aiRevisionAuthor() } : undefined),
-          () => commentsAccessRef.current,
-          () => hfAccessRef.current,
-          () => imageGenerationAvailable(settingsRef.current, gskLoggedInRef.current),
-          () => ({
-            write: (spec, onProgress, signal) => runDocWriterRef.current(spec, onProgress, signal),
-          }),
-          () => pageSetupAccessRef.current,
-          () => docExtrasRef.current,
-          () => notesAccessRef.current,
-          () => mediaAnalysisAvailable(settingsRef.current, gskLoggedInRef.current),
-          // the ribbon's dispatcher, so run_command reaches every menu/ribbon action
-          () => runCommandRef.current ?? undefined,
-        ),
-        createFilesSkill(availableAttachments),
-        createSkillsSkill(),
-        createMacroSkill({
-          open: (text) => openMacroEditorRef.current(text),
-          listExisting: async () => {
-            const bridge = window.macroApi
-            if (!bridge) return []
-            const result = await bridge.list()
-            return result.macros.map(
-              (entry) =>
-                `${entry.macro.id} | ${entry.macro.app} | ${entry.macro.name} | ${entry.macro.steps
-                  .map((step) => step.kind)
-                  .join('+')}${entry.builtin ? ' | builtin' : ''}`,
-            )
-          },
-          preview: async (text) => {
-            const parsed = parseMacro(text)
-            if (!parsed.ok) return [parsed.error]
-            // a macro with inputs/forEach cannot be dry-run without them: its
-            // structure was already validated, and the editor's run asks for them
-            if ((parsed.parsed.macro.inputs?.length ?? 0) > 0) return []
-            const report = await runDocsMacro(editorRef.current, parsed.parsed.macro, {
-              dryRun: true,
+      skill: composedSkill,
+      preRoute: (instruction, _signal, captureSnapshot) =>
+        preRouteAllowedRef.current && editorRef.current
+          ? preRouteWithDecision({
+              app: 'docs',
+              intent: instruction,
+              context: {
+                hasSelection: !editorRef.current.state.selection.empty,
+                hasDocument: true,
+              },
+              tool: decideToolRef.current,
+              ...(captureSnapshot ? { captureSnapshot } : {}),
             })
-            return report.ok ? [] : [report.stop?.message ?? 'dry run failed']
-          },
-        }),
-      ]),
+          : null,
       captureSnapshot: () => editorRef.current.getJSON() as PmNode,
       events: {
         onText: (text) => patchLastAssistant({ text }),
@@ -1256,10 +1327,10 @@ export function AiPanel({
         await Promise.all([waitForFullContent(), refreshKbFiles()])
         // a newer send (after New chat) owns the panel now: leave its state alone
         if (pendingSendRef.current !== pending) return
-        pendingSendRef.current = null
         // the wait ended because another document replaced this one, or the
         // user stopped / reset the chat meanwhile: nothing to run
         if (pending.aborted || currentDocGeneration() !== generation) {
+          pendingSendRef.current = null
           setChat((prev) =>
             prev.filter(
               (m, i) => !(i === prev.length - 1 && m.role === 'assistant' && m.streaming),
@@ -1268,6 +1339,16 @@ export function AiPanel({
           setBusy(false)
           return
         }
+        // Structural pre-route: only plain text commands take the zero-LLM path.
+        // Attachments, attached skills, retries with images and queue batches
+        // keep the existing LLM route unchanged.
+        preRouteAllowedRef.current =
+          images.length === 0 &&
+          sentAtts.length === 0 &&
+          sentSkills.length === 0 &&
+          displayInstruction === instruction &&
+          settingsRef.current?.localLlm?.decision?.enabled === true
+        pendingSendRef.current = null
         // the capability packs are chosen from the words of this request (the
         // skill's getters get no arguments), plus the document's own state
         setTurnText(instruction)

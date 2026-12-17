@@ -55,10 +55,28 @@ export const FORMAT_FAMILIES: readonly FormatFamily[] = [
   {
     family: 'docx',
     label: 'Word document',
-    // .odt/.ott, legacy Word .doc/.dot and .hwpx/.hwp open as converted copies and save as
-    // .docx, so they are open-only formats: they must not appear in editorSave
-    // (EasyOffice never writes ODF, Word 97-2003 or HWP)
-    editorOpen: ['docx', 'odt', 'ott', 'doc', 'dot', 'hwpx', 'hwp'],
+    // .odt/.ott, legacy Word .doc/.dot, OOXML variants (.docm/.dotx/.dotm),
+    // WPS Writer (.wps/.wpt), RTF, Word 2003 XML, MHTML and .hwpx/.hwp open as
+    // converted copies and save as .docx, so they are open-only formats: they
+    // must not appear in editorSave (EasyOffice never writes those formats)
+    editorOpen: [
+      'docx',
+      'docm',
+      'dotx',
+      'dotm',
+      'doc',
+      'dot',
+      'wps',
+      'wpt',
+      'rtf',
+      'xml',
+      'mht',
+      'mhtml',
+      'odt',
+      'ott',
+      'hwpx',
+      'hwp',
+    ],
     editorSave: ['docx'],
     editorExport: ['pdf'],
     mcp: { generate: 'docx', save: ['docx'], read: 'docx' },

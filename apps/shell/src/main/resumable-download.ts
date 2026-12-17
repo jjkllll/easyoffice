@@ -66,7 +66,15 @@ export async function downloadResumable(
       ...(already > 0 ? { headers: { Range: `bytes=${already}-` } } : {}),
     })
     if (response.status === 416) {
-      // the server says there is nothing past `already`: the part is complete
+      // the server says there is nothing past `already`. It is only complete
+      // when the advertised total (when present) matches the partial size.
+      const remoteTotal = totalFromContentRange(response.headers.get('content-range'))
+      if (remoteTotal !== null && remoteTotal !== already) {
+        rmSync(part, { force: true })
+        throw new Error(
+          `resume offset ${already} does not match remote size ${remoteTotal}; restart the download`,
+        )
+      }
       renameSync(part, target)
       return 0
     }
@@ -75,10 +83,11 @@ export async function downloadResumable(
     const resuming = response.status === 206 && already > 0
     if (!resuming && existsSync(part)) rmSync(part, { force: true })
     const offset = resuming ? already : 0
+    const contentLength = Number(response.headers.get('content-length')) || 0
     const total =
       options.modelBytes ||
       totalFromContentRange(response.headers.get('content-range')) ||
-      offset + (Number(response.headers.get('content-length')) || 0)
+      offset + contentLength
 
     const file = createWriteStream(part, { flags: resuming ? 'a' : 'w' })
     let received = 0
@@ -101,6 +110,11 @@ export async function downloadResumable(
       await new Promise<void>((resolve) => file.end(() => resolve()))
     }
     if (received === 0 && !resuming) throw new Error('empty response')
+    if (contentLength > 0 && received !== contentLength) {
+      throw new Error(
+        `incomplete download: received ${received} of ${contentLength} bytes; retry to resume`,
+      )
+    }
     report(true)
     renameSync(part, target)
     return received

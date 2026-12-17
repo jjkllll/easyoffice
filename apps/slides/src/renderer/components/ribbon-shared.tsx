@@ -908,6 +908,7 @@ export interface RibbonTabCtx extends Pick<
   | 'onInsertSmartArt'
   | 'onInsertTable'
   | 'onInsertWordArt'
+  | 'onOpen'
   | 'onOpenZoom'
   | 'hasSections'
   | 'currentInSection'

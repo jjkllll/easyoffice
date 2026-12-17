@@ -1,3 +1,4 @@
 import { registerLocalModelIpc } from './ipc'
+import { stopRuntime } from './runtime'
 
-export { registerLocalModelIpc }
+export { registerLocalModelIpc, stopRuntime }

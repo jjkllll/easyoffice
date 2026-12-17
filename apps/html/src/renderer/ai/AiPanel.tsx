@@ -15,7 +15,13 @@ import {
 } from '@easyoffice/ui'
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from 'react'
-import { AgentLoop, composeSkills, withAttachedSkills } from '@easyoffice/agent-core'
+import {
+  withExtraTool,
+  AgentLoop,
+  composeSkills,
+  preRouteWithDecision,
+  withAttachedSkills,
+} from '@easyoffice/agent-core'
 import type { AgentImage } from '@easyoffice/agent-core'
 import type { AiSettings } from '@easyoffice/ai-provider'
 import { imageGenerationAvailable } from '@easyoffice/ai-provider/browser'
@@ -71,6 +77,7 @@ import type { Brief } from '../document/brief'
 import { isDocEmpty } from '../document/blank'
 import { ClarifyCard } from '../components/ClarifyCard'
 import { BriefCard } from '../components/BriefCard'
+import { createHtmlDecideSkill } from '../macros/decide-skill'
 import { createSearchSkill } from './search-skill'
 import { pastedBase64Image } from './base64-paste'
 import { createElectronTransport } from './transport'
@@ -721,47 +728,83 @@ export function AiPanel({
   runBriefWriterRef.current = runBriefWriter
 
   const loopRef = useRef<AgentLoop<DocSnapshot> | null>(null)
+  const decideToolRef = useRef<ReturnType<typeof createHtmlDecideSkill> | null>(null)
+  const preRouteAllowedRef = useRef(false)
+  if (!decideToolRef.current) {
+    decideToolRef.current = createHtmlDecideSkill({
+      enabled: () => settingsRef.current?.localLlm?.decision?.enabled === true,
+      route: (input) =>
+        (
+          globalThis as { localModels?: { route?(i: unknown): Promise<never> } }
+        ).localModels?.route?.(input) ??
+        Promise.resolve({
+          outcome: 'fallback',
+          reason: 'unreachable',
+          skill: null,
+          confidence: 0,
+          alternatives: [],
+          latencyMs: 0,
+        } as never),
+      deps: depsRef.current,
+    })
+  }
   if (!loopRef.current) {
     loopRef.current = new AgentLoop<DocSnapshot>({
       transport: transportRef.current,
-      skill: composeSkills('html+search', '', [
-        createDocumentSkill(
-          {
-            getText: () => depsRef.current.access.getText(),
-            getVersion: () => depsRef.current.access.getVersion(),
-            getMap: () => depsRef.current.access.getMap(),
-            getLastManualVersion: () => depsRef.current.access.getLastManualVersion(),
-            getFilePath: () => depsRef.current.access.getFilePath(),
-            getSelectedSid: () =>
-              queueRunRef.current ? null : depsRef.current.access.getSelectedSid(),
-            applyOps: (ops, label) => depsRef.current.access.applyOps(ops, label),
-            replaceAll: (html, label) => depsRef.current.access.replaceAll(html, label),
-            askClarification: (questions) =>
-              new Promise((resolve) => {
-                clarifyResolverRef.current = resolve
-                setActiveClarify(questions)
-              }),
-            confirmBrief: (brief) =>
-              new Promise((resolve) => {
-                briefResolverRef.current = resolve
-                setActiveBrief(brief)
-              }),
-            writePage: (spec, signal) => runPageWriterRef.current(spec, signal),
-            planBrief: (spec, signal) => runBriefWriterRef.current(spec, signal),
-            getInstruction: () => runInstructionRef.current,
-            resolveAttachmentSrc: (ref) => resolveAttachmentSrc(ref),
-            listAttachmentNames: () => availableAttachments().map((a) => a.name),
-          },
-          () => imageGenerationAvailable(settingsRef.current, gskLoggedInRef.current),
-        ),
-        createSearchSkill(),
-        createFilesSkill(availableAttachments),
-        createIntentSkill(
-          () => intentRef.current,
-          () => isDocEmpty(depsRef.current.access.getText()),
-        ),
-      ]),
+      skill: withExtraTool(
+        composeSkills('html+search', '', [
+          createDocumentSkill(
+            {
+              getText: () => depsRef.current.access.getText(),
+              getVersion: () => depsRef.current.access.getVersion(),
+              getMap: () => depsRef.current.access.getMap(),
+              getLastManualVersion: () => depsRef.current.access.getLastManualVersion(),
+              getFilePath: () => depsRef.current.access.getFilePath(),
+              getSelectedSid: () =>
+                queueRunRef.current ? null : depsRef.current.access.getSelectedSid(),
+              applyOps: (ops, label) => depsRef.current.access.applyOps(ops, label),
+              replaceAll: (html, label) => depsRef.current.access.replaceAll(html, label),
+              askClarification: (questions) =>
+                new Promise((resolve) => {
+                  clarifyResolverRef.current = resolve
+                  setActiveClarify(questions)
+                }),
+              confirmBrief: (brief) =>
+                new Promise((resolve) => {
+                  briefResolverRef.current = resolve
+                  setActiveBrief(brief)
+                }),
+              writePage: (spec, signal) => runPageWriterRef.current(spec, signal),
+              planBrief: (spec, signal) => runBriefWriterRef.current(spec, signal),
+              getInstruction: () => runInstructionRef.current,
+              resolveAttachmentSrc: (ref) => resolveAttachmentSrc(ref),
+              listAttachmentNames: () => availableAttachments().map((a) => a.name),
+            },
+            () => imageGenerationAvailable(settingsRef.current, gskLoggedInRef.current),
+          ),
+          createSearchSkill(),
+          createFilesSkill(availableAttachments),
+          createIntentSkill(
+            () => intentRef.current,
+            () => isDocEmpty(depsRef.current.access.getText()),
+          ),
+        ]),
+        () =>
+          settingsRef.current?.localLlm?.decision?.enabled === true
+            ? (decideToolRef.current as never)
+            : null,
+      ),
       captureSnapshot: () => depsRef.current.getSnapshot(),
+      preRoute: (instruction, _signal, captureSnapshot) =>
+        preRouteAllowedRef.current
+          ? preRouteWithDecision({
+              app: 'html',
+              intent: instruction,
+              context: {},
+              tool: decideToolRef.current,
+              ...(captureSnapshot ? { captureSnapshot } : {}),
+            })
+          : null,
       systemSuffix: () => aiLangDirective(langRef.current),
       events: {
         onText: (text) => patchLast({ text }),
@@ -1025,6 +1068,13 @@ export function AiPanel({
         if (!mountedRef.current || seq !== sendSeqRef.current) return
         const withSkills = await withSkillBodies(instruction, sentSkills)
         if (!mountedRef.current || seq !== sendSeqRef.current) return
+        preRouteAllowedRef.current =
+          images.length === 0 &&
+          sentAtts.length === 0 &&
+          sentSkills.length === 0 &&
+          !queueRun &&
+          displayText === undefined &&
+          settingsRef.current?.localLlm?.decision?.enabled === true
         await loop.run(withSkills, images.length > 0 ? images : undefined)
       } catch (err) {
         // a send cancelled during its pre-run reads must not paint its error onto a later turn's bubble

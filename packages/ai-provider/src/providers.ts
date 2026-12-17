@@ -757,6 +757,7 @@ export function resolveAiSettings(stored: unknown, defaults: AiSettings): AiSett
       ...(typeof settings.customEndpoint === 'string'
         ? { customEndpoint: settings.customEndpoint }
         : {}),
+      ...(settings.localLlm !== undefined ? { localLlm: settings.localLlm } : {}),
     })
   }
   return resolveCustomEndpoints({
@@ -780,6 +781,12 @@ export function resolveAiSettings(stored: unknown, defaults: AiSettings): AiSett
             settings.maxOutputTokens ?? defaults.maxOutputTokens,
           ),
         }
+      : {}),
+    // the local-model preference must survive a read: dropping it here made the
+    // settings dialog show "off" again after every close, and lost the decision
+    // model choice with it
+    ...(settings.localLlm !== undefined || defaults.localLlm !== undefined
+      ? { localLlm: settings.localLlm ?? defaults.localLlm }
       : {}),
   })
 }

@@ -1330,6 +1330,7 @@ export const en = {
   appAllowEditRanges: 'Allow Edit Ranges',
   appGroupClipboard: 'Clipboard',
   appPaste: 'Paste',
+  appOpen: 'Open',
   appPasteTitle: 'Paste ⌘V',
   appPasteSpecial: 'Paste Special',
   appPasteSpecialTitle: 'Paste only values, formulas, or formatting',

@@ -194,6 +194,7 @@ import type { SearchIndex, SearchMatch } from './search'
 import { mapDocFont, type DocFontStyle } from './doc-font'
 import { groupPageBlocks, type TextBlock } from './text-block'
 import {
+  blockDraftText,
   joinBlockLines,
   mapLineRangeToBlock,
   spliceBlockText,
@@ -3383,6 +3384,8 @@ export default function App() {
     const oldText = joinBlockLines(block.lines.map((l) => l.text))
     if (!oldText.trim()) return
     const rect: [number, number, number, number] = [...block.rect]
+    // the editor keeps the document's line breaks (matching still uses oldText)
+    const shownText = blockDraftText(block.lines.map((l) => l.text))
     const fold = foldBlockValue(origIdx, block, oldText)
     setSelected(null)
     draftSelectedRef.current = false
@@ -3393,7 +3396,7 @@ export default function App() {
       rect,
       oldText,
       fontSize: block.fontSize,
-      value: fold?.value ?? oldText,
+      value: fold?.value ?? (shownText || oldText),
       paper: samplePaper(origIdx, rect),
       charStyles: fold?.charStyles,
       editId: fold?.editId,
@@ -3414,6 +3417,7 @@ export default function App() {
         lineHeight: block.lineHeight,
         align: block.align,
         bottomPt: block.rect[1],
+        lineStarts: block.lines.map((line) => line.rect[0]),
       },
     })
     seedDraftFont(origIdx, rect)
@@ -3852,6 +3856,7 @@ export default function App() {
           lineHeight: block.lineHeight,
           align: block.align,
           bottomPt: block.rect[1] + d[1],
+          lineStarts: block.lines.map((line) => line.rect[0] + d[0]),
         },
       }
       const merged = mergeTextDraft(edits, draft)
@@ -8369,6 +8374,36 @@ export default function App() {
                 </div>
               </div>
               <div className="ribbon-sep" />
+              {/* ---- Open a PDF: the first thing a user needs in a new tab ---- */}
+              <div className="ribbon-group">
+                <div className="ribbon-group-items">
+                  <button
+                    className="rb-big"
+                    data-tip={`${t('pwOpen')} (${platformShortcuts('⌘O')})`}
+                    disabled={redactionCopyInFlight}
+                    onClick={() => void window.pdfApi.openFileDialog()}
+                  >
+                    <span className="rb-big-icon">
+                      {/* folder-open glyph: no shared icon exists for this */}
+                      <svg
+                        width="22"
+                        height="22"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M3 7.5V6a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v1.5" />
+                        <path d="M3.6 10h16.8l-2 8.5a1 1 0 0 1-1 .8H6.6a1 1 0 0 1-1-.8z" />
+                      </svg>
+                    </span>
+                    <span>{t('pwOpen')}</span>
+                  </button>
+                </div>
+              </div>
+              <div className="ribbon-sep" />
               {markupGroup}
               <div className="ribbon-sep" />
               {/* Edit entries lead; Search moved after page/zoom (⌘F is the common path) */}
@@ -8435,17 +8470,6 @@ export default function App() {
               <div className="ribbon-group">
                 <div className="ribbon-group-items">
                   {searchBtn}
-                  <button
-                    className="rb-big"
-                    data-tip={`${t('print')} (${platformShortcuts('⌘P')})`}
-                    disabled={print.printing}
-                    onClick={print.openPrintDlg}
-                  >
-                    <span className="rb-big-icon">
-                      <IconPrint />
-                    </span>
-                    <span>{print.printing ? t('printPreparing') : t('print')}</span>
-                  </button>
                   <button
                     className="rb-big"
                     data-tip={t('propsTitle')}
@@ -10245,7 +10269,8 @@ export default function App() {
                                       : textDraft.rect,
                                     scale,
                                   )
-                                  const fs = (textDraft.size ?? textDraft.fontSize) * scale * 0.92
+                                  // 1:1 with the engine, which draws at fontSize × scale
+                                  const fs = (textDraft.size ?? textDraft.fontSize) * scale
                                   const lines = textDraft.value.split('\n')
                                   // Look-alike of the document's face, so the editor
                                   // reads like the page (until the user picks a font)
@@ -10300,6 +10325,18 @@ export default function App() {
                                   )
                                   const pageEdgeCap =
                                     geomDispSize(geom).width * scale - box.left - 8
+                                  // The block's own line starts carry the first-line or
+                                  // hanging indent; the editor must place its text the same
+                                  // way, or opening a paragraph snaps it to the left edge.
+                                  const lineStarts = blk?.lineStarts ?? []
+                                  const firstIndentPx =
+                                    blk?.align === 'left' && lineStarts.length > 0
+                                      ? Math.max(0, (lineStarts[0]! - blk.leftPt) * scale)
+                                      : 0
+                                  const bodyIndentPx =
+                                    blk?.align === 'left' && lineStarts.length > 1
+                                      ? Math.max(0, (lineStarts[1]! - blk.leftPt) * scale)
+                                      : 0
                                   const editorWidth = blk
                                     ? box.width + 8
                                     : Math.min(
@@ -10482,6 +10519,17 @@ export default function App() {
                                             height: wrapCount * leadPx + (blk ? leadPx : 0) + 6,
                                             fontSize: fs,
                                             lineHeight: `${leadPx}px`,
+                                            ...(firstIndentPx > 0.5
+                                              ? { textIndent: `${firstIndentPx}px` }
+                                              : {}),
+                                            // hanging indent: body rows start further right;
+                                            // the box grows so the wrap width is unchanged
+                                            ...(bodyIndentPx > 0.5
+                                              ? {
+                                                  paddingLeft: `${bodyIndentPx}px`,
+                                                  width: editorWidth + bodyIndentPx,
+                                                }
+                                              : {}),
                                             ...paperCss(draftErased, textDraft.paper),
                                             ...(blk && blk.align !== 'left'
                                               ? { textAlign: blk.align }
@@ -10570,10 +10618,18 @@ export default function App() {
                                               blk ? ' pdf-textedit-block' : ''
                                             }`}
                                             style={{
-                                              width: editorWidth,
+                                              width:
+                                                editorWidth +
+                                                (bodyIndentPx > 0.5 ? bodyIndentPx : 0),
                                               height: wrapCount * leadPx + (blk ? leadPx : 0) + 6,
                                               fontSize: fs,
                                               lineHeight: `${leadPx}px`,
+                                              ...(firstIndentPx > 0.5
+                                                ? { textIndent: `${firstIndentPx}px` }
+                                                : {}),
+                                              ...(bodyIndentPx > 0.5
+                                                ? { paddingLeft: `${bodyIndentPx}px` }
+                                                : {}),
                                               ...(blk && blk.align !== 'left'
                                                 ? { textAlign: blk.align }
                                                 : {}),

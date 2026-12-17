@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
+import { isDecisionModel } from '../../../../../packages/local-models/src'
 import { readGguf } from './gguf'
 import { modelDir } from './download'
 
@@ -42,6 +43,9 @@ export function findGgufs(dir: string): string[] {
 
 interface ManifestShape {
   sourcePath?: unknown
+  api?: unknown
+  role?: unknown
+  decisionCapable?: unknown
 }
 
 function readManifest(modelId: string): ManifestShape | null {
@@ -61,12 +65,24 @@ export function importedModelPath(modelId: string): string | null {
   return path && existsSync(path) ? path : null
 }
 
+/** Imported models carry their role in the manifest; catalog models carry it in DECISION_CATALOG. */
+export function isDecisionCapableModel(modelId: string): boolean {
+  if (isDecisionModel(modelId)) return true
+  const manifest = readManifest(modelId)
+  return (
+    manifest !== null &&
+    (manifest.api === 'systemone' ||
+      manifest.role === 'decision' ||
+      manifest.decisionCapable === true)
+  )
+}
+
 /**
  * Register one GGUF as an installed language model. The header supplies the
  * architecture, context and a size estimate; a file without a chat template is
  * imported as chat-only, so the UI never promises tool calls it cannot make.
  */
-export function importGguf(path: string): ImportedModel {
+export function importGguf(path: string, role: 'chat' | 'decision' = 'chat'): ImportedModel {
   if (!path.toLowerCase().endsWith('.gguf') || !existsSync(path)) {
     throw new Error('not a .gguf file')
   }
@@ -85,15 +101,20 @@ export function importGguf(path: string): ImportedModel {
         kind: 'llm',
         label,
         imported: true,
+        role,
+        api: role === 'decision' ? 'systemone' : 'chat',
+        decisionCapable: role === 'decision',
+        structuredOutput: role === 'decision',
         // absolute path: the weights stay in the user's folder
         sourcePath: path,
         files: [basename(path)],
+        weightBytes: statSync(path).size,
         weightGB: Math.round(weightGB * 10) / 10,
         paramsB: info.paramsB,
         quantization: info.fileType,
         contextTokens: info.contextTokens,
         architecture: info.architecture,
-        toolCalling: info.hasChatTemplate,
+        toolCalling: role === 'decision' ? false : info.hasChatTemplate,
         verified: 'user-file',
         installedAt: new Date().toISOString(),
       },
@@ -109,6 +130,6 @@ export function importGguf(path: string): ImportedModel {
     paramsB: info.paramsB,
     quantization: info.fileType,
     contextTokens: info.contextTokens,
-    toolCalling: info.hasChatTemplate,
+    toolCalling: role === 'decision' ? false : info.hasChatTemplate,
   }
 }

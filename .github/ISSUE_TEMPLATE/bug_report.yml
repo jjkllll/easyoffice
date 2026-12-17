@@ -13,6 +13,8 @@ body:
         - EasyOffice Slides (slides)
         - EasyOffice PDF (pdf)
         - EasyOffice Markdown (markdown)
+        - EasyOffice HTML (html)
+        - EasyOffice Image (image)
         - Shell / home screen
         - AI panel / providers
         - Build / packaging

@@ -1372,6 +1372,7 @@ export const ru = {
   appAllowEditRanges: 'Разрешить изменение диапазонов',
   appGroupClipboard: 'Буфер обмена',
   appPaste: 'Вставить',
+  appOpen: 'Открыть',
   appPasteTitle: 'Вставить ⌘V',
   appPasteSpecial: 'Специальная вставка',
   appPasteSpecialTitle: 'Вставить только значения, формулы или форматы',

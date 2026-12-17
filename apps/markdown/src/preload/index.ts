@@ -215,6 +215,12 @@ const aiNamingApi = {
 
 contextBridge.exposeInMainWorld('markdownApi', api)
 contextBridge.exposeInMainWorld('aiNamingApi', aiNamingApi)
+contextBridge.exposeInMainWorld('localModels', {
+  decisionReady: () => ipcRenderer.invoke('local-models:decision-ready'),
+  route: (input: unknown) => ipcRenderer.invoke('local-models:route', input),
+  routeLog: () => ipcRenderer.invoke('local-models:route-log'),
+})
+
 contextBridge.exposeInMainWorld('macroApi', createMacroBridge(ipcRenderer))
 contextBridge.exposeInMainWorld('projectApi', projectApi)
 

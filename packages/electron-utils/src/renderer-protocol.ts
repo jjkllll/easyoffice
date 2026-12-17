@@ -1,4 +1,5 @@
 import { net, protocol } from 'electron'
+import { extname } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
   DOCX_MEDIA_SCHEME_PRIVILEGE,
@@ -20,6 +21,13 @@ export function registerRendererScheme(): void {
   ])
 }
 
+/** The types a renderer module needs Chromium to know about explicitly. */
+const contentTypes = new Map([
+  ['.wasm', 'application/wasm'],
+  ['.mjs', 'text/javascript'],
+  ['.json', 'application/json'],
+])
+
 /** After app ready: serve each module's built renderer directory. */
 export function installRendererProtocol(roots: Record<string, string>): void {
   const table = new Map(Object.entries(roots))
@@ -29,8 +37,20 @@ export function installRendererProtocol(roots: Record<string, string>): void {
     const generated = resolveGeneratedImageFile(request.url)
     const file = generated ?? resolveRendererFile(table, request.url)
     if (!file) return new Response(null, { status: 404 })
-    return net
-      .fetch(pathToFileURL(file).toString())
-      .catch(() => new Response(null, { status: 404 }))
+    return (
+      net
+        .fetch(pathToFileURL(file).toString())
+        // WebAssembly.instantiateStreaming refuses a wasm body without this type,
+        // and ononnxruntime's wasm build asks for exactly that: without it the
+        // cutout engine never initialises in the packaged app
+        .then((response) => {
+          const type = contentTypes.get(extname(file).toLowerCase())
+          if (!type || response.headers.get('content-type') === type) return response
+          const headers = new Headers(response.headers)
+          headers.set('content-type', type)
+          return new Response(response.body, { status: response.status, headers })
+        })
+        .catch(() => new Response(null, { status: 404 }))
+    )
   })
 }

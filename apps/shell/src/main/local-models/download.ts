@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import {
   LLM_CATALOG,
   chooseSource,
+  isValidMirrorBase,
   modelFileUrls,
   type DownloadSource,
   type ModelSpec,
@@ -28,7 +29,7 @@ import { downloadResumable } from '../resumable-download'
  * stream stays unambiguous.
  */
 
-const PROBE_TIMEOUT_MS = 6_000
+const PROBE_TIMEOUT_MS = 3_000
 
 export interface DownloadProgressEvent {
   kind: 'llm'
@@ -39,25 +40,133 @@ export interface DownloadProgressEvent {
   /** resolved source, once known */
   source?: 'modelscope' | 'huggingface' | 'mirror'
   error?: string
+  /** why it failed, so the UI can offer the right remedy */
+  errorCode?: 'disk' | 'checksum' | 'network' | 'unknown'
 }
 
 export type ProgressListener = (event: DownloadProgressEvent) => void
 
-/** `<userData>/models/llm` — the same layout every local model kind follows. */
+/** Where models go by default; the user can move it to a roomier drive. */
+function modelsDirConfig(): string {
+  try {
+    const raw = JSON.parse(
+      readFileSync(join(app.getPath('userData'), 'local-models.json'), 'utf8'),
+    ) as { modelsRoot?: unknown }
+    return typeof raw.modelsRoot === 'string' && raw.modelsRoot ? raw.modelsRoot : ''
+  } catch {
+    return ''
+  }
+}
+
+/** `<userData>/models/llm`, or the folder the user chose instead. */
 export function llmModelsRoot(): string {
-  return join(app.getPath('userData'), 'models', 'llm')
+  const custom = modelsDirConfig()
+  return custom ? join(custom, 'llm') : join(app.getPath('userData'), 'models', 'llm')
+}
+
+/** Persist a new model root; existing models are not moved (they stay importable). */
+export function setModelsRoot(dir: string): string {
+  const clean = dir.trim()
+  if (!clean) throw new Error('empty folder')
+  const path = join(app.getPath('userData'), 'local-models.json')
+  let current: Record<string, unknown>
+  try {
+    current = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
+  } catch {
+    current = {}
+  }
+  writeFileSync(path, JSON.stringify({ ...current, modelsRoot: clean }, null, 2), 'utf8')
+  return clean
 }
 
 export function modelDir(modelId: string): string {
   return join(llmModelsRoot(), modelId)
 }
 
-/** Installed models: a directory is installed only when its manifest is there. */
+/** Active-model/auto-start state stays under userData, independent of the weights folder. */
+export function activeConfigPath(): string {
+  return join(app.getPath('userData'), 'models', 'llm', 'active.json')
+}
+
+export interface ModelManifest {
+  files?: unknown
+  sourcePath?: unknown
+  fileSizes?: unknown
+  weightBytes?: unknown
+  imported?: unknown
+  label?: unknown
+  paramsB?: unknown
+  quantization?: unknown
+  contextTokens?: unknown
+  toolCalling?: unknown
+  api?: unknown
+  role?: unknown
+  decisionCapable?: unknown
+  weightGB?: unknown
+}
+
+export function readModelManifest(modelId: string): ModelManifest | null {
+  try {
+    return JSON.parse(
+      readFileSync(join(modelDir(modelId), 'manifest.json'), 'utf8'),
+    ) as ModelManifest
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Resolve the .gguf this model runs, verifying that the file is still there
+ * and matches the size recorded when it was installed/imported. Imported GGUFs
+ * stay in the user's folder and are addressed through manifest.sourcePath.
+ */
+export function modelWeightFile(modelId: string): string | null {
+  const manifest = readModelManifest(modelId)
+  if (!manifest) return null
+  const dir = modelDir(modelId)
+  if (typeof manifest.sourcePath === 'string' && manifest.sourcePath) {
+    if (!existsSync(manifest.sourcePath)) return null
+    if (typeof manifest.weightBytes === 'number' && manifest.weightBytes > 0) {
+      try {
+        if (statSync(manifest.sourcePath).size !== manifest.weightBytes) return null
+      } catch {
+        return null
+      }
+    }
+    return manifest.sourcePath
+  }
+  const files = Array.isArray(manifest.files)
+    ? manifest.files.filter((file): file is string => typeof file === 'string')
+    : []
+  const gguf = files.find((file) => file.toLowerCase().endsWith('.gguf'))
+  if (!gguf) return null
+  const sizes =
+    manifest.fileSizes && typeof manifest.fileSizes === 'object'
+      ? (manifest.fileSizes as Record<string, unknown>)
+      : null
+  for (const file of files) {
+    const path = join(dir, file)
+    if (!existsSync(path)) return null
+    const expected = sizes?.[file]
+    if (typeof expected === 'number' && expected > 0) {
+      try {
+        if (statSync(path).size !== expected) return null
+      } catch {
+        return null
+      }
+    }
+  }
+  const path = join(dir, gguf)
+  return existsSync(path) ? path : null
+}
+
+/** Installed models: manifest AND a present, size-matching weight file. */
 export function installedModels(): string[] {
   try {
     return readdirSync(llmModelsRoot(), { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
-      .filter((entry) => existsSync(join(llmModelsRoot(), entry.name, 'manifest.json')))
+      .filter((entry) => readModelManifest(entry.name) !== null)
+      .filter((entry) => modelWeightFile(entry.name) !== null)
       .map((entry) => entry.name)
   } catch {
     return []
@@ -106,9 +215,16 @@ export interface InstallOptions {
  */
 export async function installModel(spec: ModelSpec, options: InstallOptions): Promise<void> {
   const { signal, onProgress } = options
+  if (options.source === 'mirror' && !isValidMirrorBase(options.mirrorBase)) {
+    throw new Error(
+      'invalid mirror base URL; set an http(s) URL without credentials on the 本地模型 page',
+    )
+  }
+  const root = llmModelsRoot()
+  mkdirSync(root, { recursive: true })
   // the plan's rule: the volume needs 1.2x the weights plus 1 GB of headroom
   const neededGB = spec.weightGB * 1.2 + 1
-  const freeGB = diskFreeGB(llmModelsRoot())
+  const freeGB = diskFreeGB(root)
   if (freeGB !== undefined && freeGB < neededGB) {
     throw new Error(
       `not enough disk space: ${freeGB.toFixed(1)} GB free, ${neededGB.toFixed(1)} GB needed`,
@@ -143,6 +259,7 @@ export async function installModel(spec: ModelSpec, options: InstallOptions): Pr
     })
   }
 
+  const fileSizes: Record<string, number> = {}
   try {
     for (const file of files) {
       const target = join(dir, file.file)
@@ -165,6 +282,7 @@ export async function installModel(spec: ModelSpec, options: InstallOptions): Pr
 
       const size = existsSync(target) ? statSync(target).size : 0
       if (size === 0) throw new Error(`downloaded file is empty: ${file.file}`)
+      fileSizes[file.file] = size
     }
 
     report('verifying')
@@ -190,6 +308,7 @@ export async function installModel(spec: ModelSpec, options: InstallOptions): Pr
           contextTokens: spec.contextTokens,
           toolCalling: spec.toolCalling,
           files: files.map((file) => file.file),
+          fileSizes,
           source,
           verified: files.every((file) => spec.digests?.[file.file]) ? 'sha256' : 'size-only',
           installedAt: new Date().toISOString(),
@@ -202,9 +321,19 @@ export async function installModel(spec: ModelSpec, options: InstallOptions): Pr
     report('done')
   } catch (error) {
     const cancelled = signal.aborted || (error instanceof Error && error.name === 'AbortError')
+    const message = error instanceof Error ? error.message : String(error)
+    /** The UI needs the reason, not just the text: the remedy differs per kind. */
+    const classify = (text: string): 'disk' | 'checksum' | 'network' | 'unknown' =>
+      /not enough disk space/i.test(text)
+        ? 'disk'
+        : /checksum mismatch/i.test(text)
+          ? 'checksum'
+          : /HTTP \d|stalled|fetch failed|ECONN|timeout|ENOTFOUND/i.test(text)
+            ? 'network'
+            : 'unknown'
     report(
       cancelled ? 'cancelled' : 'error',
-      cancelled ? {} : { error: error instanceof Error ? error.message : String(error) },
+      cancelled ? {} : { error: message, errorCode: classify(message) },
     )
     throw error
   }
@@ -265,7 +394,7 @@ export function removeModel(modelId: string): void {
 
 /** Called after a removal: a deleted model must not stay "active". */
 export function clearActiveIf(modelId: string): void {
-  const active = join(llmModelsRoot(), 'active.json')
+  const active = activeConfigPath()
   try {
     const raw: unknown = JSON.parse(readFileSync(active, 'utf8'))
     if ((raw as { modelId?: unknown })?.modelId !== modelId) return
@@ -276,8 +405,13 @@ export function clearActiveIf(modelId: string): void {
 }
 
 export function installedSizeGB(modelId: string): number {
-  const dir = modelDir(modelId)
+  const manifest = readModelManifest(modelId)
+  if (!manifest) return 0
   try {
+    if (typeof manifest.sourcePath === 'string' && manifest.sourcePath) {
+      return Math.round((statSync(manifest.sourcePath).size / 1024 ** 3) * 10) / 10
+    }
+    const dir = modelDir(modelId)
     let bytes = 0
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (!entry.isFile()) continue

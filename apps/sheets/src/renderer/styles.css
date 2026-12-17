@@ -673,6 +673,36 @@ html.easyoffice-popover-open .ribbon-tabs {
   font-weight: 600;
 }
 
+/* The 文件 tab is the shared FileTabMenu pill, not a plain ribbon tab. The
+   generic tab rule above is more specific than the shared file-tab-menu.css
+   selector, so restate the shared pill here with the app's own colour
+   (`--file-tab-bg` = Excel green) and the same geometry as docs/slides. */
+.ribbon-tabs > button.ribbon-tab-file {
+  position: relative;
+  border: none;
+  border-radius: 4px;
+  padding: 6px 16px;
+  margin-right: 6px;
+  background: var(--file-tab-bg, var(--accent));
+  color: var(--file-tab-fg, #fff);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.ribbon-tabs > button.ribbon-tab-file:hover,
+.ribbon-tabs > button.ribbon-tab-file.open {
+  background: var(--file-tab-bg, var(--accent));
+  color: var(--file-tab-fg, #fff);
+  filter: brightness(0.92);
+}
+
+.ribbon-tabs .file-tab-wrap {
+  -webkit-app-region: no-drag;
+}
+
 /* Ribbon: compact single band, hairline separators between
    groups, no group captions. */
 .ribbon {

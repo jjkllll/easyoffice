@@ -6,16 +6,16 @@ import type { RunStyle } from '@easyoffice/pptx-render'
 
 // Vitest turns ?asset imports into /@fs URLs, while font metrics reads the files from disk.
 vi.mock('@easyoffice/ui/fonts/Carlito-Regular.ttf?asset', () => ({
-  default: resolve(process.cwd(), '../../packages/ui/src/fonts/Carlito-Regular.ttf'),
+  default: resolve(__dirname, '../../../packages/ui/src/fonts/Carlito-Regular.ttf'),
 }))
 vi.mock('@easyoffice/ui/fonts/Carlito-Bold.ttf?asset', () => ({
-  default: resolve(process.cwd(), '../../packages/ui/src/fonts/Carlito-Bold.ttf'),
+  default: resolve(__dirname, '../../../packages/ui/src/fonts/Carlito-Bold.ttf'),
 }))
 vi.mock('@easyoffice/ui/fonts/Carlito-Italic.ttf?asset', () => ({
-  default: resolve(process.cwd(), '../../packages/ui/src/fonts/Carlito-Italic.ttf'),
+  default: resolve(__dirname, '../../../packages/ui/src/fonts/Carlito-Italic.ttf'),
 }))
 vi.mock('@easyoffice/ui/fonts/Carlito-BoldItalic.ttf?asset', () => ({
-  default: resolve(process.cwd(), '../../packages/ui/src/fonts/Carlito-BoldItalic.ttf'),
+  default: resolve(__dirname, '../../../packages/ui/src/fonts/Carlito-BoldItalic.ttf'),
 }))
 
 // shaped-metrics pulls in the harfbuzz wasm (?asset only resolves in electron builds); disconnected in unit tests
@@ -228,7 +228,7 @@ describe.runIf(mac)(
 describe('variable-font family names alias to the static family and back', () => {
   // Static "Zqvstat-*" weights and a lone "ZqvvarVariable" file, all Carlito copies: the
   // filename index is what resolution keys on, so the face names stay Carlito
-  const carlito = resolve(process.cwd(), '../../packages/ui/src/fonts')
+  const carlito = resolve(__dirname, '../../../packages/ui/src/fonts')
   let dir: string
   beforeAll(() => {
     dir = mkdtempSync(resolve(tmpdir(), 'slides-vf-'))

@@ -1423,6 +1423,7 @@ export const fr = {
   appAllowEditRanges: 'Permettre la modification des plages',
   appGroupClipboard: 'Presse-papiers',
   appPaste: 'Coller',
+  appOpen: 'Ouvrir',
   appPasteTitle: 'Coller ⌘V',
   appPasteSpecial: 'Collage spécial',
   appPasteSpecialTitle: 'Coller uniquement les valeurs, les formules ou la mise en forme',

@@ -25,6 +25,8 @@ import type {
   AiProviderConfig,
   AiProviderId,
   AiSettings,
+  AiLocalDecisionSettings,
+  AiLocalPriority,
 } from './types'
 
 const PROVIDER_IDS = Object.keys(AI_PROVIDER_ADAPTERS) as AiProviderId[]
@@ -205,6 +207,34 @@ function sanitizeCustomEndpoints(raw: unknown): AiCustomEndpoint[] {
  * are dropped rather than rejecting the whole payload, so a half-filled
  * provider config cannot brick the rest of the settings.
  */
+/** Bounded decision settings: enums and numeric clamps only, no paths or keys. */
+function sanitizeLocalDecision(
+  raw: Record<string, unknown> | undefined,
+): AiLocalDecisionSettings | null {
+  if (!raw || typeof raw !== 'object') return null
+  const route = raw.route
+  const modelId = typeof raw.modelId === 'string' ? raw.modelId.trim().slice(0, 96) : ''
+  if (route !== 'manual' && route !== 'tool-turns' && route !== 'always') return null
+  const clamp = (value: unknown, min: number, max: number, fallback: number): number =>
+    typeof value === 'number' && Number.isFinite(value)
+      ? Math.min(max, Math.max(min, Math.round(value)))
+      : fallback
+  return {
+    enabled: raw.enabled === true,
+    modelId,
+    route,
+    fallbackToMain: raw.fallbackToMain !== false,
+    context: clamp(raw.context, 2_048, 131_072, 8_192),
+    maxTokens: clamp(raw.maxTokens, 128, 8_192, 1_024),
+    temperature:
+      typeof raw.temperature === 'number' && Number.isFinite(raw.temperature)
+        ? Math.min(1, Math.max(0, raw.temperature))
+        : 0.2,
+    jsonMode: raw.jsonMode === true,
+    shadow: raw.shadow !== false,
+  }
+}
+
 export function sanitizeAiSettings(input: unknown): AiSettings | null {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) return null
   const raw = input as Record<string, unknown>
@@ -252,13 +282,28 @@ export function sanitizeAiSettings(input: unknown): AiSettings | null {
   // could smuggle into the main process through it
   if (typeof raw.localLlm === 'object' && raw.localLlm !== null) {
     const priority = (raw.localLlm as { priority?: unknown }).priority
-    if (
+    const local = raw.localLlm as Record<string, unknown>
+    const decision = local.decision as Record<string, unknown> | undefined
+    const priorityOk =
       priority === 'cloud-only' ||
       priority === 'cloud-first' ||
       priority === 'local-first' ||
       priority === 'local-only'
-    ) {
-      settings.localLlm = { priority }
+    if (priorityOk) {
+      const source = local.downloadSource
+      const mirrorBase =
+        typeof local.mirrorBase === 'string' ? local.mirrorBase.trim().slice(0, 512) : ''
+      settings.localLlm = {
+        priority: priority as AiLocalPriority,
+        ...(source === 'auto' ||
+        source === 'modelscope' ||
+        source === 'huggingface' ||
+        source === 'mirror'
+          ? { downloadSource: source }
+          : {}),
+        ...(mirrorBase ? { mirrorBase } : {}),
+        ...(sanitizeLocalDecision(decision) ? { decision: sanitizeLocalDecision(decision)! } : {}),
+      }
     }
   }
   return settings

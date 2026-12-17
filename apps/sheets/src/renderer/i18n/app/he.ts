@@ -1294,6 +1294,7 @@ export const he = {
   appAllowEditRanges: 'אפשר עריכת טווחים',
   appGroupClipboard: 'לוח',
   appPaste: 'הדבק',
+  appOpen: 'פתח',
   appPasteTitle: 'הדבק ⌘V',
   appPasteSpecial: 'הדבקה מיוחדת',
   appPasteSpecialTitle: 'הדבק ערכים, נוסחאות או עיצוב בלבד',

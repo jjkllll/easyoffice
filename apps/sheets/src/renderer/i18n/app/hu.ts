@@ -1378,6 +1378,7 @@ export const hu = {
   appAllowEditRanges: 'Szerkeszthető tartományok engedélyezése',
   appGroupClipboard: 'Vágólap',
   appPaste: 'Beillesztés',
+  appOpen: 'Megnyitás',
   appPasteTitle: 'Beillesztés ⌘V',
   appPasteSpecial: 'Irányított beillesztés',
   appPasteSpecialTitle: 'Csak értékek, képletek vagy formázás beillesztése',

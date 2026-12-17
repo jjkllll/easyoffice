@@ -50,6 +50,7 @@ export interface LlmLabels {
   installed: string
   remove: string
   downloadSize: string
+  modelSize: string
   speedFast: string
   speedUsable: string
   speedSlow: string
@@ -81,6 +82,56 @@ export interface LlmLabels {
   extracting: string
   chooseFile: string
   autoStart: string
+  decisionTitle: string
+  decisionCatalog: string
+  modelsFolderChange: string
+  diskUsage: string
+  starting: string
+  stopping: string
+  resume: string
+  confirmDelete: string
+  decisionAutoStart: string
+  decisionAutoStartHint: string
+  decisionAutoStartNoModel: string
+  modelsFolderHint: string
+  alertDiskTitle: string
+  alertDiskBody: string
+  alertChecksumTitle: string
+  alertChecksumBody: string
+  alertNetworkTitle: string
+  alertNetworkBody: string
+  alertUnknownTitle: string
+  alertUnknownBody: string
+  alertClose: string
+  routeShadow: string
+  routeBudget: string
+  routeTitle: string
+  routeHint: string
+  routePlaceholder: string
+  routeRun: string
+  routeNote: string
+  decisionNeedsConvert: string
+  decisionEnable: string
+  decisionEnableHint: string
+  decisionPick: string
+  decisionNoModels: string
+  decisionRoute: string
+  decisionFallback: string
+  decisionRouteHint: string
+  decisionShadow: string
+  decisionParams: string
+  decisionMaxTokens: string
+  decisionTemperature: string
+  decisionJson: string
+  decisionParamsHint: string
+  decisionCandidates: string
+  decisionNoCandidates: string
+  decisionUse: string
+  decisionCatalogHint: string
+  decisionToggleCtx: string
+  latencyInstant: string
+  latencyQuick: string
+  latencySlow: string
   importGguf: string
   importing: string
   autoStartHint: string
@@ -170,6 +221,7 @@ const en: LlmLabels = {
   installed: 'Installed',
   remove: 'Delete',
   downloadSize: '{n} GB',
+  modelSize: 'Size',
   speedFast: 'fast',
   speedUsable: 'usable',
   speedSlow: 'slow',
@@ -203,6 +255,70 @@ const en: LlmLabels = {
   extracting: 'Unpacking',
   chooseFile: 'Choose file…',
   autoStart: 'Start the managed model when the app starts',
+  decisionTitle: 'Local decision model',
+  decisionCatalog: 'Decision catalogue',
+  modelsFolderChange: 'Change model folder…',
+  diskUsage: 'Disk usage',
+  starting: 'Starting…',
+  stopping: 'Stopping…',
+  resume: 'Resume',
+  confirmDelete: 'Delete?',
+  decisionAutoStart: 'Start the decision model when the app starts',
+  decisionAutoStartHint:
+    'On: the app starts this decision model as soon as it opens, so routing works without pressing Start.',
+  decisionAutoStartNoModel:
+    'Choose a decision model first — there is nothing to start automatically yet.',
+  modelsFolderHint:
+    'Models live on the system drive by default; a 3 GB model needs ~4.5 GB free there.',
+  alertDiskTitle: 'Not enough disk space',
+  alertDiskBody:
+    'The model needs more free space than the folder has. Free some space, or pick another folder for models — the download can then be retried.',
+  alertChecksumTitle: 'Download damaged',
+  alertChecksumBody: 'The file did not match its checksum, so it was deleted. Retry the download.',
+  alertNetworkTitle: 'Download failed',
+  alertNetworkBody:
+    'The download source did not answer. Retry, or switch the source to the domestic mirror.',
+  alertUnknownTitle: 'Download failed',
+  alertUnknownBody: 'The download stopped for an unexpected reason.',
+  alertClose: 'Close',
+  routeShadow: 'shadow',
+  decisionShadow: 'Shadow mode (record only, do not execute)',
+  routeBudget:
+    'Prompt cost: the whole catalogue is ≈{full} tokens per request to an LLM; one routed skill is ≈{one} tokens ({n} skills).',
+  routeTitle: 'Routing diagnostic',
+  routeHint: 'what the decision model would pick',
+  routePlaceholder: 'type a request, e.g. 把标题放大一点',
+  routeRun: 'Route',
+  routeNote:
+    'Nothing is executed here: this shows which skill the decision model would pick and how sure it is. Below 60% the app asks instead of acting.',
+
+  decisionNeedsConvert: 'needs conversion',
+  decisionEnable: 'Use a local decision model',
+  decisionEnableHint:
+    'A small model that decides (tool choice, JSON output) while a larger model — local or API — does the writing. It runs in its own process; the language model slot is not touched.',
+  decisionPick: 'Choose the decision model…',
+  decisionNoModels:
+    'No System One decision model is installed yet — download one under Local models first.',
+  decisionRoute: 'When is it used',
+  decisionFallback: 'Fall back to the main model when it fails',
+  decisionRouteHint:
+    '“Tool and planning turns” is the useful one: ordinary chat keeps using your main model, decisions go local.',
+  decisionParams: 'Decision parameters',
+  decisionMaxTokens: 'Max output',
+  decisionTemperature: 'Temperature',
+  decisionJson: 'Require JSON',
+  decisionParamsHint:
+    'Decisions are short and deterministic: low temperature, small output, context only as large as the prompt needs.',
+  decisionCandidates: 'Recommended decision models',
+  decisionNoCandidates:
+    'No installed model offers tool calling yet. Install one (or import a GGUF with a chat template) first.',
+  decisionUse: 'Use as decision model',
+  decisionCatalogHint:
+    'Only models that answer the System One /v1/systemone protocol can be used as decision models.',
+  decisionToggleCtx: 'switch 8k / 16k',
+  latencyInstant: 'instant',
+  latencyQuick: 'quick',
+  latencySlow: 'slow',
   importGguf: 'Import GGUF…',
   importing: 'Importing…',
   autoStartHint:
@@ -280,6 +396,7 @@ const zh: LlmLabels = {
   installed: '已安装',
   remove: '删除',
   downloadSize: '{n} GB',
+  modelSize: '大小',
   speedFast: '快',
   speedUsable: '可用',
   speedSlow: '勉强',
@@ -313,6 +430,63 @@ const zh: LlmLabels = {
   extracting: '解压中',
   chooseFile: '选择文件…',
   autoStart: '应用启动时自动启动管理的模型',
+  decisionTitle: '本地决策模型',
+  decisionCatalog: '决策模型目录',
+  modelsFolderChange: '更改模型目录…',
+  diskUsage: '磁盘占用',
+  starting: '启动中…',
+  stopping: '停止中…',
+  resume: '继续下载',
+  confirmDelete: '确认删除？',
+  decisionAutoStart: '应用启动时自动启动决策模型',
+  decisionAutoStartHint: '开启后，应用打开即启动该决策模型，路由无需手动启动。',
+  decisionAutoStartNoModel: '请先选择一个决策模型——还没有可自动启动的模型。',
+  modelsFolderHint: '模型默认放在系统盘；一个 3 GB 的模型需要约 4.5 GB 空闲。',
+  alertDiskTitle: '磁盘空间不足',
+  alertDiskBody:
+    '这个模型需要的空间比当前目录可用的多。请清理磁盘，或把「模型目录」改到空间更大的盘，然后重新下载。',
+  alertChecksumTitle: '下载文件损坏',
+  alertChecksumBody: '文件校验不通过，已删除。请重新下载。',
+  alertNetworkTitle: '下载失败',
+  alertNetworkBody: '下载源没有响应。可以重试，或把下载来源切换为国内镜像。',
+  alertUnknownTitle: '下载失败',
+  alertUnknownBody: '下载因未知原因中断。',
+  alertClose: '关闭',
+  routeShadow: '影子',
+  decisionShadow: '影子模式（只记录，不执行）',
+  routeBudget:
+    '提示词成本：整个技能目录若交给 LLM，每次请求约 {full} tokens；路由到单个技能约 {one} tokens（共 {n} 个技能）。',
+  routeTitle: '路由诊断',
+  routeHint: '决策模型会怎么选',
+  routePlaceholder: '输入一句请求，例如：把标题放大一点',
+  routeRun: '路由',
+  routeNote:
+    '这里不会执行任何操作：只显示决策模型会选哪个技能、有多大把握。低于 60% 时应用会改为询问用户而不是直接执行。',
+
+  decisionNeedsConvert: '需转换后使用',
+  decisionEnable: '使用本地决策模型',
+  decisionEnableHint:
+    '用一个小模型负责决策（选工具、出 JSON），大模型（本地或 API）负责写。它独立进程运行，不影响语言模型那一档。',
+  decisionPick: '选择决策模型…',
+  decisionNoModels:
+    '还没有可用的决策模型——先在「本地模型」里下载 Kev-4B 这类 System One 决策模型。',
+  decisionRoute: '什么时候使用',
+  decisionFallback: '失败时回退到主模型',
+  decisionRouteHint: '「需要工具/规划的回合」是最实用的那档：普通聊天仍走主模型，只有决策走本地。',
+  decisionParams: '决策参数',
+  decisionMaxTokens: '输出上限',
+  decisionTemperature: '温度',
+  decisionJson: '要求 JSON 输出',
+  decisionParamsHint: '决策要短且确定：低温、小输出上限，上下文只要够装下提示即可。',
+  decisionCandidates: '推荐的决策模型',
+  decisionNoCandidates:
+    '已安装的模型里还没有支持工具调用的。先安装一个（或导入带 chat template 的 GGUF）。',
+  decisionUse: '设为决策模型',
+  decisionCatalogHint: '只有支持 System One /v1/systemone 协议的模型才能作为决策模型。',
+  decisionToggleCtx: '切换 8k / 16k',
+  latencyInstant: '极快',
+  latencyQuick: '快',
+  latencySlow: '偏慢',
   importGguf: '导入本地 GGUF…',
   importing: '导入中…',
   autoStartHint: '开启后，应用打开即启动该模型，并把它的端点写入所有模型选择框——不需要再手动设置。',

@@ -12,7 +12,7 @@ import {
 } from '@easyoffice/ui'
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactElement } from 'react'
-import { AgentLoop, withAttachedSkills } from '@easyoffice/agent-core'
+import { AgentLoop, preRouteWithDecision, withAttachedSkills } from '@easyoffice/agent-core'
 import { imageGenerationAvailable, type AiSettings } from '@easyoffice/ai-provider/browser'
 import {
   AI_VOICE_LABELS,
@@ -39,6 +39,7 @@ import '@easyoffice/ui/macro-bar.css'
 import { PdfMacroBar } from '../macros/PdfMacroBar'
 import { PdfMacroEditor } from '../macros/PdfMacroEditor'
 import { createPdfSkill } from './pdf-skill'
+import { createPdfDecideSkill } from '../macros/decide-skill'
 import { createElectronTransport } from './transport'
 import { PDF_NAV_SCHEME, parsePdfNavHref } from './pdf-nav'
 import type { FileOpConfirm, PdfAiDeps, PdfAppDeps } from './tools'
@@ -360,6 +361,18 @@ export function AiPanel({
 
   // The loop is built once; every mutable value goes through a ref getter
   const loopRef = useRef<AgentLoop | null>(null)
+  const decideToolRef = useRef<ReturnType<typeof createPdfDecideSkill> | null>(null)
+  const preRouteAllowedRef = useRef(false)
+  if (!decideToolRef.current) {
+    decideToolRef.current = createPdfDecideSkill({
+      enabled: () => settingsRef.current?.localLlm?.decision?.enabled === true,
+      route: (input) =>
+        (
+          globalThis as { localModels?: { route?(i: unknown): Promise<never> } }
+        ).localModels?.route?.(input) ??
+        Promise.resolve({ outcome: 'fallback', reason: 'unreachable' } as never),
+    })
+  }
   if (!loopRef.current) {
     const deps: PdfAiDeps = {
       doc: () => apiRef.current.doc(),
@@ -427,9 +440,24 @@ export function AiPanel({
         imageGenerationAvailable(settingsRef.current, gskLoggedInRef.current),
       fetchImage: (url) => apiRef.current.fetchImage(url),
     }
+    const pdfSkill = createPdfSkill(deps)
+    // the decision tool is present only while the local decision model is on
+    if (settingsRef.current?.localLlm?.decision?.enabled === true) {
+      pdfSkill.tools.push(decideToolRef.current as never)
+    }
     loopRef.current = new AgentLoop({
       transport: createElectronTransport(() => settingsRef.current!),
-      skill: createPdfSkill(deps),
+      skill: pdfSkill,
+      preRoute: (instruction, _signal, captureSnapshot) =>
+        preRouteAllowedRef.current
+          ? preRouteWithDecision({
+              app: 'pdf',
+              intent: instruction,
+              context: { hasPdf: true },
+              tool: decideToolRef.current,
+              ...(captureSnapshot ? { captureSnapshot } : {}),
+            })
+          : null,
       systemSuffix: () => aiLangDirective(langRef.current),
       events: {
         onText: (text) => {
@@ -570,6 +598,8 @@ export function AiPanel({
     void (async () => {
       try {
         settingsRef.current = await window.pdfApi.getAiSettings()
+        preRouteAllowedRef.current =
+          sentSkills.length === 0 && settingsRef.current?.localLlm?.decision?.enabled === true
         await loop.run(await withSkillBodies(instruction, sentSkills))
       } catch (err) {
         patchLast({

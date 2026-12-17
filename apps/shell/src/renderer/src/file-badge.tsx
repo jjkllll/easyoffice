@@ -8,6 +8,17 @@ import iconImage from './assets/file-image.svg'
 
 const FILE_ICONS: Record<string, string> = {
   docx: iconDocx,
+  docm: iconDocx,
+  dotx: iconDocx,
+  dotm: iconDocx,
+  doc: iconDocx,
+  dot: iconDocx,
+  wps: iconDocx,
+  wpt: iconDocx,
+  rtf: iconDocx,
+  xml: iconDocx,
+  mht: iconDocx,
+  mhtml: iconDocx,
   odt: iconDocx,
   ott: iconDocx,
   hwp: iconDocx,

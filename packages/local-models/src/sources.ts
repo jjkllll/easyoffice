@@ -29,6 +29,24 @@ export function mirrorFileUrl(base: string, repo: string, file: string): string 
 /** Which source actually serves this model. */
 export type ResolvedSource = 'modelscope' | 'huggingface' | 'mirror'
 
+/** A custom mirror base must be an http(s) URL without credentials/query/fragment. */
+export function isValidMirrorBase(raw: string): boolean {
+  const value = raw.trim()
+  if (!value) return false
+  try {
+    const url = new URL(value)
+    return (
+      (url.protocol === 'http:' || url.protocol === 'https:') &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash
+    )
+  } catch {
+    return false
+  }
+}
+
 /**
  * Pure route choice: an explicit pick wins; 'auto' prefers ModelScope (domestic
  * and usually faster) and falls back when it does not answer. A model without a
@@ -43,6 +61,9 @@ export function chooseSource(
   if (requested === 'modelscope') return available.modelscope ? 'modelscope' : 'huggingface'
   if (requested === 'huggingface') return 'huggingface'
   if (!available.modelscope) return 'huggingface'
+  // nothing answered (a blocked probe is common behind a corporate proxy or in
+  // a region where one hub is unreachable): try the domestic copy first
+  if (probe.modelscope === null && probe.huggingface === null) return 'modelscope'
   if (probe.modelscope === null) return 'huggingface'
   if (probe.huggingface === null) return 'modelscope'
   return probe.modelscope <= probe.huggingface ? 'modelscope' : 'huggingface'
@@ -73,5 +94,7 @@ function sourceRoot(
 ): { repo: string; files: string[] } | undefined {
   const map: ModelSources = spec.sources
   if (source === 'modelscope') return map.modelscope
+  // a ModelScope-only model has no HuggingFace counterpart; `chooseSource`
+  // keeps it on ModelScope, and `modelFileUrls` then returns []
   return map.huggingface
 }

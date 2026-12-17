@@ -671,6 +671,15 @@ function TextGlyph({
 
 /* ---------- clipboard (Home) ---------- */
 
+export function IconOpen(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M 1.84 4.59 C 1.84 3.79 2.49 3.14 3.29 3.14 H 6 L 7.36 4.5 H 12.71 C 13.51 4.5 14.16 5.15 14.16 5.95 V 7.12" />
+      <path d="M 3.05 6.46 H 13.72 C 14.55 6.46 15.1 7.23 14.93 8.03 L 13.81 13.1 C 13.69 13.69 13.17 14.11 12.58 14.11 H 2.57 C 1.75 14.11 1.19 13.34 1.36 12.54 L 3.05 6.46 Z" />
+    </Svg>
+  )
+}
+
 export function IconPaste(props: IconProps) {
   return (
     <Svg {...props}>

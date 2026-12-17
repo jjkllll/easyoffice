@@ -1,98 +1,44 @@
 /**
- * AI background removal: BiRefNet lite, run locally with onnxruntime-web.
+ * AI background removal: one general matting model, always run natively in the
+ * main-process worker (onnxruntime-node, CPU).
  *
- * The weight lives in the user-data folder (downloaded from the panel), so this
- * module is only ever called once a model exists. Everything is plain
- * preprocess → session → postprocess; there is no server in the loop.
+ * There is no renderer-side ONNX anymore. A WebGPU session on a machine without
+ * a real GPU (software adapter) runs a 320² pass in minutes, and a 1024² graph
+ * cannot fit the wasm heap at all — both showed up as "去背景卡住/200 秒". The
+ * native CPU worker runs the same model in ~1–2 seconds.
  */
-// webgpu + wasm in one bundle: the GPU backend is what makes a 1024² BiRefNet
-// affordable (activations live in GPU memory), and wasm stays as the fallback
-import * as ort from 'onnxruntime-web/webgpu'
-import { modelById, type ModelSpec } from '../../shared/ai-model'
+import { modelById } from '../../shared/ai-model'
 
-
-/** one session per model id: switching models must not reuse the other graph */
-const sessions = new Map<string, Promise<ort.InferenceSession>>()
-/** which backend the session ended up on: the panel shows it */
-let activeBackend = '未加载'
-export function backendInUse(): string {
-  return activeBackend
-}
-
-/**
- * onnxruntime-web self-hosts its wasm binary. Vite emits it as an asset, and the
- * session needs the directory it landed in (no CDN: the app must work offline).
- */
-function configureRuntime(): void {
-  // no cross-origin isolation, so no threads; SIMD is available and worth having
-  ort.env.wasm.numThreads = 1
-  ort.env.wasm.simd = true
-
-  // scripts/copy-ort-wasm.mjs puts the two files in the app's public folder.
-  // The path must be ABSOLUTE: a relative one resolves against this bundle
-  // (…/assets/index-*.js) and lands on a 404 at …/assets/ort/.
-  ort.env.wasm.wasmPaths = new URL('ort/', document.baseURI).href
-}
-
-/**
- * ORT's wasm backend aborts with a bare number when the heap cannot hold the
- * run: BiRefNet at 1024² needs around 2 GB of activations, which a memory-tight
- * machine (8 GB shared with Windows and Electron) cannot always give. Turn that
- * number into something a person can act on.
- */
 export function explainRunError(error: unknown): string {
   const text = String(error)
-  if (/^\d+$/.test(text.trim())) {
-    return '内存不足：AI 去背景需要约 2 GB 空闲内存，这台机器暂时给不出来。关掉几个程序再试，或用「取色去背景」。'
+  if (/^d+$/.test(text.trim())) {
+    return '内存不足：这台机器暂时给不出模型所需的内存。关掉几个程序再试。'
   }
-  return text.slice(0, 160)
+  return text.slice(0, 200)
 }
 
-/** Load the session once per app run; the weight does not change under us. */
-export function loadSession(bytes: Uint8Array, modelId: string): Promise<ort.InferenceSession> {
-  const existing = sessions.get(modelId)
-  if (existing) return existing
-  {
-    configureRuntime()
-    const options = {
-      graphOptimizationLevel: 'all' as const,
-      // the arena/pattern allocators reserve extra pools; at 1024² that is the
-      // difference between running and aborting on an 8 GB machine
-      enableMemPattern: false,
-      enableCpuMemArena: false,
-    }
-    const created = (async () => {
-      // GPU first: a 1024² network does not fit in a wasm heap on a memory-tight
-      // machine, but the same activations are ordinary GPU memory
-      try {
-        const session = await ort.InferenceSession.create(bytes, {
-          ...options,
-          executionProviders: ['webgpu'],
-        })
-        activeBackend = 'WebGPU'
-        return session
-      } catch (gpuError) {
-        console.warn('[ai-cutout] webgpu unavailable, falling back to wasm', gpuError)
-      }
-      const session = await ort.InferenceSession.create(bytes, {
-        ...options,
-        executionProviders: ['wasm'],
-      })
-      activeBackend = 'WASM'
-      return session
-    })().catch((error) => {
-      sessions.delete(modelId)
-      throw error
-    })
-    sessions.set(modelId, created)
-    return created
-  }
-}
-
-/** Forget the loaded sessions (after a model is deleted or replaced). */
-export function resetSession(): void {
-  sessions.clear()
-  activeBackend = '未加载'
+/**
+ * Matting through the main process: resize the picture to the model's square,
+ * hand the RGBA over IPC, and get the alpha mask back. The graph runs in the
+ * CPU worker, so the UI thread is never blocked.
+ */
+export async function segmentOnCpu(source: CanvasImageSource, modelId: string): Promise<Mask> {
+  const model = modelById(modelId)
+  const side = model.inputSide
+  const canvas = document.createElement('canvas')
+  canvas.width = side
+  canvas.height = side
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('no 2D context for the model input')
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(source, 0, 0, side, side)
+  const { data } = ctx.getImageData(0, 0, side, side)
+  const result = await window.imageApi.aiCutoutCpu({
+    modelId,
+    side,
+    rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
+  })
+  return { data: new Uint8Array(result.mask), width: result.side, height: result.side }
 }
 
 export interface Mask {
@@ -102,35 +48,9 @@ export interface Mask {
   height: number
 }
 
-/** Resize the picture to the model's input and lay it out as NCHW, normalized. */
-export function toModelInput(
-  source: CanvasImageSource,
-  model: ModelSpec,
-  side = model.inputSide,
-): Float32Array {
-  const canvas = document.createElement('canvas')
-  canvas.width = side
-  canvas.height = side
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('no 2D context for the model input')
-  ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(source, 0, 0, side, side)
-  const { data } = ctx.getImageData(0, 0, side, side)
-  const out = new Float32Array(3 * side * side)
-  const plane = side * side
-  const [m0, m1, m2] = model.mean
-  const [s0, s1, s2] = model.std
-  for (let i = 0; i < plane; i++) {
-    out[i] = ((data[i * 4] ?? 0) / 255 - m0) / s0
-    out[plane + i] = ((data[i * 4 + 1] ?? 0) / 255 - m1) / s1
-    out[2 * plane + i] = ((data[i * 4 + 2] ?? 0) / 255 - m2) / s2
-  }
-  return out
-}
-
 /**
  * Model output -> 0..255 mask. `probability` says the export already ends in a
- * sigmoid (MODNet does); BiRefNet emits logits and needs one applied here.
+ * sigmoid (U2Net does); other exports emit logits and need one applied here.
  */
 export function outputToMask(
   values: Float32Array,
@@ -145,27 +65,6 @@ export function outputToMask(
     data[i] = Math.round(Math.max(0, Math.min(1, p)) * 255)
   }
   return { data, width, height }
-}
-
-/** Run one model on one picture and return its soft mask. */
-export async function segment(
-  bytes: Uint8Array,
-  source: CanvasImageSource,
-  modelId = 'birefnet-lite',
-): Promise<Mask> {
-  const session = await loadSession(bytes, modelId)
-  const model = modelById(modelId)
-  const side = model.inputSide
-  const input = new ort.Tensor('float32', toModelInput(source, model, side), [1, 3, side, side])
-  const inputName = session.inputNames[0] ?? 'pixel_values'
-  const outputName = session.outputNames[0] ?? 'logits'
-  const result = await session.run({ [inputName]: input })
-  const tensor = result[outputName]
-  if (!tensor) throw new Error('the model returned no mask')
-  const shape = tensor.dims
-  const width = (shape[shape.length - 1] as number) ?? side
-  const height = (shape[shape.length - 2] as number) ?? side
-  return outputToMask(tensor.data as Float32Array, width, height, model.outputIsProbability)
 }
 
 /**

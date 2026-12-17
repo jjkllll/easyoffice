@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { LLM_CATALOG, type ModelSpec } from '../../../../../packages/local-models/src'
+import type { ModelSpec } from '../../../../../packages/local-models/src'
 import { localModelsApi, type DownloadProgressEvent } from './local-models-api'
 import { upsertCustomEndpoint } from '@easyoffice/ai-provider/browser'
+import { DownloadAlert, useDownloadAlert } from './local-models-alert'
 import { llmFill, llmLabels } from './llm-labels'
 
 /**
@@ -10,19 +11,44 @@ import { llmFill, llmLabels } from './llm-labels'
  * like the speech list next to it (same `set-voice-*` rows), so the four kinds
  * read as four of the same thing.
  */
-export function LlmModelList(): React.JSX.Element {
+export interface ModelListProps {
+  /** which catalogue this list shows */
+  catalog: readonly ModelSpec[]
+  /** which runtime slot a "start" goes to */
+  role: 'chat' | 'decision'
+  /** keep a long catalogue inside a bounded scrolling container */
+  scrollable?: boolean
+}
+
+export function ModelRowList({
+  catalog,
+  role,
+  scrollable = false,
+}: ModelListProps): React.JSX.Element {
   const labels = llmLabels(document.documentElement.lang)
-  const [installed, setInstalled] = useState<Array<{ id: string; label: string; sizeGB: number }>>(
-    [],
-  )
+  const [installed, setInstalled] = useState<
+    Array<{
+      id: string
+      label: string
+      sizeGB: number
+      decisionCapable?: boolean
+      imported?: boolean
+      paramsB?: number
+      quantization?: string
+      contextTokens?: number
+      toolCalling?: boolean
+    }>
+  >([])
   const [activeId, setActiveId] = useState('')
   const [runningId, setRunningId] = useState<string | null>(null)
   /** the window main will start each model at on this machine, once it answers */
   const [windows, setWindows] = useState<Record<string, number>>({})
   const [runningWindow, setRunningWindow] = useState<number | null>(null)
   const [progress, setProgress] = useState<DownloadProgressEvent | null>(null)
+  const failure = useDownloadAlert()
   const [notice, setNotice] = useState<string | null>(null)
   const [importing, setImporting] = useState(false)
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null)
 
   const load = useCallback(async (): Promise<void> => {
     const bridge = localModelsApi()
@@ -30,10 +56,11 @@ export function LlmModelList(): React.JSX.Element {
     setInstalled(await bridge.installed())
     setActiveId(await bridge.active())
     const status = await bridge.runtimeStatus()
-    setRunningId(status.running ? status.modelId : null)
-    setRunningWindow(status.running ? (status.context ?? null) : null)
+    const up = (status.roles ?? []).includes(role)
+    setRunningId(up ? status.modelId : null)
+    setRunningWindow(up ? (status.context ?? null) : null)
     setWindows(await bridge.windows())
-  }, [])
+  }, [role])
 
   useEffect(() => {
     void load()
@@ -44,18 +71,19 @@ export function LlmModelList(): React.JSX.Element {
         setNotice(null)
         void load()
       } else if (event.phase === 'error') {
-        setNotice(event.error ?? 'download failed')
+        failure.onEvent(event)
       }
     })
-  }, [load])
+  }, [load, failure])
 
   const start = async (modelId: string): Promise<void> => {
     const bridge = localModelsApi()
     if (!bridge) return
     try {
-      // no window is passed: main picks the largest one this machine can hold
-      await bridge.startRuntime({ modelId })
-      await bridge.setActive(modelId)
+      // a decision model runs in its own slot and is never "the chat model";
+      // a chat model lets main pick the largest window the machine can hold
+      await bridge.startRuntime(role === 'decision' ? { modelId, role: 'decision' } : { modelId })
+      if (role === 'chat') await bridge.setActive(modelId)
       await load()
     } catch (error) {
       setNotice(error instanceof Error ? error.message : String(error))
@@ -63,9 +91,32 @@ export function LlmModelList(): React.JSX.Element {
   }
 
   const stop = async (): Promise<void> => {
-    await localModelsApi()?.stopRuntime()
+    await localModelsApi()?.stopRuntime(role)
     await load()
   }
+
+  const extraSpecs: ModelSpec[] = installed
+    .filter(
+      (entry) =>
+        !catalog.some((spec) => spec.id === entry.id) &&
+        (role === 'decision' ? entry.decisionCapable === true : entry.decisionCapable !== true),
+    )
+    .map((entry) => ({
+      id: entry.id,
+      kind: 'llm',
+      label: entry.label,
+      paramsB: entry.paramsB ?? 0,
+      quantization: entry.quantization ?? 'GGUF',
+      weightGB: entry.sizeGB,
+      contextTokens: entry.contextTokens ?? 0,
+      toolCalling: entry.toolCalling === true,
+      license: null,
+      ...(role === 'decision'
+        ? { role: 'decision' as const, api: 'systemone' as const, structuredOutput: true }
+        : { role: 'chat' as const }),
+      sources: {},
+    }))
+  const rows = [...catalog, ...extraSpecs]
 
   const apply = async (modelId: string): Promise<void> => {
     const bridge = localModelsApi()
@@ -73,7 +124,7 @@ export function LlmModelList(): React.JSX.Element {
     if (!bridge || !office?.getAiSettings || !office.setAiSettings) return
     try {
       const info = await bridge.endpoint()
-      const spec = LLM_CATALOG.find((entry) => entry.id === modelId)
+      const spec = rows.find((entry) => entry.id === modelId)
       const settings = await office.getAiSettings()
       const next = upsertCustomEndpoint(
         settings,
@@ -111,13 +162,26 @@ export function LlmModelList(): React.JSX.Element {
   const tightWindow =
     Object.keys(windows).length > 0 && Math.min(...Object.values(windows)) < 16_384
 
+  const download = async (modelId: string): Promise<void> => {
+    let source: string | undefined
+    let mirrorBase: string | undefined
+    try {
+      const settings = await window.aiOffice?.getAiSettings?.()
+      source = settings?.localLlm?.downloadSource
+      mirrorBase = settings?.localLlm?.mirrorBase
+    } catch {
+      // fall back to the main process's auto choice
+    }
+    await localModelsApi()?.download(modelId, source, mirrorBase)
+  }
+
   const importModels = async (): Promise<void> => {
     const bridge = localModelsApi()
     if (!bridge) return
     setImporting(true)
     setNotice(null)
     try {
-      const result = await bridge.importModels()
+      const result = await bridge.importModels(role)
       if (result.errors.length > 0) {
         setNotice(result.errors.map((entry) => `${entry.file}: ${entry.error}`).join('\n'))
       }
@@ -128,13 +192,31 @@ export function LlmModelList(): React.JSX.Element {
   }
 
   return (
-    <div className="set-voice-list">
+    <div className={`set-voice-list${scrollable ? ' is-scroll' : ''}`}>
+      {failure.alert && (
+        <DownloadAlert
+          alert={failure.alert}
+          onDismiss={failure.dismiss}
+          onChangeFolder={() => {
+            failure.dismiss()
+            void (
+              localModelsApi() as unknown as {
+                pickModelsDir?: () => Promise<{ ok: boolean }>
+              }
+            )
+              ?.pickModelsDir?.()
+              .then((result) => {
+                if (result?.ok) void load()
+              })
+          }}
+        />
+      )}
       <div className="set-voice-actions" style={{ justifyContent: 'flex-end' }}>
         <button className="set-btn" disabled={importing} onClick={() => void importModels()}>
           {importing ? labels.importing : labels.importGguf}
         </button>
       </div>
-      {LLM_CATALOG.map((spec: ModelSpec) => {
+      {rows.map((spec: ModelSpec) => {
         const entry = installed.find((item) => item.id === spec.id)
         const running = runningId === spec.id
         const downloading = busyId === spec.id
@@ -157,19 +239,24 @@ export function LlmModelList(): React.JSX.Element {
             <div className="set-voice-info">
               <div className="set-voice-name">
                 {spec.label}
+                {spec.role === 'decision' && (
+                  <span className="set-voice-badge">{labels.decisionTitle}</span>
+                )}
                 {spec.toolCalling && <span className="set-voice-badge">{labels.toolCalling}</span>}
                 {activeId === spec.id && (
                   <span className="set-voice-badge">{labels.currentModel}</span>
                 )}
               </div>
               <div className="set-voice-meta">
-                {status} · {size}
+                {status}
                 {percent !== null && ` · ${percent}%`}
                 {spec.contextTokens > 0 &&
                   ` · ${Math.round((windows[spec.id] ?? spec.contextTokens) / 1024)}k ${labels.contextShort}`}
-                {running && runningWindow !== null && runningWindow !== windows[spec.id] && (
-                  ` (${labels.windowShort} ${Math.round(runningWindow / 1024)}k)`
-                )}
+                {running &&
+                  runningWindow !== null &&
+                  runningWindow !== windows[spec.id] &&
+                  ` (${labels.windowShort} ${Math.round(runningWindow / 1024)}k)`}
+                {` · ${labels.modelSize} ${size}`}
               </div>
               {downloading && (
                 <div className="set-voice-bar">
@@ -192,11 +279,9 @@ export function LlmModelList(): React.JSX.Element {
                   disabled={busyId !== null}
                   onClick={() => {
                     setNotice(null)
-                    void localModelsApi()
-                      ?.download(spec.id)
-                      .catch((error: unknown) =>
-                        setNotice(error instanceof Error ? error.message : String(error)),
-                      )
+                    void download(spec.id).catch((error: unknown) =>
+                      setNotice(error instanceof Error ? error.message : String(error)),
+                    )
                   }}
                 >
                   {labels.download}
@@ -211,26 +296,43 @@ export function LlmModelList(): React.JSX.Element {
                   >
                     {labels.start}
                   </button>
-                  <button
-                    className="set-btn"
-                    disabled={!running}
-                    onClick={() => void apply(spec.id)}
-                  >
-                    {labels.useLocal}
-                  </button>
+                  {/* only a chat model can become the chat model */}
+                  {role === 'chat' && (
+                    <button
+                      className="set-btn"
+                      disabled={!running}
+                      onClick={() => void apply(spec.id)}
+                    >
+                      {labels.useLocal}
+                    </button>
+                  )}
+                  {/* two-step delete: the first click asks, the second removes —
+                      a delete that looks dead gets reported as a bug */}
                   <button
                     className="set-btn"
                     disabled={running}
-                    onClick={() =>
-                      void localModelsApi()
-                        ?.remove(spec.id)
+                    onClick={() => {
+                      const bridge = localModelsApi()
+                      if (!bridge) {
+                        setNotice('宿主桥不可用，无法删除')
+                        return
+                      }
+                      if (pendingDelete !== spec.id) {
+                        setPendingDelete(spec.id)
+                        return
+                      }
+                      setPendingDelete(null)
+                      void bridge
+                        .remove(spec.id)
                         .then(() => load())
                         .catch((error: unknown) =>
-                          setNotice(error instanceof Error ? error.message : String(error)),
+                          setNotice(
+                            `删除失败：${error instanceof Error ? error.message : String(error)}`,
+                          ),
                         )
-                    }
+                    }}
                   >
-                    {labels.remove}
+                    {pendingDelete === spec.id ? labels.confirmDelete : labels.remove}
                   </button>
                 </>
               )}

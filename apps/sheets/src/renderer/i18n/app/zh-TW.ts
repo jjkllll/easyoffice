@@ -1263,6 +1263,7 @@ export const zhTW = {
   appAllowEditRanges: '允許編輯範圍',
   appGroupClipboard: '剪貼簿',
   appPaste: '貼上',
+  appOpen: '開啟',
   appPasteTitle: '貼上 ⌘V',
   appPasteSpecial: '選擇性貼上',
   appPasteSpecialTitle: '僅貼上值、公式或格式',

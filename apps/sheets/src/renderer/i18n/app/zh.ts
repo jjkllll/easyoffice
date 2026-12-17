@@ -1291,6 +1291,7 @@ export const zh = {
   // Home tab
   appGroupClipboard: '剪贴板',
   appPaste: '粘贴',
+  appOpen: '打开',
   appPasteTitle: '粘贴 ⌘V',
   appPasteSpecial: '选择性粘贴',
   appPasteSpecialTitle: '仅粘贴值、公式或格式',

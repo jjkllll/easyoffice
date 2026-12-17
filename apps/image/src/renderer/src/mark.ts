@@ -16,7 +16,8 @@
  * Text and stickers are not paths: they are placed objects, so they keep their
  * own tool values and ignore both choices.
  */
-export type MarkTool = 'paint' | 'text' | 'sticker'
+/** 'none' arms nothing: the canvas drag does nothing while another section owns it */
+export type MarkTool = 'none' | 'paint' | 'text' | 'sticker'
 
 /** what the pointer traces */
 export type MarkShape = 'free' | 'line' | 'rect' | 'ellipse' | 'arrow'
@@ -52,14 +53,7 @@ export interface Stroke {
 
 /** Stickers are drawn as paths, so they need no image assets and scale cleanly. */
 export type StickerId =
-  | 'star'
-  | 'heart'
-  | 'check'
-  | 'cross'
-  | 'alert'
-  | 'sparkle'
-  | 'arrow'
-  | 'circle'
+  'star' | 'heart' | 'check' | 'cross' | 'alert' | 'sparkle' | 'arrow' | 'circle'
 
 export const STICKERS: ReadonlyArray<{ id: StickerId; label: string }> = [
   { id: 'star', label: '星标' },
@@ -89,7 +83,16 @@ export const MARK_PAINTS: ReadonlyArray<{ id: MarkPaint; label: string }> = [
   { id: 'spread', label: '扩散' },
 ]
 
-export const MARK_COLORS = ['#e53935', '#fb8c00', '#fdd835', '#43a047', '#1e88e5', '#8e24aa', '#000000', '#ffffff']
+export const MARK_COLORS = [
+  '#e53935',
+  '#fb8c00',
+  '#fdd835',
+  '#43a047',
+  '#1e88e5',
+  '#8e24aa',
+  '#000000',
+  '#ffffff',
+]
 
 /** what a stroke's points mean: a free path needs many, a shape needs two ends */
 export function isShapePath(shape: MarkShape | undefined): boolean {
@@ -189,12 +192,11 @@ export function coversPoint(stroke: Stroke, point: MarkPoint, slack = 0): boolea
   }
   // free / line / arrow: distance to the polyline (a shape keeps only its ends)
   const points =
-    shape === 'free'
-      ? stroke.points
-      : [stroke.points[0], stroke.points[stroke.points.length - 1]]
+    shape === 'free' ? stroke.points : [stroke.points[0], stroke.points[stroke.points.length - 1]]
   if (points.length === 1) return distance(points[0] as MarkPoint, point) <= half
   for (let i = 1; i < points.length; i++) {
-    if (distanceToSegment(point, points[i - 1] as MarkPoint, points[i] as MarkPoint) <= half) return true
+    if (distanceToSegment(point, points[i - 1] as MarkPoint, points[i] as MarkPoint) <= half)
+      return true
   }
   return false
 }
@@ -295,9 +297,7 @@ export function drawStroke(
   }
   ctx.restore()
 }
-export function stickerBox(
-  stroke: Stroke,
-): { x: number; y: number; size: number } {
+export function stickerBox(stroke: Stroke): { x: number; y: number; size: number } {
   const point = stroke.points[0] ?? { x: 0, y: 0 }
   const size = Math.max(12, stroke.size * 3)
   return { x: point.x - size / 2, y: point.y - size / 2, size }
@@ -329,7 +329,14 @@ export function drawSticker(ctx: CanvasRenderingContext2D, stroke: Stroke): void
     case 'heart': {
       ctx.moveTo(cx, cy + half * 0.75)
       ctx.bezierCurveTo(cx - size, cy - half * 0.4, cx - half * 0.5, cy - size, cx, cy - half * 0.2)
-      ctx.bezierCurveTo(cx + half * 0.5, cy - size, cx + size, cy - half * 0.4, cx, cy + half * 0.75)
+      ctx.bezierCurveTo(
+        cx + half * 0.5,
+        cy - size,
+        cx + size,
+        cy - half * 0.4,
+        cx,
+        cy + half * 0.75,
+      )
       ctx.closePath()
       ctx.fill()
       return
@@ -440,7 +447,11 @@ export function hitsText(
  * picture underneath. Mosaic keeps each tile flat (pixelate); spread blurs the
  * sampled tile instead, which reads as a smear.
  */
-function paintEffect(ctx: CanvasRenderingContext2D, stroke: Stroke, source: CanvasImageSource): void {
+function paintEffect(
+  ctx: CanvasRenderingContext2D,
+  stroke: Stroke,
+  source: CanvasImageSource,
+): void {
   const cell = Math.max(4, stroke.cell ?? stroke.size * 2)
   const scratch = document.createElement('canvas')
   scratch.width = cell
@@ -476,7 +487,12 @@ function paintEffect(ctx: CanvasRenderingContext2D, stroke: Stroke, source: Canv
 }
 
 /** the box a stroke's points span, padded by its width */
-export function strokeBounds(stroke: Stroke): { x: number; y: number; width: number; height: number } {
+export function strokeBounds(stroke: Stroke): {
+  x: number
+  y: number
+  width: number
+  height: number
+} {
   const pad = Math.max(1, stroke.size)
   let left = Infinity
   let top = Infinity

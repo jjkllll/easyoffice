@@ -1,10 +1,18 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { availableParallelism, cpus, totalmem } from 'node:os'
 import { execFile } from 'node:child_process'
-import { statfsSync } from 'node:fs'
-import { probeMachine, type MachineProfile } from '../../../../../packages/local-models/src'
+import { rmSync, statfsSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import {
+  probeMachine,
+  type MachineProfile,
+  type ModelSpec,
+} from '../../../../../packages/local-models/src'
+import {
+  budgetFor,
   contextWindowFor,
+  DECISION_CATALOG,
+  estimateKvGB,
   LLM_CATALOG,
   setLocalReadinessProbe,
   type DownloadSource,
@@ -14,32 +22,48 @@ import {
   installModel,
   installedModels,
   installedSizeGB,
+  llmModelsRoot,
+  readModelManifest,
   probeSources,
+  setModelsRoot,
   removeModel,
   type DownloadProgressEvent,
 } from './download'
 import {
   localApiKey,
-  resolveRuntime,
   openModelsFolder,
   runningInfo,
+  runningSlots,
+  runtimeAvailable,
   runtimeLogTail,
   runtimeStatus,
+  setAutoGpuLayers,
   setRuntimeConfig,
+  setStartMemoryGuard,
+  probeSystemOne,
   smokeChat,
   startRuntime,
-  stopRuntime,
+  stopRole,
   readMeasured,
   recordMeasured,
   readActiveConfig,
   readActiveModel,
+  setDecisionAutoStart,
   runtimeExeName,
   setActiveModel,
   setAutoStart,
 } from './runtime'
 import { installRuntime, runtimeDownloadInfo, type RuntimeDownloadProgress } from './runtime-fetch'
-import { syncLocalEndpoint } from './endpoint'
-import { importGguf } from './import'
+import { runMattingCpu, stopMattingCpu } from './cutout-cpu'
+import { broadcastAiModelChanged } from '../../../../image/src/main/image-main'
+import { readSettings } from './endpoint'
+import {
+  purgeDecisionFromChatEndpoint,
+  removeLocalRoleEndpoint,
+  syncLocalRoleEndpoint,
+} from './endpoint'
+import { importGguf, isDecisionCapableModel } from './import'
+import { decisionReady, recentRoutes, routeSkill } from './router'
 
 /**
  * Machine profile and weight downloads for the local-model pages. Probing is
@@ -50,7 +74,31 @@ import { importGguf } from './import'
 let cached: MachineProfile | null = null
 
 /** At most one transfer; a second request is refused instead of queued silently. */
+
+/** The matting specs the CPU path needs (normalization and output kind). */
+const MATTING_SPECS: Record<
+  string,
+  {
+    mean: readonly [number, number, number]
+    std: readonly [number, number, number]
+    probability: boolean
+  }
+> = {
+  u2netp: {
+    mean: [0.485, 0.456, 0.406],
+    std: [0.229, 0.224, 0.225],
+    probability: true,
+  },
+}
+
 let active: { modelId: string; controller: AbortController } | null = null
+/** Last progress of that transfer: a page opened mid-download shows 下载中. */
+let activeProgress: {
+  modelId: string
+  phase: string
+  received: number
+  total: number
+} | null = null
 
 function run(command: string, args: string[]): Promise<{ ok: boolean; stdout: string }> {
   return new Promise((resolve) => {
@@ -73,15 +121,53 @@ function diskFreeGB(target: string): number | undefined {
   }
 }
 
-/** The window to start one catalog model at, on this machine. */
+/** A dedicated/usable GPU gets full offload; otherwise run on CPU instead of risking Vulkan OOM. */
+function gpuLayersForSpec(spec: { weightGB: number } | undefined, machine: MachineProfile): number {
+  if (!spec) return 0
+  const gpus = machine.gpus.filter((gpu) => gpu.memoryGB > 0)
+  const unified = gpus.find((gpu) => gpu.unified)
+  if (unified) return spec.weightGB <= unified.memoryGB * 0.55 ? 99 : 0
+  const best = gpus.filter((gpu) => !gpu.unified).sort((a, b) => b.memoryGB - a.memoryGB)[0]
+  if (!best) return 0
+  return spec.weightGB <= best.memoryGB * 0.7 ? 99 : 0
+}
+
+/** Catalog metadata, or the manifest metadata of an imported GGUF. */
+function modelSpecFor(modelId: string): ModelSpec | null {
+  const known = [...LLM_CATALOG, ...DECISION_CATALOG].find((entry) => entry.id === modelId)
+  if (known) return known
+  const manifest = readModelManifest(modelId)
+  if (!manifest || manifest.imported !== true) return null
+  const role: 'chat' | 'decision' = manifest.role === 'decision' ? 'decision' : 'chat'
+  return {
+    id: modelId,
+    kind: 'llm',
+    label: typeof manifest.label === 'string' && manifest.label ? manifest.label : modelId,
+    paramsB: typeof manifest.paramsB === 'number' ? manifest.paramsB : 0,
+    quantization: typeof manifest.quantization === 'string' ? manifest.quantization : 'GGUF',
+    weightGB: installedSizeGB(modelId),
+    contextTokens: typeof manifest.contextTokens === 'number' ? manifest.contextTokens : 4_096,
+    toolCalling: manifest.toolCalling === true,
+    license: null,
+    role,
+    ...(manifest.api === 'systemone'
+      ? { api: 'systemone' as const, structuredOutput: true }
+      : { api: 'chat' as const }),
+    sources: {},
+  }
+}
+
+/** The window to start one catalog or imported model at, on this machine. */
 async function fittedContext(modelId: string): Promise<number> {
-  const spec = LLM_CATALOG.find((entry) => entry.id === modelId)
+  const spec = modelSpecFor(modelId)
   if (!spec) return 16_384
   const machine = cached ?? (await probeThisMachine())
-  return contextWindowFor(
+  const fitted = contextWindowFor(
     { contextTokens: spec.contextTokens, weightGB: spec.weightGB, paramsB: spec.paramsB },
     machine,
   )
+  // CPU inference needs more RAM headroom than the recommendation budget assumes.
+  return gpuLayersForSpec(spec, machine) === 0 ? Math.min(fitted, 8_192) : fitted
 }
 
 export async function probeThisMachine(): Promise<MachineProfile> {
@@ -122,9 +208,43 @@ function broadcast(channel: string, payload: unknown): void {
  */
 async function autoStartLocalModel(): Promise<void> {
   const config = readActiveConfig()
+  const decision = readSettings().localLlm?.decision
+  // the decision slot has its own switch; it only runs when one is configured
+  if (config.decisionAutoStart && decision?.enabled === true && decision.modelId) {
+    if (
+      isDecisionCapableModel(decision.modelId) &&
+      installedModels().includes(decision.modelId) &&
+      runtimeAvailable() &&
+      !runningInfo('decision')
+    ) {
+      try {
+        const started = await startRuntime({
+          modelId: decision.modelId,
+          role: 'decision',
+          context: decision.context,
+          threads: 0,
+          gpuLayers: 'auto',
+          autoStarted: true,
+        })
+        syncLocalRoleEndpoint(
+          {
+            baseUrl: started.baseUrl,
+            apiKey: started.apiKey,
+            model: decision.modelId,
+            contextWindow: started.context,
+          },
+          'decision',
+        )
+      } catch (error) {
+        console.warn(
+          `[local-models] decision autostart failed: ${error instanceof Error ? error.message : String(error)}`,
+        )
+      }
+    }
+  }
   if (!config.autoStart || !config.modelId) return
   if (!installedModels().includes(config.modelId)) return
-  if (resolveRuntime('') === 'missing') return
+  if (!runtimeAvailable()) return
   try {
     const started = await startRuntime({
       modelId: config.modelId,
@@ -132,13 +252,17 @@ async function autoStartLocalModel(): Promise<void> {
       context: await fittedContext(config.modelId),
       threads: 0,
       gpuLayers: 'auto',
+      autoStarted: true,
     })
-    syncLocalEndpoint({
-      baseUrl: started.baseUrl,
-      apiKey: started.apiKey,
-      model: config.modelId,
-      contextWindow: started.context,
-    })
+    syncLocalRoleEndpoint(
+      {
+        baseUrl: started.baseUrl,
+        apiKey: started.apiKey,
+        model: config.modelId,
+        contextWindow: started.context,
+      },
+      'chat',
+    )
     broadcast('local-models:changed', { modelId: config.modelId, running: true })
   } catch (error) {
     console.warn(
@@ -148,15 +272,46 @@ async function autoStartLocalModel(): Promise<void> {
 }
 
 function localModelReady(): boolean {
-  const runtime = resolveRuntime('')
-  if (runtime === 'missing') return false
-  return installedModels().length > 0
+  if (!runtimeAvailable()) return false
+  // a decision-only install cannot serve chat turns
+  return installedModels().some((id) => !isDecisionCapableModel(id))
 }
 
 export function registerLocalModelIpc(): void {
   setLocalReadinessProbe(localModelReady)
-  // the app just became ready; a switch the user set last time is honored now
-  void autoStartLocalModel()
+  // a build before this one wrote the decision model into the chat picker; drop
+  // that entry once so it disappears from every model list without a manual fix
+  removeLocalRoleEndpoint('decision')
+  // and a chat endpoint left pointing at a decision model is repaired as well
+  purgeDecisionFromChatEndpoint((id) => isDecisionCapableModel(id))
+  setStartMemoryGuard(async (modelId, context) => {
+    const spec = modelSpecFor(modelId)
+    if (!spec) return null
+    const machine = cached ?? (await probeThisMachine())
+    const budget = budgetFor(machine)
+    // The recommendation's 0.8 GB overhead is deliberately conservative; the
+    // actual runtime has already been observed to fit at the budget line, so the
+    // start guard compares weights + KV only and leaves headroom to the runtime.
+    const need = (model: ModelSpec, ctx: number): number =>
+      model.weightGB + estimateKvGB(model.paramsB, ctx)
+    const used = runningSlots().reduce((sum, slot) => {
+      const running = modelSpecFor(slot.modelId)
+      return sum + (running ? need(running, slot.context) : 0)
+    }, 0)
+    const total = used + need(spec, context)
+    if (total > budget.availableGB + 0.05) {
+      return `not enough memory for ${spec.label} at ${Math.round(context / 1024)}k: needs ~${total.toFixed(1)} GB, budget ${budget.availableGB.toFixed(1)} GB${used > 0 ? ` (running ~${used.toFixed(1)} GB)` : ''}. Lower the context or stop the other model.`
+    }
+    return null
+  })
+  setAutoGpuLayers(async (modelId) => {
+    const spec = modelSpecFor(modelId) ?? undefined
+    const machine = cached ?? (await probeThisMachine())
+    return gpuLayersForSpec(spec, machine)
+  })
+  // The switch the user set last time is honored once Electron is ready:
+  // spawning a runtime before app ready can fail on some hosts.
+  void app.whenReady().then(() => autoStartLocalModel())
   ipcMain.handle('local-models:machine', () => cached ?? probeThisMachine())
   ipcMain.handle('local-models:reprobe', () => {
     cached = null
@@ -165,21 +320,33 @@ export function registerLocalModelIpc(): void {
 
   ipcMain.handle('local-models:installed', () =>
     installedModels().map((id) => {
-      const spec = LLM_CATALOG.find((entry) => entry.id === id)
-      return { id, label: spec?.label ?? id, sizeGB: installedSizeGB(id) }
+      const spec = modelSpecFor(id)
+      const manifest = readModelManifest(id)
+      return {
+        id,
+        label: spec?.label ?? id,
+        sizeGB: installedSizeGB(id),
+        decisionCapable: spec?.api === 'systemone' && spec?.role === 'decision',
+        imported: manifest?.imported === true,
+        paramsB: spec?.paramsB ?? 0,
+        quantization: spec?.quantization ?? 'GGUF',
+        contextTokens: spec?.contextTokens ?? 0,
+        toolCalling: spec?.toolCalling === true,
+      }
     }),
   )
 
   ipcMain.handle('local-models:probe-sources', async (_event, modelId: unknown) => {
-    const spec = LLM_CATALOG.find((entry) => entry.id === modelId) ?? LLM_CATALOG[0]
+    const spec =
+      [...LLM_CATALOG, ...DECISION_CATALOG].find((entry) => entry.id === modelId) ?? LLM_CATALOG[0]
     return probeSources(spec)
   })
 
   ipcMain.handle(
     'local-models:download',
     async (_event, modelId: unknown, source: unknown, mirrorBase: unknown) => {
-      const spec = LLM_CATALOG.find((entry) => entry.id === modelId)
-      if (!spec) throw new Error('unknown model')
+      const spec = [...LLM_CATALOG, ...DECISION_CATALOG].find((entry) => entry.id === modelId)
+      if (!spec) throw new Error(`unknown model: ${modelId}`)
       if (active) throw new Error(`already downloading ${active.modelId}`)
       const controller = new AbortController()
       active = { modelId: spec.id, controller }
@@ -193,12 +360,21 @@ export function registerLocalModelIpc(): void {
           mirrorBase: typeof mirrorBase === 'string' ? mirrorBase : '',
           signal: controller.signal,
           onProgress: (event: DownloadProgressEvent) => {
+            activeProgress = ['done', 'error', 'cancelled'].includes(event.phase)
+              ? null
+              : {
+                  modelId: event.modelId,
+                  phase: event.phase,
+                  received: event.received,
+                  total: event.total,
+                }
             broadcast('local-models:progress', event)
           },
         })
         return { ok: true }
       } finally {
         active = null
+        activeProgress = null
       }
     },
   )
@@ -216,7 +392,8 @@ export function registerLocalModelIpc(): void {
   })
 
   /** Import .gguf files the user already has; the weights are not copied. */
-  ipcMain.handle('local-models:import', async () => {
+  ipcMain.handle('local-models:import', async (_event, role: unknown) => {
+    const target: 'chat' | 'decision' = role === 'decision' ? 'decision' : 'chat'
     const picked = await dialog.showOpenDialog({
       title: 'GGUF',
       properties: ['openFile', 'multiSelections'],
@@ -227,7 +404,7 @@ export function registerLocalModelIpc(): void {
     const errors: Array<{ file: string; error: string }> = []
     for (const path of picked.filePaths) {
       try {
-        const model = importGguf(path)
+        const model = importGguf(path, target)
         imported.push(model.id)
       } catch (error) {
         errors.push({
@@ -240,6 +417,13 @@ export function registerLocalModelIpc(): void {
   })
 
   ipcMain.handle('local-models:active', () => readActiveModel())
+  ipcMain.handle('local-models:decision-auto-start', (_event, enabled: unknown) =>
+    setDecisionAutoStart(enabled === true),
+  )
+  ipcMain.handle(
+    'local-models:decision-auto-start-on',
+    () => readActiveConfig().decisionAutoStart === true,
+  )
   // read and write are separate channels: they used to share one, so every plain
   // read called setAutoStart(undefined === true) and erased what the user saved
   ipcMain.handle('local-models:auto-start', () => readActiveConfig().autoStart)
@@ -251,7 +435,10 @@ export function registerLocalModelIpc(): void {
   )
 
   // ── runtime ────────────────────────────────────────────────────────
-  ipcMain.handle('local-models:runtime-status', () => runtimeStatus())
+  ipcMain.handle('local-models:runtime-status', async () => {
+    const status = await runtimeStatus()
+    return { ...status, role: runningInfo()?.role ?? null }
+  })
 
   /** The window each catalog model will be started at on this machine. */
   ipcMain.handle('local-models:windows', async () => {
@@ -259,6 +446,15 @@ export function registerLocalModelIpc(): void {
     const out: Record<string, number> = {}
     for (const spec of LLM_CATALOG) {
       out[spec.id] = contextWindowFor(
+        { contextTokens: spec.contextTokens, weightGB: spec.weightGB, paramsB: spec.paramsB },
+        machine,
+      )
+    }
+    for (const id of installedModels()) {
+      if (out[id] !== undefined) continue
+      const spec = modelSpecFor(id)
+      if (!spec) continue
+      out[id] = contextWindowFor(
         { contextTokens: spec.contextTokens, weightGB: spec.weightGB, paramsB: spec.paramsB },
         machine,
       )
@@ -278,32 +474,55 @@ export function registerLocalModelIpc(): void {
   ipcMain.handle('local-models:runtime-start', async (_event, input: unknown) => {
     const raw = (input ?? {}) as {
       modelId?: unknown
+      role?: unknown
       context?: unknown
       threads?: unknown
       gpuLayers?: unknown
     }
+    const role: 'chat' | 'decision' = raw.role === 'decision' ? 'decision' : 'chat'
     const modelId = typeof raw.modelId === 'string' ? raw.modelId : ''
-    if (!installedModels().includes(modelId) && !LLM_CATALOG.some((e) => e.id === modelId)) {
+    // a decision model only works through /v1/systemone; starting it as chat
+    // would register a chat endpoint that cannot answer a chat request
+    if (role === 'chat' && isDecisionCapableModel(modelId)) {
+      throw new Error(
+        `${modelId} is a decision model: enable and start it under 大语言模型 › 本地决策模型`,
+      )
+    }
+    if (role === 'decision' && !isDecisionCapableModel(modelId)) {
+      throw new Error(
+        `${modelId || '(empty)'} is not a System One decision model; choose a decision-capable model`,
+      )
+    }
+    if (
+      !installedModels().includes(modelId) &&
+      ![...LLM_CATALOG, ...DECISION_CATALOG].some((e) => e.id === modelId)
+    ) {
       throw new Error('unknown model')
     }
     const started = await startRuntime({
       modelId,
+      role,
       context: typeof raw.context === 'number' ? raw.context : await fittedContext(modelId),
       threads: typeof raw.threads === 'number' ? raw.threads : 0,
       gpuLayers: typeof raw.gpuLayers === 'number' ? raw.gpuLayers : 'auto',
     })
     // a running model must also exist as an endpoint, or no picker can list it
-    syncLocalEndpoint({
-      baseUrl: started.baseUrl,
-      apiKey: started.apiKey,
-      model: modelId,
-      contextWindow: started.context,
-    })
+    syncLocalRoleEndpoint(
+      {
+        baseUrl: started.baseUrl,
+        apiKey: started.apiKey,
+        model: modelId,
+        contextWindow: started.context,
+      },
+      role,
+    )
     return started
   })
 
-  ipcMain.handle('local-models:runtime-stop', () => {
-    stopRuntime()
+  ipcMain.handle('local-models:runtime-stop', (_event, role: unknown) => {
+    const which: 'chat' | 'decision' = role === 'decision' ? 'decision' : 'chat'
+    stopRole(which)
+    removeLocalRoleEndpoint(which)
   })
 
   ipcMain.handle('local-models:runtime-log', () => runtimeLogTail())
@@ -323,7 +542,7 @@ export function registerLocalModelIpc(): void {
     })
     const picked = result.canceled ? '' : (result.filePaths[0] ?? '')
     if (!picked) return { ok: false, path: '' }
-    setRuntimeConfig({ execPath: picked })
+    // only fill the field; the page's Save button commits the path
     return { ok: true, path: picked, expected: exe }
   })
 
@@ -347,6 +566,118 @@ export function registerLocalModelIpc(): void {
   })
   ipcMain.handle('local-models:measured', () => readMeasured())
 
+  /** A download in flight, so a reopened page does not offer "下载" again. */
+  ipcMain.handle('local-models:download-state', () => activeProgress)
+
+  /**
+   * Cutout (matting) weights are plain `.onnx` files the image app drops into
+   * `models/`. Listing them here gives the same management row as every other
+   * kind instead of a "coming soon" placeholder.
+   */
+  ipcMain.handle('local-models:matting-list', () => {
+    const dir = join(app.getPath('userData'), 'models')
+    const known = [{ id: 'u2netp', label: '通用抠图 U2Net 便携版', minBytes: 3 * 1024 * 1024 }]
+    const out: Array<{
+      id: string
+      label: string
+      bytes: number
+      ready: boolean
+      partialBytes: number
+    }> = []
+    for (const spec of known) {
+      const file = join(dir, `${spec.id}.onnx`)
+      const part = `${file}.part`
+      const sizeOf = (path: string): number => {
+        try {
+          return statSync(path).size
+        } catch {
+          return 0
+        }
+      }
+      const bytes = sizeOf(file)
+      const partialBytes = sizeOf(part)
+      out.push({
+        id: spec.id,
+        label: spec.label,
+        bytes,
+        ready: bytes >= spec.minBytes,
+        partialBytes,
+      })
+    }
+    return out
+  })
+
+  /**
+   * CPU matting for the image editor: the renderer sends the already-resized
+   * RGBA square and gets the alpha mask back. Used when no GPU backend exists
+   * (a 1024-input model cannot run in the renderer's wasm heap).
+   */
+  ipcMain.handle('local-models:matting-infer', async (_event, payload: unknown) => {
+    const request = (payload ?? {}) as Record<string, unknown>
+    const id = typeof request.modelId === 'string' ? request.modelId : ''
+    const side = typeof request.side === 'number' ? Math.round(request.side) : 0
+    const rgba = request.rgba instanceof Uint8Array ? request.rgba : null
+    if (!id || side < 64 || side > 2048 || !rgba) throw new Error('invalid matting request')
+    const spec = MATTING_SPECS[id]
+    if (!spec) throw new Error(`unknown matting model: ${id}`)
+    const mask = await runMattingCpu({
+      modelPath: join(app.getPath('userData'), 'models', `${id}.onnx`),
+      side,
+      rgba,
+      mean: spec.mean,
+      std: spec.std,
+      probability: spec.probability,
+    })
+    return { mask, side }
+  })
+
+  ipcMain.handle('local-models:matting-cancel', () => {
+    stopMattingCpu()
+    return { ok: true }
+  })
+
+  ipcMain.handle('local-models:matting-remove', (_event, modelId: unknown) => {
+    const id = typeof modelId === 'string' ? modelId : ''
+    if (!['u2netp'].includes(id)) throw new Error('unknown model')
+    const dir = join(app.getPath('userData'), 'models')
+    rmSync(join(dir, `${id}.onnx`), { force: true })
+    rmSync(join(dir, `${id}.onnx.part`), { force: true })
+    // invalidate both caches: the renderer's ONNX session and the main-process
+    // CPU session both point at bytes that are gone
+    // the worker holds the graph: recycle it so a replaced file cannot be reused
+    stopMattingCpu()
+    broadcastAiModelChanged(id)
+    return { ok: true }
+  })
+
+  // ── decision router (path A: no LLM involved) ──────────────────────
+  ipcMain.handle('local-models:decision-ready', () => decisionReady())
+  ipcMain.handle('local-models:route', (_event, raw: unknown) => {
+    const input = (raw ?? {}) as {
+      app?: unknown
+      intent?: unknown
+      context?: unknown
+    }
+    const app = typeof input.app === 'string' ? input.app : 'docs'
+    const intent = typeof input.intent === 'string' ? input.intent.slice(0, 2_000) : ''
+    if (!intent)
+      return {
+        outcome: 'fallback',
+        reason: 'none',
+        skill: null,
+        confidence: 0,
+        alternatives: [],
+        latencyMs: 0,
+      }
+    return routeSkill({
+      app: app as never,
+      intent,
+      context: (input.context ?? {}) as never,
+      shadow: (input as { shadow?: unknown }).shadow === true,
+    })
+  })
+  ipcMain.handle('local-models:route-log', () => recentRoutes())
+
   /** What the settings page needs to write the endpoint declaration. */
   ipcMain.handle('local-models:endpoint', () => {
     const info = runningInfo()
@@ -359,13 +690,32 @@ export function registerLocalModelIpc(): void {
   })
   ipcMain.handle('local-models:open-models', () => openModelsFolder())
 
+  ipcMain.handle('local-models:models-dir', () => llmModelsRoot())
+
+  /** Move the model folder (a system drive with 2 GB free cannot hold a 3 GB model). */
+  ipcMain.handle('local-models:pick-models-dir', async () => {
+    const picked = await dialog.showOpenDialog({
+      title: 'models',
+      properties: ['openDirectory', 'createDirectory'],
+    })
+    if (picked.canceled || !picked.filePaths[0]) return { ok: false }
+    const oldRoot = llmModelsRoot()
+    const oldModels = installedModels().length
+    const dir = setModelsRoot(picked.filePaths[0])
+    return { ok: true, dir, oldModels: dir === oldRoot ? 0 : oldModels, oldRoot }
+  })
+
   /**
    * Three-stage test: runtime present → server answers → a real chat round trip.
    * Each stage reports separately so the UI can name what failed.
    */
   ipcMain.handle('local-models:test', async (_event, input: unknown) => {
-    const raw = (input ?? {}) as { modelId?: unknown; context?: unknown }
+    const raw = (input ?? {}) as { modelId?: unknown; context?: unknown; role?: unknown }
     const modelId = typeof raw.modelId === 'string' ? raw.modelId : ''
+    const role: 'chat' | 'decision' =
+      raw.role === 'decision' || (raw.role !== 'chat' && isDecisionCapableModel(modelId))
+        ? 'decision'
+        : 'chat'
     const stages: Array<{ stage: 'runtime' | 'connect' | 'chat'; ok: boolean; detail: string }> = []
     const status = await runtimeStatus()
     if (status.source === 'missing') {
@@ -379,18 +729,27 @@ export function registerLocalModelIpc(): void {
       ok: true,
       detail: `${status.source}: ${status.version ?? 'version unknown'}`,
     })
+    if (role === 'decision' && !isDecisionCapableModel(modelId)) {
+      stages.push({
+        stage: 'connect',
+        ok: false,
+        detail: `${modelId || '(empty)'} is not a System One decision model`,
+      })
+      return { ok: false, stages }
+    }
 
-    let info = runningInfo()
+    let info = runningInfo(role)
     const started = info === null
     if (!info) {
       try {
         await startRuntime({
           modelId,
+          role,
           context: typeof raw.context === 'number' ? raw.context : await fittedContext(modelId),
           threads: 0,
           gpuLayers: 'auto',
         })
-        info = runningInfo()
+        info = runningInfo(role)
       } catch (error) {
         stages.push({
           stage: 'connect',
@@ -407,12 +766,19 @@ export function registerLocalModelIpc(): void {
     })
 
     if (info) {
-      const smoke = await smokeChat()
-      stages.push({ stage: 'chat', ok: smoke.ok, detail: smoke.detail })
-      // a real measurement replaces the estimate in the recommendation
-      if (smoke.ok && smoke.tokPerSec !== undefined) recordMeasured(modelId, smoke.tokPerSec)
+      const spec = modelSpecFor(info.modelId)
+      if (role === 'decision' || spec?.api === 'systemone') {
+        // decision models answer typed questions, not chat: prove that instead
+        const probe = await probeSystemOne()
+        stages.push({ stage: 'chat', ok: probe.ok, detail: probe.detail })
+      } else {
+        const smoke = await smokeChat()
+        stages.push({ stage: 'chat', ok: smoke.ok, detail: smoke.detail })
+        // a real measurement replaces the estimate in the recommendation
+        if (smoke.ok && smoke.tokPerSec !== undefined) recordMeasured(modelId, smoke.tokPerSec)
+      }
     }
-    if (started) stopRuntime()
+    if (started) stopRole(role)
     return { ok: stages.every((stage) => stage.ok), stages }
   })
 }

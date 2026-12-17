@@ -1411,6 +1411,7 @@ export const de = {
   appAllowEditRanges: 'Bereiche zur Bearbeitung freigeben',
   appGroupClipboard: 'Zwischenablage',
   appPaste: 'Einfügen',
+  appOpen: 'Öffnen',
   appPasteTitle: 'Einfügen ⌘V',
   appPasteSpecial: 'Inhalte einfügen',
   appPasteSpecialTitle: 'Nur Werte, Formeln oder Formatierung einfügen',

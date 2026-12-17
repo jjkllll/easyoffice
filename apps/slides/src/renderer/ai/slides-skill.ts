@@ -1,4 +1,9 @@
-import type { AgentSkill, ToolDisplay } from '@easyoffice/agent-core'
+import type {
+  AgentSkill,
+  DecisionRouteResult,
+  DecisionSkillExecution,
+  ToolDisplay,
+} from '@easyoffice/agent-core'
 import type {
   GroupRenderNode,
   PictureRenderNode,
@@ -7,7 +12,7 @@ import type {
   ShapeRenderNode,
 } from '@easyoffice/pptx-render'
 import type { AgentToolCall, AgentToolDef } from '../../shared/ipc'
-import { OP_GROUPS, opGuide, opGuideCatalog, opSignatureIndex } from '@easyoffice/pptx-ops/op-docs'
+import { OP_GROUPS, opGuide, opGuideCatalog } from '@easyoffice/pptx-ops/op-docs'
 import { auditSlideLayout, formatAudit } from '@easyoffice/pipelines/slides/layout-audit'
 import { generatedPicturePrompts } from '@easyoffice/pipelines/slides/outline'
 import type { NeighborPage, PageImage } from '@easyoffice/pipelines/slides/prompts'
@@ -25,6 +30,13 @@ import { placeholderInstruction } from './redact'
 import { textForModel, redactLabelsOf } from './redact-view'
 import { redactGuardFor } from './redact-guard'
 import { presetSize } from '../slide-size'
+import { executeSlidesIntent } from './slides-decide'
+import { stylePresetCatalog, stylePresetSkill } from '@easyoffice/pipelines/slides/style-presets'
+import {
+  SLIDES_WORKFLOW_GUIDES,
+  SLIDES_WORKFLOW_GUIDE_IDS,
+  slidesWorkflowGuide,
+} from './slides-workflow-guides'
 
 /** Sizes generate_deck can start a deck at. */
 const GENERATION_SLIDE_SIZES: Record<string, { cx: number; cy: number }> = {
@@ -69,6 +81,9 @@ async function generationCanvas(
 
 /** Upper bound on generate_deck approx_pages; bounds planner round trips and the progress note. */
 export const MAX_APPROX_PAGES = 200
+
+/** Page count planned when the caller did not pass approx_pages; a missing count must not become a one-page deck. */
+export const DEFAULT_APPROX_PAGES = 10
 
 /** How a generated page is changed afterwards: by script when the change is small, by redoing the page when it is not. */
 const AFTER_GENERATION_EDITS =
@@ -340,6 +355,10 @@ export interface DeckAccess {
     error?: string
   }>
   fitWidthPx: number
+  /** Whether the local decision model is enabled in Settings (the decide tool self-disables when false). */
+  decisionEnabled?(): boolean
+  /** Shadow mode: record the decision route only and let the main model do the work. */
+  decisionShadow?(): boolean
   /**
    * Names of text attachments in the current conversation that were never read with
    * read_attachment. When non-empty, generate_deck refuses to run until they are read
@@ -454,43 +473,18 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'execute_slide_script',
     description:
-      "[Preferred tool for editing a slide's existing elements] Runs your JS edit script against one page; a single script covers: position/size/alignment/distribution/relative nudges/text/style/fill/stroke." +
-      ' At run time the script automatically receives the real geometry and text of every element on the page (els) — **no read_slide needed first**; read-write combined, compute from els inside the script.' +
-      ' The whole script is one atomic transaction: geometry in one batch, the rest in script order, one undo step; if any operation fails, everything rolls back and the page is unchanged — fix the script and resend it whole. A layout audit (overlap/out-of-bounds/text overflow) is returned at the end.' +
-      ' Far more reliable than individual set_element_* calls — coordinate math happens at execution site, not from memory. If the audit reports problems, call this tool again immediately to fix.' +
-      ' It is for a small correction. A page whose layout has to be rebuilt, or most of whose text rewritten, is redone with regenerate_slide.\n' +
-      'Script environment (constrained synchronous JS-like DSL; no external APIs or ambient globals):\n' +
-      '- els: array, each item {id,type,text,x,y,w,h,rotation,fontSizePt?,fill?,textColor?,strokeColor?,inGroup?,groupId?,locked?} (pixels, origin top-left; fill/textColor/strokeColor are current colors in #RRGGBB, read-only — write via setFill/setStyle/setStroke; inGroup+groupId=directly editable group child (all primitives work, coordinates absolute as shown); inGroup without groupId=nested in a sub-group, read-only — apply_ops ungroupElement on the outer group first; locked=layout decoration, read-only)\n' +
-      '- canvas: {w,h} canvas size (px)\n' +
-      "- setBox(id, {x?,y?,w?,h?,rotation?}): set an element's target box, pass only fields to change\n" +
-      '- moveBy(id, dx, dy): relative move (left = negative dx, up = negative dy)\n' +
-      '- resizeBy(id, dw, dh): relative resize\n' +
-      '- setText(id, textOrParagraphs): replace text entirely; pass a string (split into paragraphs by \\n) or a paragraph array (same format as apply_ops setText paragraphs). Plain runs/strings inherit the original size, color and font — do not add fontSize/color/fontFamily unless the user asked to restyle\n' +
-      '- setStyle(id, {fontSize?,color?,bold?,italic?,underline?,align?,fontFamily?}): change style without changing text, pass only fields to change\n' +
-      "- setFill(id, colorOrNone): solid fill '#RRGGBB' or 'none'\n" +
-      '- setStroke(id, {color?,widthPt?} | null): stroke; pass null to remove\n' +
-      '- log(...): debug output (echoed back to you); the return value is echoed back to you (put a summary there)\n' +
-      '- Supported computation: const/let, arithmetic, if/for/for...of/while, functions/arrows, JSON object/array literals, Math, Infinity, regex.test, and safe array/string methods (string.replace / replaceAll take a string or a regex and a plain-text replacement: no $1, no callback). No classes, async, modules, constructors, prototypes, or dynamic code.\n' +
-      'Example 1 — three cards equal width, equal spacing:\n' +
-      'const cards = els.filter(e => /card/.test(e.id));\n' +
-      'const gap = 32, w = (canvas.w - 2*80 - (cards.length-1)*gap) / cards.length;\n' +
-      'cards.forEach((c, i) => setBox(c.id, { x: 80 + i*(w+gap), y: 200, w, h: 320 }));\n' +
-      "Example 2 — move the title left a bit: moveBy('title', -30, 0);\n" +
-      "Example 3 — make the title blue and bold: setStyle('t1', { color: '#1a73e8', bold: true });",
+      "[Preferred tool for editing existing elements on one page] Runs your JS script atomically (one undo; failure rolls back) and returns a layout audit (overlap/bounds/overflow). els gives live geometry/text/colors in px, origin top-left; colors are read-only; locked = decoration. No read_slide first; fix audit problems immediately in the same turn (max 2 rounds; only an audit ✅ pass counts as done). Full syntax, restrictions, examples and group rules: load_guide('edit_script').\n" +
+      "Primitives: setBox(id, {x?,y?,w?,h?,rotation?}); moveBy(id, dx, dy); resizeBy(id, dw, dh); setText(id, textOrParagraphs) (whole replacement; string split by \\n or paragraph array; plain runs inherit formatting); setStyle(id, {fontSize?,color?,bold?,italic?,underline?,align?,fontFamily?}) (omit fontFamily unless named); setFill(id, color|'none'); setStroke(id, {color?,widthPt?} | null); log(...); return value echoed.\n" +
+      'els: {id,type,text,x,y,w,h,rotation,fontSizePt?,fill?,textColor?,strokeColor?,inGroup?,groupId?,locked?}; canvas: {w,h} px. A layout that must be rebuilt or most text rewritten → regenerate_slide.',
     inputSchema: {
       type: 'object',
       properties: {
-        slideIndex: { type: 'integer', description: 'Page number (0-based)' },
+        slideIndex: { type: 'integer', description: '0-based page' },
         code: {
           type: 'string',
-          description:
-            'JS script body (synchronous code; may use els/canvas plus setBox/moveBy/resizeBy/setText/setStyle/setFill/setStroke/log; may return a summary)',
+          description: 'Synchronous JS body using els/canvas and primitives; may return a summary',
         },
-        explanation: {
-          type: 'string',
-          description:
-            'One sentence describing what this script does (≤60 chars, shown to the user)',
-        },
+        explanation: { type: 'string', description: 'One-line description for the user' },
       },
       required: ['slideIndex', 'code'],
     },
@@ -524,19 +518,17 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'generate_image',
     description:
-      'AI image generation/editing. Text-to-image, or pass referenceImageUrls for image editing; returns an image URL. NEW imagery: insert with insert_web_image. Editing an EXISTING slide picture (background removal/upscaling/etc.): swap it in place with replace_image — do not insert a duplicate. Use for custom illustrations/icons/backgrounds, style-consistent imagery; for real photos/screenshots still use image_search. NEVER use it to recreate an image the user attached (logo, photo) — embed the original with insert_web_image / replace_image and url=attachment://<file name>. Icons/logos/cutouts that must sit on slide content need transparentBackground:true — asking for a transparent background in the prompt does NOT work (models paint a fake gray checkerboard into the pixels).',
+      'AI image generation/editing (text-to-image or referenceImageUrls) returns an image URL. New imagery: insert_web_image. Edit an existing slide picture: generate then replace_image (no duplicate). Original illustrations/icons/backgrounds; real photos use image_search; never recreate user-attached images (use attachment://<name>). Transparent icons: transparentBackground:true. Rules: load_guide("media").',
     inputSchema: {
       type: 'object',
       properties: {
         prompt: {
           type: 'string',
-          description:
-            'Image description, English works better (keep any text to render in the image verbatim)',
+          description: 'Image description (English better; text verbatim)',
         },
         model: {
           type: 'string',
-          description:
-            'Optional, defaults to the configured model. Genspark only — specify for special purposes: fal-bria-rmbg=background removal, fal-ai/recraft-clarity-upscale=upscale, flux-pro/outpaint=outpaint, fal-ai/image-editing/text-removal=remove text watermark',
+          description: 'Optional model override',
         },
         referenceImageUrls: {
           type: 'array',
@@ -549,8 +541,7 @@ const TOOLS: AgentToolDef[] = [
         },
         transparentBackground: {
           type: 'boolean',
-          description:
-            'Set true when the result must have a real transparent background (icons, logos, cutouts placed over slide content). The app strips the background automatically after generation; never rely on the prompt for transparency.',
+          description: 'True for transparency (icons/logos/cutouts)',
         },
       },
       required: ['prompt'],
@@ -559,7 +550,7 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'analyze_media',
     description:
-      'Analyze media content: understand images/audio/video (video and audio need Genspark or Gemini as the media provider). Pass media URLs (or local file paths) and analysis requirements; returns analysis text. Video supports extracting key points, structure, and time ranges — good for turning user material into usable deck content.',
+      'Analyze images/audio/video (video/audio need a Genspark or Gemini media provider): pass media URLs/local paths and English requirements; returns analysis text. Details and paging: load_guide("media").',
     inputSchema: {
       type: 'object',
       properties: {
@@ -576,7 +567,7 @@ const TOOLS: AgentToolDef[] = [
         offset: {
           type: 'integer',
           description:
-            'Start character position, default 0. A long analysis comes in pages: the result says the total length and where to continue; call again with the same mediaUrls and requirements and that offset (the media is not analyzed a second time)',
+            'Offset for a later page of a long analysis (same mediaUrls/requirements; not analyzed again; default 0)',
         },
       },
       required: ['mediaUrls', 'requirements'],
@@ -585,8 +576,7 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'insert_web_image',
     description:
-      'Download an image URL obtained from image_search or generate_image and insert it into a page (pixel coordinates). w×h is a layout frame, not a stretch target: the image keeps its aspect ratio, fills the frame, and the overflow is center-cropped (object-fit: cover) — pick the frame for the layout freely. ' +
-      'To place an image the USER ATTACHED (logo, photo, screenshot), pass url=attachment://<file name> (the exact name from the attachment list) — the app embeds the original file bytes as-is. Never recreate an attached image with generate_image and never ask for base64.',
+      'Insert an image URL (from image_search/generate_image) at pixel coordinates. w×h is a layout frame: the image keeps aspect ratio, fills and center-crops (cover). To place a user-attached image pass url=attachment://<exact file name> — embeds original bytes; never recreate it or ask for base64. Leave whitespace between images and text; no overlap. Details: load_guide("media").',
     inputSchema: {
       type: 'object',
       properties: {
@@ -607,7 +597,7 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'replace_image',
     description:
-      'Swap a picture\'s source image for a URL (from image_search or generate_image) in place — position, size, z-order, border and effects all survive. This is the tool for "change/AI-edit this image" flows: e.g. run generate_image with referenceImageUrls for background removal/upscaling/editing, then replace_image with the returned URL. A new image with a different aspect ratio is never stretched: it fills the frame and is center-cropped (object-fit: cover). keepCrop keeps the existing crop window and is only correct when the new image has the same pixel geometry as the old one (e.g. background removal output).',
+      "Swap a picture's source in place (position, size, z-order, border, effects survive); never delete+reinsert to change it. For AI edits (background removal/upscale/etc.) generate with referenceImageUrls then replace_image; new image fills/crops to the frame (no stretch). keepCrop keeps the crop only when the new image has the same pixel geometry.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -622,26 +612,25 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'ask_clarification',
     description:
-      "[Call before creating a whole new deck] Shows a questionnaire card with options, letting the user make key choices for this deck (audience/scenario/tone/focus etc.); the answers are passed to generate_deck in context as the user gave them. Questions must target the specific topic, each being a real trade-off (options represent different directions). Ask 2–4 questions, ≤5 options each. After calling, wait for the user to finish choosing in the card and generate once you have the answers. Don't repeat the questions in your reply text.",
+      '[New deck, only when key choices are open] Options card for 2–4 topic-specific trade-offs (audience/scenario/tone/focus/page count), ≤5 options each; wait for choices, then pass them in generate_deck context. Skip if the request already specifies them; don\'t repeat questions in reply. Details: load_guide("create")',
     inputSchema: {
       type: 'object',
       properties: {
         questions: {
           type: 'array',
-          description: 'Question list (2–4 questions)',
+          description: '2–4 questions',
           items: {
             type: 'object',
             properties: {
-              id: { type: 'string', description: 'Unique question id (short English/pinyin)' },
-              label: { type: 'string', description: 'Question text' },
-              description: { type: 'string', description: 'Optional one-line note' },
+              id: { type: 'string', description: 'Short unique id' },
+              label: { type: 'string', description: 'Question' },
+              description: { type: 'string', description: 'Optional note' },
               options: {
                 type: 'array',
                 items: { type: 'string' },
-                description:
-                  'Options (≤5); the frontend automatically appends "Decide for me" and "Other"',
+                description: 'Options (≤5)',
               },
-              multi: { type: 'boolean', description: 'Multi-select (single-select by default)' },
+              multi: { type: 'boolean', description: 'Multi-select (default single)' },
             },
             required: ['id', 'label', 'options'],
           },
@@ -653,12 +642,7 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'regenerate_slide',
     description:
-      '[Redo/redesign an existing page] Regenerates the page from your brief and replaces it in place (other pages untouched, undoable).' +
-      ' Use when the user says "redo this page / redesign it / try another layout / make it prettier"; don\'t dismantle the page element by element with native tools.' +
-      " Flow: first read_slide to get the page's current content, then check neighboring pages in the deck outline to grasp the deck's style;" +
-      ' write a detailed brief — what to keep (copy real text/data into the brief verbatim), what to change, and the target layout; the deck style is applied automatically.' +
-      ' If the page needs images, image_search first and pass real URLs in image_urls.' +
-      ' If generation fails, it is usually a temporary error: do NOT loop retrying — make the concrete changes in place with execute_slide_script instead (or tell the user to try again in a few minutes).',
+      '[Redo/redesign this page in place; other pages untouched, undoable] For redo/redesign/another layout, not element tweaks. read_slide first, then a detailed brief (copy original text/data verbatim; what to change; target layout). image_urls: real URLs from image_search when needed. On generation failure do not loop — edit with execute_slide_script or tell the user to retry. Flow: load_guide("create")',
     inputSchema: {
       type: 'object',
       properties: {
@@ -666,20 +650,20 @@ const TOOLS: AgentToolDef[] = [
         brief: {
           type: 'string',
           description:
-            'Content and layout brief for the new page: what goes in each region (copy the real copy/data to keep into the brief), and the layout to use (e.g. three_column_cards/hero_big_number/two_column/timeline).',
+            'What goes in each region (copy real text/data to keep verbatim) and the layout to use.',
         },
-        title: { type: 'string', description: 'Page title' },
-        layout: { type: 'string', description: 'Layout intent name (optional)' },
+        title: { type: 'string' },
+        layout: { type: 'string' },
         image_urls: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Real http(s) image URLs for this page (image_search first; [] for none)',
+          description: 'Real http(s) image URLs ([] for none)',
         },
         dataSource: {
           type: 'string',
           enum: ['user', 'document', 'search', 'sample'],
           description:
-            "Required when the brief carries specific figures (%, money, magnitudes): where they came from — 'user'/'document'/'search' (run web_search first)/'sample' (disclose to the user)",
+            "Required with figures: user/document/search/sample ('search' needs web_search)",
         },
       },
       required: ['slideIndex', 'brief'],
@@ -688,65 +672,52 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'generate_deck',
     description:
-      '[First choice for creating a whole new deck — self-driven pipeline: auto image search, page-by-page generation with live display, no missing pages]' +
-      ' A new deck: pass topic + approx_pages + context (+ style only when the user stated one); the system plans the outline internally (auto-batched beyond 12 pages), **auto-searches images** (no advance image_search — the system searches from the planned image_queries keywords internally and fills real URLs back before designing pages), designs pages one by one, and lands them onto the canvas as they finish.' +
-      ' You write neither the style nor the pages of a new deck, and neither "only page 1 got generated" nor "arguments were truncated" can happen — the page count is guaranteed by the system loop.' +
-      ' To add a few pages to an existing deck, pass pages (briefs for just the new pages) + insert_mode:"append": they are designed in the style the deck was generated with. pages[].image_queries takes English image-search keywords, searched internally; real http(s) URLs you already know are respected and not re-searched.' +
-      ' A deck the user wrote out page by page is passed as pages too, in place of topic (about 10 a call, insert_mode:"append" after the first call): their pages are the outline, and the system still designs the style, finds and makes the pictures and designs each page.',
+      '[First choice for creating a whole new deck or adding pages] Self-driven pipeline: system designs style (from built-in presets unless user stated a look), outlines, generates + lands pages one by one. Never hand-write style, outline or pages. Call load_guide("create") before a new deck; load_guide("data") for data/chart pages.' +
+      ' New deck: ask_clarification once only for unknown key choices; pass topic + approx_pages (10 if none) + context + optional style / style_template (preset id). Images are opt-in: set include_images:true only when the user explicitly asks for photos/images or supplies image URLs; web_search only when the user asks for research/latest facts or facts need verification (not by default). Add pages: pages + insert_mode:"append". If result reports unplanned/failed pages, fill them as instructed before claiming complete; after generation only tweak elements when asked.',
     inputSchema: {
       type: 'object',
       properties: {
         topic: {
           type: 'string',
-          description:
-            "[Recommended] The deck's topic/requirements description (with topic you don't hand-write pages; the system plans internally)",
+          description: 'Topic/requirements',
         },
         approx_pages: {
           type: 'integer',
           minimum: 1,
           maximum: MAX_APPROX_PAGES,
-          description: `Expected page count (used together with topic; at most ${MAX_APPROX_PAGES})`,
+          description: `Page count from the user's request (max ${MAX_APPROX_PAGES}); default ${DEFAULT_APPROX_PAGES} if omitted`,
         },
         context: {
           type: 'string',
-          description:
-            'Optional: real material/data/questionnaire answers from web_search, so internal planning uses real content',
+          description: 'Real material/answers',
         },
         core_hook: {
           type: 'string',
-          description:
-            'Optional: the one idea the deck should leave with its audience, when the user gave it',
+          description: 'Key idea',
         },
         style: {
           type: 'string',
-          description:
-            'What the user said about how the deck should look, in their words (a color, a mood, a brand). Leave it out when they said nothing: the system designs the style from the topic. When appending, leave it out too: the deck keeps the style it was generated with, and the tool asks for a description of its pages only when it has none on record',
+          description: 'User-stated look; omit if unstated or on append',
         },
         pages: {
           type: 'array',
-          description:
-            'Pages designed as given: the pages to add to the open deck (insert_mode:"append"), or the pages of a new deck the user wrote out page by page. Any other new deck is planned from topic',
+          description: 'Pages to append, or user-written deck',
           items: {
             type: 'object',
             properties: {
-              title: { type: 'string', description: 'Page title' },
-              type: { type: 'string', description: 'cover|content|data|closing' },
-              brief: {
-                type: 'string',
-                description: 'Page content description (use real data/facts)',
-              },
-              layout: { type: 'string', description: 'A short name for how the page is composed' },
+              title: { type: 'string' },
+              type: { type: 'string', enum: ['cover', 'content', 'data', 'closing'] },
+              brief: { type: 'string', description: 'Real content/data' },
+              layout: { type: 'string' },
               image_queries: {
                 type: 'array',
                 items: { type: 'string' },
-                description:
-                  "English image-search keywords for this page's image slots (the system searches internally and fills real URLs back); if you already know real http(s) URLs pass them directly (respected, not re-searched); [] for no images",
+                description: 'Keywords or URLs; [] none',
               },
               image_prompts: {
                 type: 'array',
                 items: { type: 'string' },
-                description:
-                  "Where image generation is available: pictures to generate for this page, one entry per picture saying what it shows, at most two. For a picture that does not exist yet (an illustration, a background, a scene in the deck's look); a picture of something real (a person, a product, a place, a logo) is searched for through image_queries instead",
+                description: 'Generated illustrations (max 2)',
               },
             },
             required: ['title', 'brief', 'layout'],
@@ -755,25 +726,28 @@ const TOOLS: AgentToolDef[] = [
         insert_mode: {
           type: 'string',
           enum: ['replace', 'append'],
-          description:
-            'replace (default, new whole deck) = replace everything; append = append at the end',
+          description: 'replace (explicit on content deck) | append',
         },
         slide_size: {
           type: 'string',
           enum: Object.keys(GENERATION_SLIDE_SIZES),
-          description:
-            "Optional, new deck only: the slide size when the user asks for one (4:3, an A4 or A3 page, portrait/vertical, square, 9:16 for phones). Omit to keep the open deck's size; appended pages always take it.",
+          description: 'Optional new-deck size: 4:3/A4/A3/portrait/1:1/9:16',
         },
         style_template: {
           type: 'string',
           description:
-            "Optional: name of a saved style template (from list_style_templates); when passed, Step 0 is skipped and the template's styleSkill is used directly, no style regeneration. A template saved from a finished deck also carries its layout skeleton, which pins the title/brand-image geometry on every page for a consistent look",
+            'Saved template name or built-in preset id (data-journalism, editorial, swiss-minimal, dark-tech, blueprint, soft-rounded, paper-cut, glassmorphism)',
+        },
+        include_images: {
+          type: 'boolean',
+          description:
+            'Set true ONLY when the user explicitly asked for photos/images or supplied image URLs; otherwise omit (default false: no image search or generation)',
         },
         dataSource: {
           type: 'string',
           enum: ['user', 'document', 'search', 'sample'],
           description:
-            "Required when topic/context/briefs carry specific figures (%, money, magnitudes): where they came from — 'user'/'document'/'search' (run web_search first)/'sample' (disclose to the user)",
+            "Required with figures: user/document/search/sample ('search' needs web_search)",
         },
       },
     },
@@ -781,7 +755,7 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'save_style_template',
     description:
-      '[Save the current deck\'s style as a reusable template] Saves the current presentation\'s Style Skill (visual style guide) under the given name, plus the deck\'s layout skeleton (recurring title box, brand-image slot, accent shapes and backgrounds). Next time you generate a deck, pass the style_template argument to reuse both directly and skip style generation. Call when the user says "save this style" / "save as template".',
+      '[Save the current deck style as a reusable template] Saves the Style Skill under this name plus the layout skeleton (title box, brand-image slot, accent shapes, backgrounds). Reuse with generate_deck style_template to skip style generation. Call when asked to save this style as a template.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -796,27 +770,48 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'list_style_templates',
     description:
-      'List all saved style templates (name + topic + createdAt). When the user says "use last time\'s style" or "use some template", call this first to see what exists, then pass the target template name to generate_deck\'s style_template argument.',
+      'List saved style templates and built-in visual style presets. Call before using a saved/last style or a preset, then pass the name/id as generate_deck style_template.',
     inputSchema: { type: 'object', properties: {}, required: [] },
   },
   {
     name: 'edit_chart',
     description:
-      'Modify a chart (including charts from imported files; first edit converts it to editable automatically): change type/data/colors/chart elements. kind options: bar/barStacked/line/area/pie/doughnut. colorScheme: default/colorful/colorful2/mono-accent1..6 (theme-derived); legacy keys blue/warm/cool/mono still work.',
+      'Modify a native chart (imported charts convert to editable on first edit): type/data/colors/elements; series need dataSource (load_guide("media")).',
     inputSchema: {
       type: 'object',
       properties: {
         slideIndex: { type: 'integer' },
-        sourceId: { type: 'string', description: 'Chart element id (type=chart)' },
+        sourceId: { type: 'string', description: 'Chart element id' },
         kind: {
           type: 'string',
-          enum: ['bar', 'barStacked', 'line', 'area', 'pie', 'doughnut'],
-          description: 'Change chart type (optional)',
+          enum: [
+            'bar',
+            'barStacked',
+            'barPercentStacked',
+            'line',
+            'area',
+            'areaStacked',
+            'areaPercentStacked',
+            'pie',
+            'doughnut',
+            'scatter',
+            'bubble',
+            'radar',
+            'comboBarLine',
+            'waterfall',
+            'funnel',
+            'treemap',
+            'sunburst',
+            'histogram',
+            'pareto',
+            'boxWhisker',
+          ],
+          description: 'Type',
         },
         categories: {
           type: 'array',
           items: { type: 'string' },
-          description: 'X-axis/category labels (optional)',
+          description: 'Categories',
         },
         series: {
           type: 'array',
@@ -828,29 +823,29 @@ const TOOLS: AgentToolDef[] = [
             },
             required: ['name', 'values'],
           },
-          description: 'Data series (optional)',
+          description: 'Series (name, values)',
         },
         dataSource: {
           type: 'string',
           enum: ['user', 'document', 'search', 'sample'],
           description:
-            "Required when passing series: provenance of the values ('user'/'document'/'search'/'sample'; 'search' needs a prior web_search, 'sample' must be disclosed to the user)",
+            "Series provenance: 'user'/'document'/'search'/'sample' ('search' needs web_search; 'sample' disclose)",
         },
         colorScheme: {
           type: 'string',
-          description: 'Color scheme (optional): default/colorful/colorful2/mono-accent1..6',
+          description: 'default/colorful/colorful2/mono-accent1..6',
         },
-        title: { type: 'string', description: 'Chart title (optional)' },
+        title: { type: 'string' },
         legendPos: {
           type: 'string',
           enum: ['b', 't', 'r', 'l', 'none'],
-          description: 'Legend position (optional)',
+          description: 'Legend',
         },
-        dataLabels: { type: 'boolean', description: 'Data labels toggle (optional)' },
-        gridlines: { type: 'boolean', description: 'Value-axis gridlines toggle (optional)' },
+        dataLabels: { type: 'boolean' },
+        gridlines: { type: 'boolean' },
         switchRowCol: {
           type: 'boolean',
-          description: 'Switch rows/columns: categories ↔ series (optional)',
+          description: 'Switch rows/cols',
         },
       },
       required: ['slideIndex', 'sourceId'],
@@ -859,14 +854,9 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'apply_ops',
     description:
-      '[Canonical edit surface] Apply a list of canonical edit ops as ONE transaction — atomic by default: any failure rolls everything back, nothing is half-applied. Set dry_run:true to validate the plan without touching the deck (rehearse risky batches). This is THE tool for every edit without a dedicated tool (fill, stroke, transform, delete, z-order, grouping, crop, opacity, effects, links, table cells, structure and styling, page background, speaker notes, page delete/move/duplicate, transitions, sections, theme) and for multi-page or many-element batches; a single op is a perfectly fine batch. For one-page layout math prefer execute_slide_script.\n' +
-      'Addressing: every op takes target:{slide, el?} — slide = 0-based index or durable "s_<n>"; el = an element id from the outline/read_slide (e_* ids are durable). Group children: put the child id in target.el and add group:"<group id>".\n' +
-      'Units are document-space EMU. read_slide reports px and its exact "1 px = N EMU" factor — convert with that N (9525 only on a standard 16:9 deck; other page sizes differ). Font sizes are pt. setText on an existing element: runs with only `text` inherit the original run formatting (size, color, font) — leave fontSize/color/fontFamily out unless the user asked to change the style.\n' +
-      'Full op reference (the same executor every editing surface uses), one signature per op; ? marks optional fields:\n' +
-      opSignatureIndex() +
-      '\naddChart additionally takes dataSource:"user"|"document"|"search"|"sample" (figure provenance, checked before the batch runs; "search" needs a web_search in this conversation).' +
-      '\nFor field tables, runnable JSON examples and common mistakes call load_guide with the group name(s) above before a batch you have not done before. ' +
-      "A failing op's error also returns its exact one-line signature, and dry_run rehearses the whole batch without touching the deck. An unknown op name returns the full vocabulary.",
+      '[Canonical edit surface] Apply a list of ops as ONE atomic transaction by default (any failure rolls all back); dry_run validates without changing the deck. The tool for every edit without a dedicated tool (elements, fill/stroke, transforms, delete, z-order, grouping, crop, opacity, effects, links, tables, background, notes, page delete/move/duplicate, transitions, sections, theme) and for batches; for one-page layout math prefer execute_slide_script.\n' +
+      'Addressing: every op takes target:{slide, el?} — slide 0-based or durable "s_<n>"; el = element id from outline/read_slide (e_* durable). Group children: target.el + group:"<group id>".\n' +
+      'Units are document-space EMU; read_slide reports "1 px = N EMU" (convert with it; 9525 only for standard 16:9). Sizes are pt. setText on an existing element: runs with only text inherit original formatting — omit fontSize/color/fontFamily unless asked. Op names, fields, signatures and examples are in load_guide (a failing op returns its signature). addChart takes dataSource user/document/search/sample ("search" needs web_search).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -888,19 +878,34 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'load_guide',
     description:
-      'Load the full documentation of one or more op groups into context: field tables with types and units, runnable JSON examples, common mistakes. Call it before an apply_ops batch that uses ops you have not used in this conversation; several groups can be loaded at once.\n' +
-      'Available groups:\n' +
-      opGuideCatalog(),
+      'Load op docs (fields/signatures/examples) or workflow guides. Call before an unfamiliar op group or a complex new deck/script.\n' +
+      slideGuideCatalog(),
     inputSchema: {
       type: 'object',
       properties: {
         groups: {
           type: 'array',
-          items: { type: 'string', enum: [...OP_GROUPS] },
-          description: 'Group names to load, e.g. ["element","slide"]',
+          items: { type: 'string', enum: [...OP_GROUPS, ...SLIDES_WORKFLOW_GUIDE_IDS] },
+          description: 'Guide names to load, e.g. ["element","slide"] or ["create"]',
         },
       },
       required: ['groups'],
+    },
+  },
+  {
+    name: 'decide',
+    description:
+      'Hand a concrete slide operation to the local decision model: it picks a registered quick skill and the host executes it via canonical ops/scripts. Pass the user request verbatim as intent; params only for explicitly given values. On fallback, continue with the normal tools. For whole-deck generation, page redesign, content writing or image generation, call those tools directly.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        intent: { type: 'string', description: 'User request verbatim' },
+        params: {
+          type: 'object',
+          description: 'Optional explicit values',
+        },
+      },
+      required: ['intent'],
     },
   },
 ]
@@ -1290,7 +1295,37 @@ function mediaToolsOffNote(hidden: Set<string>): string {
   return `\n\nNote: ${[...hidden].join(' and ')} ${plural ? 'are' : 'is'} currently unavailable (no image/media provider: signed out of Genspark or cloud tools off, and no media API key in Settings). Do not call or promise ${plural ? 'them' : 'it'}; for imagery use image_search + insert_web_image instead.`
 }
 
-export function createSlidesSkill(access: DeckAccess): AgentSkill {
+/** Catalog shown in load_guide: op guide groups plus the on-demand workflow guides. */
+function slideGuideCatalog(): string {
+  return `Op groups: ${OP_GROUPS.join(', ')}. Workflow guides: ${Object.keys(SLIDES_WORKFLOW_GUIDES).join(', ')} (create = generation workflow; edit_script = script syntax/examples; media = image/media rules; data = chart/table design rules; print_style = print/replace/templates).`
+}
+
+function slideGuide(id: string): string | undefined {
+  return opGuide(id) ?? slidesWorkflowGuide(id)
+}
+
+export interface SlidesSkill extends AgentSkill {
+  executeIntent(
+    intent: string,
+    routed?: DecisionRouteResult,
+    params?: Record<string, unknown>,
+  ): Promise<DecisionSkillExecution>
+}
+
+/** Editable elements selected on the current page, in script-els id form. */
+function selectedEditElements(access: DeckAccess): LayoutScriptElement[] {
+  const slide = access.getSlides()[access.getCurrent()]
+  if (!slide) return []
+  const wanted = new Set<string>()
+  for (const id of access.getSelectedIds()) {
+    const node = findNodeById(slide.nodes, id)
+    if (node) wanted.add(node.durableId ?? node.sourceId)
+  }
+  if (wanted.size === 0) return []
+  return collectNodeInfos(slide.nodes).filter((e) => wanted.has(e.id))
+}
+
+export function createSlidesSkill(access: DeckAccess): SlidesSkill {
   // The generation pipeline was already used in this conversation → later calls without an explicit mode default to append.
   /**
    * Every label withheld anywhere in the deck, in first-seen order.
@@ -1312,12 +1347,9 @@ export function createSlidesSkill(access: DeckAccess): AgentSkill {
     id: 'slides',
     // live like tools: the off-note overrides the prose that still mentions the hidden tools
     get systemPrompt() {
-      // spans the reader withheld are named here, from the live deck, so the
-      // model can see the marker exists and write around it. A deck with none
-      // pays nothing and is not told to look for markers that are not there.
-      const labels = deckRedactLabels(access)
-      const redact = labels.length > 0 ? `\n\n${placeholderInstruction(labels)}` : ''
-      return systemPrompt + mediaToolsOffNote(hiddenMediaTools(access)) + redact
+      // The system prompt is the fixed core (<=2k). Live state and per-turn
+      // notes go through buildContext so the system prefix stays small.
+      return systemPrompt
     },
     // live view: the predicates are re-read before every model request
     get tools() {
@@ -1327,9 +1359,27 @@ export function createSlidesSkill(access: DeckAccess): AgentSkill {
     buildContext: () => {
       const outline = `<deck outline>\n${buildDeckOutline(access.getSlides(), access.getCurrent(), access.getSelectedIds())}\n</deck outline>`
       const progress = buildProgressNote(state)
-      return progress ? `${outline}\n${progress}` : outline
+      const mediaNote = mediaToolsOffNote(hiddenMediaTools(access))
+      // spans the reader withheld are named here, from the live deck, so the
+      // model can see the marker exists and write around it. A deck with none
+      // pays nothing and is not told to look for markers that are not there.
+      const labels = deckRedactLabels(access)
+      const redact = labels.length > 0 ? `\n\n${placeholderInstruction(labels)}` : ''
+      return `${outline}${progress ? `\n${progress}` : ''}${mediaNote}${redact}`
     },
     executeTool: (call, signal) => executeTool(access, call, state, signal),
+    executeIntent: (intent, routed, params) =>
+      executeSlidesIntent({
+        intent,
+        ...(routed ? { routed } : {}),
+        ...(params ? { params } : {}),
+        ...(access.decisionEnabled ? { decisionEnabled: access.decisionEnabled } : {}),
+        ...(access.decisionShadow ? { decisionShadow: access.decisionShadow } : {}),
+        slides: () => access.getSlides(),
+        current: () => access.getCurrent(),
+        selectedElements: () => selectedEditElements(access),
+        runTool: (name, input) => executeTool(access, { id: 'decide-skill', name, input }, state),
+      }),
   }
 }
 
@@ -2005,13 +2055,34 @@ async function executeTool(
         }
       }
 
-      // Pages added to a deck with nothing on it and no style on record are a new deck:
-      // there is no look to keep
-      const kept = call.input.insert_mode === 'append' ? await deckStyleOf(access, state) : null
-      const insertMode: 'replace' | 'append' =
-        call.input.insert_mode === 'append' && (kept || slides.some((s) => s.nodes.length > 0))
+      // The mode is chosen against what is actually open, never from what the model
+      // guessed: an existing deck with content is never replaced silently. Pages passed
+      // without a mode go to the end of that deck; a topic-only call must say
+      // replace explicitly so an omitted flag cannot throw the open deck away.
+      const hasContent = slides.some((s) => s.nodes.length > 0)
+      const hasPages = Array.isArray(call.input.pages) && call.input.pages.length > 0
+      const requestedMode =
+        call.input.insert_mode === 'append'
           ? 'append'
+          : call.input.insert_mode === 'replace'
+            ? 'replace'
+            : undefined
+      if (hasContent && !requestedMode && !hasPages)
+        return fail(
+          t('aiFailGenDeck'),
+          'The open deck already has content. Call generate_deck again with insert_mode:"replace" to create a new deck (this replaces the current deck), or insert_mode:"append" (or pass pages without a mode) to add pages to the open deck.',
+        )
+      // Pages added to a deck with nothing on it and no style on record are a new deck:
+      // there is no look to keep. A recorded style means the deck is not new.
+      const requestedKept = requestedMode === 'append' ? await deckStyleOf(access, state) : null
+      const insertMode: 'replace' | 'append' =
+        requestedMode === 'append' || (!requestedMode && hasContent && hasPages)
+          ? hasContent || requestedKept
+            ? 'append'
+            : 'replace'
           : 'replace'
+      const kept =
+        insertMode === 'append' ? (requestedKept ?? (await deckStyleOf(access, state))) : null
       const { canvasW, canvasH, slideSize } = await generationCanvas(
         access,
         insertMode === 'replace' ? call.input.slide_size : undefined,
@@ -2020,7 +2091,10 @@ async function executeTool(
       const IMAGE_LOOKS_AT_ONCE = 3
       const PICTURES_MADE_AT_ONCE = 3
       const PICTURE_WAIT_MS = 180_000
-      const canGeneratePictures = access.generatePicture?.available() === true
+      // Images are opt-in: unless the caller explicitly asked for photos/images
+      // (include_images:true), no image search or generation runs by default.
+      const includeImages = call.input.include_images === true
+      const canGeneratePictures = includeImages && access.generatePicture?.available() === true
       // a search made again after no result suited brings back as many as one look can show
       const IMAGE_SEARCH_AGAIN_MAX = 8
       const GEN_CONCURRENCY = 2 // Pages written at once (opus large output + proxy concurrent streams time out easily; lowered to 2, stability first)
@@ -2070,6 +2144,13 @@ async function executeTool(
         } catch {
           /* fail-open */
         }
+      }
+      // Built-in style presets are accepted as style_template values too, so a
+      // model or saved prompt can pin a designed look without building a
+      // template file first.
+      if (!styleSkill && styleTemplateName) {
+        const preset = stylePresetSkill(styleTemplateName)
+        if (preset) styleSkill = preset
       }
       // Pages added to a deck are designed in the style it was generated with, when that is known
       const deckStyle = styleSkill ? null : kept
@@ -2139,9 +2220,10 @@ async function executeTool(
       // ── Step 1: plan the outline — without pages, plan in-tool from topic (batched recursion over PLAN_BATCH; layouts chosen per the Style Skill).
       let planShortfall = ''
       let unplanned = 0
+      const requestedApprox = parseInt(String(call.input.approx_pages ?? ''), 10)
       const approxForProgress = Math.min(
         MAX_APPROX_PAGES,
-        Math.max(1, parseInt(String(call.input.approx_pages ?? '0'), 10) || pages.length || 1),
+        Math.max(1, requestedApprox > 0 ? requestedApprox : pages.length || DEFAULT_APPROX_PAGES),
       )
       if (pages.length === 0) {
         const approx = approxForProgress
@@ -2166,8 +2248,15 @@ async function executeTool(
         })
         let planned = 0
         let planStopped = ''
+        let planRounds = 0
+        const maxPlanRounds = Math.ceil(approx / PLAN_BATCH) + 2
         while (planned < approx) {
           if (cancelled()) return cancelResult(0, approx)
+          if (planRounds >= maxPlanRounds) {
+            planStopped = 'the outline kept returning fewer pages than asked'
+            break
+          }
+          planRounds += 1
           const count = Math.min(PLAN_BATCH, approx - planned)
           const r = await access.planDeckOutline({
             topic,
@@ -2178,7 +2267,7 @@ async function executeTool(
             ...(context ? { context } : {}),
             ...(styleSkill ? { styleSkill } : {}),
             ...(canGeneratePictures ? { imageGeneration: true } : {}),
-            ...(planned > 0 && coreHook
+            ...(planned > 0
               ? {
                   continueFrom: {
                     coreHook,
@@ -2223,7 +2312,6 @@ async function executeTool(
             status: 'running',
             summary: t('aiStagePlanProgress', { done: planned, total: approx }),
           })
-          if (r.outline.pages.length < count) break // The model returned fewer than requested; stop
         }
         if (planStopped) {
           unplanned = approx - planned
@@ -2245,6 +2333,19 @@ async function executeTool(
       // The same keyword is searched once per deck (fetching several candidates at once); allocation skips already-used URLs to avoid duplicate images across pages.
       const imageDetailsByPage = new Map<Record<string, unknown>, PageImage[]>()
       const missingImagesByPage = new Map<Record<string, unknown>, string[]>()
+      if (!includeImages) {
+        // No image request: planned search keywords are dropped; only real
+        // http(s) URLs the user supplied stay usable without any search call.
+        const isHttpUrl = (s: string) => /^https?:\/\/\S+/i.test(s.trim())
+        for (const p of pages) {
+          if (Array.isArray(p.image_queries))
+            p.image_queries = (p.image_queries as unknown[])
+              .map((q) => String(q ?? '').trim())
+              .filter(Boolean)
+              .filter(isHttpUrl)
+          delete p.image_prompts
+        }
+      }
       // Generated pictures are made while the search runs; a page gets them after its searched ones
       const madeByPage = new Map<Record<string, unknown>, (string | null)[]>()
       const toMake = canGeneratePictures
@@ -2906,7 +3007,11 @@ async function executeTool(
       })
       if (outcome.error) return fail('查找替换', outcome.error)
       if (outcome.count === 0) {
-        return { output: `没有找到「${find}」，演示文稿未改动。`, mutated: false, summary: '查找替换：0 处' }
+        return {
+          output: `没有找到「${find}」，演示文稿未改动。`,
+          mutated: false,
+          summary: '查找替换：0 处',
+        }
       }
       return {
         output: `已替换 ${outcome.count} 处（"${find}" → "${String(call.input.replace ?? '')}"），可撤销。`,
@@ -3013,16 +3118,16 @@ async function executeTool(
     case 'load_guide': {
       const raw = Array.isArray(call.input.groups) ? call.input.groups.map(String) : []
       if (raw.length === 0) return fail(t('aiFailLoadGuide'), 'groups must be a non-empty array')
-      const unknown = raw.filter((g) => !opGuide(g))
+      const unknown = raw.filter((g) => !slideGuide(g))
       if (unknown.length > 0) {
         return fail(
           t('aiFailLoadGuide'),
-          `Unknown guide group(s): ${unknown.join(', ')}. Available: ${OP_GROUPS.join(', ')}.`,
+          `Unknown guide(s): ${unknown.join(', ')}. Available: ${[...OP_GROUPS, ...SLIDES_WORKFLOW_GUIDE_IDS].join(', ')}.`,
         )
       }
       const groups = [...new Set(raw)]
       return {
-        output: groups.map((g) => opGuide(g)!).join('\n\n---\n\n'),
+        output: groups.map((g) => slideGuide(g)!).join('\n\n---\n\n'),
         mutated: false,
         summary: t('aiSumLoadGuide', { names: groups.join(', ') }),
       }
@@ -3068,10 +3173,10 @@ async function executeTool(
           'The current environment does not support template listing',
         )
       const templates = await access.listStyleTemplates()
+      const builtIn = stylePresetCatalog()
       if (templates.length === 0) {
         return {
-          output:
-            'No saved style templates yet. After generating a deck, call save_style_template(name) to save the current style.',
+          output: `No saved style templates yet. After generating a deck, call save_style_template(name) to save the current style.\n\nBuilt-in style presets (pass as style_template to generate_deck):\n${builtIn}`,
           mutated: false,
           summary: t('aiSumTemplatesEmpty'),
         }
@@ -3080,9 +3185,37 @@ async function executeTool(
         (t) => `- ${t.name} (topic: ${t.topic || 'unknown'}, saved ${t.createdAt.slice(0, 10)})`,
       )
       return {
-        output: `Saved style templates (${templates.length}):\n${lines.join('\n')}\n\nPass style_template:"<template name>" to generate_deck to reuse that style directly.`,
+        output: `Saved style templates (${templates.length}):\n${lines.join('\n')}\n\nBuilt-in style presets (pass as style_template to generate_deck):\n${builtIn}\n\nPass style_template:"<template name or preset id>" to generate_deck to reuse that style directly.`,
         mutated: false,
         summary: t('aiSumListTemplates', { count: templates.length }),
+      }
+    }
+
+    case 'decide': {
+      const intent = String(call.input.intent ?? '').trim()
+      if (!intent) return fail('决策路由', 'intent must not be empty')
+      const params =
+        call.input.params &&
+        typeof call.input.params === 'object' &&
+        !Array.isArray(call.input.params)
+          ? (call.input.params as Record<string, unknown>)
+          : undefined
+      const exec = await executeSlidesIntent({
+        intent,
+        ...(params ? { params } : {}),
+        ...(access.decisionEnabled ? { decisionEnabled: access.decisionEnabled } : {}),
+        ...(access.decisionShadow ? { decisionShadow: access.decisionShadow } : {}),
+        slides: () => access.getSlides(),
+        current: () => access.getCurrent(),
+        selectedElements: () => selectedEditElements(access),
+        runTool: (name, input) =>
+          executeTool(access, { id: 'decide-skill', name, input }, state, signal),
+      })
+      return {
+        output: exec.output,
+        ...(exec.isError ? { isError: true } : {}),
+        mutated: exec.mutated === true,
+        summary: exec.summary ?? '决策路由',
       }
     }
 

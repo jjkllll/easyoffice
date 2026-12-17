@@ -169,6 +169,7 @@ import {
   AgentLoop,
   COMPLETED_VIA_TOOLS_TEXT,
   composeSkills,
+  preRouteWithDecision,
   withAttachedSkills,
   type AgentImage,
 } from '@easyoffice/agent-core'
@@ -253,6 +254,7 @@ import { createFilesSkill } from './ai/files-skill'
 import { createMergeSkill } from './ai/merge-skill'
 import { mergeAttachedWorkbooks } from './merge-workbooks'
 import { createSearchSkill } from './ai/search-skill'
+import { createSheetsDecideSkill } from './macros/decide-skill'
 import { createImageSkill } from './ai/image-skill'
 import { ATTACHMENT_IMAGE_EXTS } from '../shared/desktop-api'
 import type {
@@ -1745,26 +1747,55 @@ export function App({
   const runMutatedRef = useRef(false)
 
   const agentLoopRef = useRef<AgentLoop | null>(null)
+  /** the `decide` tool joins the list only while the local decision model is on */
+  const sheetsSkillRef = useRef<{ tools: Array<{ name: string }> } | null>(null)
+  const decideToolRef = useRef<ReturnType<typeof createSheetsDecideSkill> | null>(null)
+  const preRouteAllowedRef = useRef(false)
+  if (!decideToolRef.current) {
+    decideToolRef.current = createSheetsDecideSkill({
+      enabled: () => aiSettingsRef.current?.localLlm?.decision?.enabled === true,
+      route: (input) =>
+        (
+          globalThis as { localModels?: { route?(i: unknown): Promise<never> } }
+        ).localModels?.route?.(input) ??
+        Promise.resolve({ outcome: 'fallback', reason: 'unreachable' } as never),
+    })
+  }
   if (!agentLoopRef.current) {
+    const sheetsSkill = composeSkills('sheets+files', '', [
+      createWorkbookSkill(sheetsSkillDeps()),
+      createFilesSkill(availableAttachments),
+      createMergeSkill({
+        getAttachments: availableAttachments,
+        mergePaths: (paths) => {
+          const runtime = univerRef.current
+          if (!runtime) throw new Error(t('appMergeWorkbooksFailed'))
+          return mergeAttachedWorkbooks({ runtime, lazyWorkbookRef, setMessage }, paths)
+        },
+      }),
+      createSearchSkill(),
+      createImageSkill(() =>
+        imageGenerationAvailable(aiSettingsRef.current, gskLoggedInRef.current),
+      ),
+    ])
+    if (aiSettingsRef.current?.localLlm?.decision?.enabled === true) {
+      sheetsSkill.tools.push(decideToolRef.current as never)
+    }
+    sheetsSkillRef.current = sheetsSkill as unknown as { tools: Array<{ name: string }> }
     agentLoopRef.current = new AgentLoop({
       transport: createElectronTransport(() => aiSettingsRef.current!),
       systemSuffix: aiLangDirective,
-      skill: composeSkills('sheets+files', '', [
-        createWorkbookSkill(sheetsSkillDeps()),
-        createFilesSkill(availableAttachments),
-        createMergeSkill({
-          getAttachments: availableAttachments,
-          mergePaths: (paths) => {
-            const runtime = univerRef.current
-            if (!runtime) throw new Error(t('appMergeWorkbooksFailed'))
-            return mergeAttachedWorkbooks({ runtime, lazyWorkbookRef, setMessage }, paths)
-          },
-        }),
-        createSearchSkill(),
-        createImageSkill(() =>
-          imageGenerationAvailable(aiSettingsRef.current, gskLoggedInRef.current),
-        ),
-      ]),
+      preRoute: (instruction, _signal, captureSnapshot) =>
+        preRouteAllowedRef.current
+          ? preRouteWithDecision({
+              app: 'sheets',
+              intent: instruction,
+              context: { hasWorkbook: true },
+              tool: decideToolRef.current,
+              ...(captureSnapshot ? { captureSnapshot } : {}),
+            })
+          : null,
+      skill: sheetsSkill,
       events: {
         onText: (text) => {
           if (text) runLastTextRef.current = text
@@ -1995,6 +2026,11 @@ export function App({
       .then(async (images) => {
         const modelInstruction = await withSkillBodies(instruction, sentSkills)
         runStartingRef.current = false
+        preRouteAllowedRef.current =
+          images.length === 0 &&
+          sentAttachments.length === 0 &&
+          sentSkills.length === 0 &&
+          aiSettingsRef.current?.localLlm?.decision?.enabled === true
         loop.run(modelInstruction, images)
       })
       .catch(async () => {
@@ -2003,6 +2039,7 @@ export function App({
           () => instruction,
         )
         runStartingRef.current = false
+        preRouteAllowedRef.current = false
         loop.run(modelInstruction)
       })
   }
@@ -2375,9 +2412,7 @@ export function App({
           service.changeInputtingFindString(request.find)
           if (request.matchCase !== undefined) service.changeCaseSensitive(request.matchCase)
           if (request.wholeCell !== undefined) service.changeMatchesTheWholeCell(request.wholeCell)
-          service.changeFindBy(
-            request.lookIn === 'formulas' ? FindBy.FORMULA : FindBy.VALUE,
-          )
+          service.changeFindBy(request.lookIn === 'formulas' ? FindBy.FORMULA : FindBy.VALUE)
           service.start(true)
           service.find()
           service.changeReplaceString(request.replace)

@@ -333,7 +333,7 @@ describe('opening tabs', () => {
   it('uses module default titles for pathless tabs', () => {
     manager.openSheetsTab()
     manager.openSlidesTab()
-    expect(manager.list().map((t) => t.title)).toEqual(['EasyOffice', 'AI Sheets', 'AI Slides'])
+    expect(manager.list().map((t) => t.title)).toEqual(['EasyOffice', 'Sheets', 'Slides'])
   })
 
   it('assigns unique, monotonic tab ids', () => {

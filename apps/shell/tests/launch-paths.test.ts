@@ -6,7 +6,7 @@ describe('collectLaunchPaths', () => {
   it('collects supported argv files in order and removes duplicates', () => {
     expect(
       collectLaunchPaths(
-        ['EasyOffice.exe', 'first.docx', 'notes.rtf', 'second.xlsx', 'first.docx'],
+        ['EasyOffice.exe', 'first.docx', 'notes.pps', 'second.xlsx', 'first.docx'],
         undefined,
         () => true,
       ),
@@ -61,8 +61,18 @@ describe('collectLaunchPaths', () => {
 
   it('still drops a path nothing opens', () => {
     // a file that exists but is not a document the shell can route
-    expect(collectLaunchPaths(['EasyOffice.app', '/photo.png'], undefined, () => true)).toEqual([])
+    expect(collectLaunchPaths(['EasyOffice.app', '/photo.xyz'], undefined, () => true)).toEqual([])
     expect(collectLaunchPaths(['EasyOffice.app', '/notes.txt'], undefined, () => false)).toEqual([])
+  })
+
+  it('accepts the WPS Writer and other Word import formats from argv', () => {
+    expect(
+      collectLaunchPaths(
+        ['EasyOffice.app', '/tmp/report.wps', '/tmp/template.wpt', '/tmp/notes.rtf'],
+        undefined,
+        () => true,
+      ),
+    ).toEqual(['/tmp/report.wps', '/tmp/template.wpt', '/tmp/notes.rtf'])
   })
 
   it('collects argv and second-instance payload files without duplicates', () => {
@@ -87,26 +97,26 @@ describe('collectLaunchPaths', () => {
   it('falls back to the first existing unsupported argv file', () => {
     expect(
       collectLaunchPaths(
-        ['EasyOffice.exe', 'missing.doc', 'legacy.rtf'],
+        ['EasyOffice.exe', 'missing.doc', 'legacy.pps'],
         undefined,
-        (path) => path === 'legacy.rtf',
+        (path) => path === 'legacy.pps',
       ),
-    ).toEqual(['legacy.rtf'])
+    ).toEqual(['legacy.pps'])
     // .doc is no longer unsupported: an existing one is collected through the
     // docs route instead of the fallback
     expect(
       collectLaunchPaths(
-        ['EasyOffice.exe', 'legacy.doc', 'unsupported.rtf'],
+        ['EasyOffice.exe', 'legacy.doc', 'unsupported.pps'],
         undefined,
-        (path) => path === 'legacy.doc' || path === 'unsupported.rtf',
+        (path) => path === 'legacy.doc' || path === 'unsupported.pps',
       ),
     ).toEqual(['legacy.doc'])
     // .ppt converts through the slides route since the legacy importer landed
     expect(
       collectLaunchPaths(
-        ['EasyOffice.exe', 'legacy.ppt', 'unsupported.rtf'],
+        ['EasyOffice.exe', 'legacy.ppt', 'unsupported.pps'],
         undefined,
-        (path) => path === 'legacy.ppt' || path === 'unsupported.rtf',
+        (path) => path === 'legacy.ppt' || path === 'unsupported.pps',
       ),
     ).toEqual(['legacy.ppt'])
   })

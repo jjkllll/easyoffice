@@ -99,6 +99,7 @@ describe('recommend', () => {
     // the 14B measured far slower than estimated: the 8B becomes the pick
     const tuned = recommend(machine({ gpus: [rtx(8)], memoryGB: 32 }), LLM_CATALOG, {
       'qwen3-14b-q4km': 2,
+      'gemma-4-12b-it-q4km': 2,
     })
     expect(tuned.primary?.spec.id).toBe('qwen3-8b-q4km')
     expect(tuned.rejected.map((a) => a.spec.id)).toContain('qwen3-14b-q4km')

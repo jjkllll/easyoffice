@@ -83,6 +83,21 @@ contextBridge.exposeInMainWorld('imageApi', {
     ipcRenderer.on('image:ai-model-progress', handler)
     return () => ipcRenderer.removeListener('image:ai-model-progress', handler)
   },
+  /** a weight appeared or disappeared (also from the settings page) */
+  /** CPU fallback: main runs the graph natively and returns the alpha mask */
+  aiCutoutCpu: (payload: {
+    modelId: string
+    side: number
+    rgba: Uint8Array
+  }): Promise<{ mask: Uint8Array; side: number }> =>
+    ipcRenderer.invoke('local-models:matting-infer', payload),
+  /** stop a CPU matting run (the worker process is recycled) */
+  aiCutoutCancel: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('local-models:matting-cancel'),
+  onAiModelChanged: (listener: (id: string) => void): (() => void) => {
+    const handler = (_event: unknown, id: string): void => listener(id)
+    ipcRenderer.on('image:ai-model-changed', handler)
+    return () => ipcRenderer.removeListener('image:ai-model-changed', handler)
+  },
   /** a File dropped on the canvas -> its absolute path (sandboxed renderers get no .path) */
   pathForFile: (file: File): string => webUtils.getPathForFile(file),
   /** the shell hands a file to a freshly opened tab */
@@ -120,3 +135,8 @@ contextBridge.exposeInMainWorld('imageApi', {
 })
 
 contextBridge.exposeInMainWorld('macroApi', createMacroBridge(ipcRenderer))
+contextBridge.exposeInMainWorld('localModels', {
+  decisionReady: () => ipcRenderer.invoke('local-models:decision-ready'),
+  route: (input: unknown) => ipcRenderer.invoke('local-models:route', input),
+  routeLog: () => ipcRenderer.invoke('local-models:route-log'),
+})

@@ -105,6 +105,18 @@ export interface ToolDisplay {
   tree?: MindMapTreeNode
 }
 
+/** A handled pre-route result: finished without calling the main transport. */
+export interface PreRouteExecution {
+  output: string
+  summary?: string
+  isError?: boolean
+  mutated?: boolean
+  /** activity name shown in tool chips (defaults to decide) */
+  toolName?: string
+  /** app snapshot captured right before the mutation, for one-click rollback */
+  snapshotBefore?: unknown
+}
+
 /** outcome of one tool execution */
 export interface ToolExecution {
   /** result text fed back to the model */

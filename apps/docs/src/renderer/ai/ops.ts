@@ -309,7 +309,9 @@ function checkHex(value: unknown, where: string, field: string): string | null {
 }
 
 const isNumberOrNull = (v: unknown) =>
-  v === null || (typeof v === 'number' && Number.isFinite(v)) || resolveTwips(v) !== null || resolveTwips(v) !== null
+  v === null ||
+  (typeof v === 'number' && Number.isFinite(v)) ||
+  resolveTwips(v) !== null
 /** a present number must be positive; null (= clear) passes */
 const isPositiveOrNull = (v: unknown) =>
   v === null || (typeof v === 'number' && Number.isFinite(v) && v > 0)
@@ -371,7 +373,8 @@ function validateParagraphFields(op: Op, where: string): string | null {
   }
   if (
     op.lineSpacing !== undefined &&
-    !isNumberOrNull(op.lineSpacing) &&
+    op.lineSpacing !== null &&
+    !(typeof op.lineSpacing === 'number' && Number.isFinite(op.lineSpacing)) &&
     parseExactLineTwips(op.lineSpacing) === undefined
   ) {
     return `${where}: lineSpacing must be a multiple (e.g. 1.5), an exact positive length (e.g. "30pt"), or null`
@@ -461,19 +464,43 @@ function blockText(node: PmDocNode): string {
   return liveText(node)
 }
 
-function matchTarget(doc: PmDocNode, target: Target, sel: SelRange): TopBlock[] {
+function matchTarget(
+  doc: PmDocNode,
+  target: Target,
+  sel: SelRange,
+  styles?: AiStyleAccess,
+): TopBlock[] {
+  // A heading can be a docHeading node OR a styled paragraph/list item
+  // (Word's Heading 1 style); resolve the style's heading level once.
+  const styleHeadings = styles
+    ? new Map(
+        styles
+          .list()
+          .filter(
+            (s): s is typeof s & { headingLevel: number } =>
+              s.type === 'paragraph' && typeof s.headingLevel === 'number' && s.headingLevel > 0,
+          )
+          .map((s) => [s.styleId, s.headingLevel]),
+      )
+    : null
   return topLevelBlocks(doc).filter((b) => {
     if (target.blockIndexes && !target.blockIndexes.includes(b.index)) return false
+    const isDocHeading = b.node.type.name === 'docHeading'
+    const styleId = typeof b.node.attrs.styleId === 'string' ? b.node.attrs.styleId : ''
+    const styleLevel = styleId ? styleHeadings?.get(styleId) : undefined
+    const headingLevel = isDocHeading ? Number(b.node.attrs.level) : styleLevel
     if (target.nodeType === 'image') {
       if (b.node.type.name !== 'docProtected' || b.node.attrs.blockType !== 'image') return false
     } else if (target.nodeType === 'table') {
       if (b.node.type.name !== 'docTable') return false
+    } else if (target.nodeType === 'docHeading') {
+      if (!isDocHeading && styleLevel === undefined) return false
     } else if (target.nodeType && b.node.type.name !== target.nodeType) {
       return false
     }
     if (target.headingLevel !== undefined) {
-      if (b.node.type.name !== 'docHeading') return false
-      if (Number(b.node.attrs.level) !== target.headingLevel) return false
+      if (!isDocHeading && styleLevel === undefined) return false
+      if (headingLevel !== target.headingLevel) return false
     }
     if (target.containsText) {
       const text = blockText(b.node)
@@ -593,7 +620,7 @@ function applyParagraphPatch(
 ): OpResult {
   const { tr, ctx, sel } = env
   const target = targetOf(op)
-  const matched = matchTarget(tr.doc, target, sel)
+  const matched = matchTarget(tr.doc, target, sel, ctx.styles)
   const scoped = scopedRange(target, sel)
   if ('spaceBefore' in patch && !('spaceBeforeAuto' in patch)) patch.spaceBeforeAuto = false
   if ('spaceAfter' in patch && !('spaceAfterAuto' in patch)) patch.spaceAfterAuto = false
@@ -693,7 +720,7 @@ function applyFontRange(
 
 function runSetFont(op: Op, env: RunEnv): OpResult {
   const { tr, ctx, sel } = env
-  const matched = matchTarget(tr.doc, targetOf(op), sel)
+  const matched = matchTarget(tr.doc, targetOf(op), sel, ctx.styles)
   const boolKeys = present(op, Object.keys(BOOL_MARK_TYPES))
   const markPatch = buildTextMarkPatch(op)
   let changed = 0
@@ -757,7 +784,7 @@ function runStepIndent(op: Op, env: RunEnv): OpResult {
   const { tr, ctx, sel } = env
   const delta = Number(op.delta)
   const target = targetOf(op)
-  const matched = matchTarget(tr.doc, target, sel)
+  const matched = matchTarget(tr.doc, target, sel, ctx.styles)
   const scoped = scopedRange(target, sel)
   let changed = 0
   for (const b of matched) {
@@ -797,7 +824,7 @@ function runStepHangingIndent(op: Op, env: RunEnv): OpResult {
   const { tr, ctx, sel } = env
   const delta = Number(op.delta)
   const target = targetOf(op)
-  const matched = matchTarget(tr.doc, target, sel)
+  const matched = matchTarget(tr.doc, target, sel, ctx.styles)
   const scoped = scopedRange(target, sel)
   let changed = 0
   for (const b of matched) {
@@ -830,7 +857,7 @@ function runStepHangingIndent(op: Op, env: RunEnv): OpResult {
 function runSetHeadingLevel(op: Op, env: RunEnv): OpResult {
   const { tr, schema, ctx, sel } = env
   const level = Number(op.level)
-  const matched = matchTarget(tr.doc, targetOf(op), sel)
+  const matched = matchTarget(tr.doc, targetOf(op), sel, ctx.styles)
   let changed = 0
   let skippedProtected = 0
   for (const b of matched) {
@@ -856,7 +883,7 @@ function runSetOutlineLevel(op: Op, env: RunEnv): OpResult {
   const { tr, schema, ctx, sel } = env
   const level = Number(op.level)
   const target = targetOf(op)
-  const matched = matchTarget(tr.doc, target, sel)
+  const matched = matchTarget(tr.doc, target, sel, ctx.styles)
   const scoped = scopedRange(target, sel)
   let changed = 0
   let skippedProtected = 0
@@ -1006,7 +1033,9 @@ function runFindReplace(op: Op, env: RunEnv): OpResult {
   const replace = String(op.replace ?? '')
   const matchCase = op.matchCase !== false
   const needle = matchCase ? find : foldPerUnit(find)
-  const blocks = op.target ? matchTarget(tr.doc, targetOf(op), sel) : topLevelBlocks(tr.doc)
+  const blocks = op.target
+    ? matchTarget(tr.doc, targetOf(op), sel, env.ctx.styles)
+    : topLevelBlocks(tr.doc)
   const scoped = op.target ? scopedRange(targetOf(op), sel) : null
   const replacements: Array<{ from: number; to: number; marks: PmDocNode['marks'] }> = []
   const touchedIndexes = new Set<number>()
@@ -1151,7 +1180,9 @@ function runSetMatchedFont(op: Op, env: RunEnv): OpResult {
   const text = typeof op.text === 'string' ? op.text : null
   const matchCase = op.matchCase !== false
   const needle = text === null ? null : matchCase ? text : text.toLowerCase()
-  const blocks = op.target ? matchTarget(tr.doc, targetOf(op), sel) : topLevelBlocks(tr.doc)
+  const blocks = op.target
+    ? matchTarget(tr.doc, targetOf(op), sel, env.ctx.styles)
+    : topLevelBlocks(tr.doc)
   const scoped = op.target ? scopedRange(targetOf(op), sel) : null
   const boolKeys = present(op, Object.keys(BOOL_MARK_TYPES))
   const markPatch = buildTextMarkPatch(op)
@@ -1286,7 +1317,7 @@ function runMoveBlocks(op: Op, env: RunEnv): OpResult {
 
 function runSetList(op: Op, env: RunEnv): OpResult {
   const { tr, schema, ctx, sel } = env
-  const matched = matchTarget(tr.doc, targetOf(op), sel)
+  const matched = matchTarget(tr.doc, targetOf(op), sel, ctx.styles)
   const kind = op.kind === 'number' ? 'ordered' : 'bullet'
   const numId = ctx.numIds?.[kind] ?? null
   let changed = 0
@@ -1320,7 +1351,7 @@ function runSetList(op: Op, env: RunEnv): OpResult {
 
 function runClearList(op: Op, env: RunEnv): OpResult {
   const { tr, schema, ctx, sel } = env
-  const matched = matchTarget(tr.doc, targetOf(op), sel)
+  const matched = matchTarget(tr.doc, targetOf(op), sel, ctx.styles)
   let changed = 0
   let skippedProtected = 0
   for (const b of matched) {
@@ -1340,8 +1371,8 @@ function runClearList(op: Op, env: RunEnv): OpResult {
 }
 
 function runSetImageProperties(op: Op, env: RunEnv): OpResult {
-  const { tr, sel } = env
-  const matched = matchTarget(tr.doc, targetOf(op), sel)
+  const { tr, ctx, sel } = env
+  const matched = matchTarget(tr.doc, targetOf(op), sel, ctx.styles)
   let changed = 0
   for (const b of matched) {
     if (b.node.type.name !== 'docProtected' || b.node.attrs.blockType !== 'image') continue

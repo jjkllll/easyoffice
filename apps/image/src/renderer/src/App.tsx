@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   MIN_CROP_SIDE,
   applyRatio,
@@ -15,10 +15,10 @@ import { autoEnhance, isNeutral, NEUTRAL, type AdjustParams } from './adjust'
 import { AdjustPanel } from './AdjustPanel'
 import { FilterPanel } from './FilterPanel'
 import type { PixelImage } from './adjust'
-import { MarkPanel } from './MarkPanel'
+import { MarkPanel, type SectionId } from './MarkPanel'
 import { ImagePanel } from './ImagePanel'
-import { exifRows, readExif, type ExifSummary } from './exif'
-import { backendInUse, explainRunError, resetSession, segment } from './ai-cutout'
+import { readExif, type ExifSummary } from './exif'
+import { explainRunError, segmentOnCpu } from './ai-cutout'
 import { DEFAULT_MODEL_ID, MODELS, type ModelId } from '../../shared/ai-model'
 import { BatchDialog } from './BatchDialog'
 import { ShortcutsDialog } from './ShortcutsDialog'
@@ -52,6 +52,7 @@ import {
   removeNode,
   renderDocument,
   splitOps,
+  editAllowed,
   editsMask,
   isCanvasOp,
   maskAlphaFromCoverage,
@@ -73,7 +74,13 @@ import {
   SizeDialog,
   type ExportChoice,
 } from './dialogs'
-import { CROP_CURSOR, paintCropBox, pickCropHandle, resizeCrop, type CropHandle } from './crop-frame'
+import {
+  CROP_CURSOR,
+  paintCropBox,
+  pickCropHandle,
+  resizeCrop,
+  type CropHandle,
+} from './crop-frame'
 import { Icon } from './icons'
 import { TABS, ribbonGroups, type RibbonContext, type TabName } from './ribbon'
 import { IMAGE_COMMANDS, IMAGE_COMMAND_IDS } from './ai/commands'
@@ -128,6 +135,20 @@ const DRAG_MAX_SIDE = 1200
 
 export function App(): React.JSX.Element {
   const [tab, setTab] = useState<TabName>('开始')
+  /** the expanded 操作 section: app state, so leaving and returning keeps it */
+  const [markSection, setMarkSection] = useState<SectionId | null>('mark')
+
+  /**
+   * Tools are exclusive. Only the 标记/文字/贴纸 sections draw on the canvas;
+   * opening 裁剪 or 去背景 disarms the brush (it used to keep painting through a
+   * cutout, and the 标记 header then still read as "in use").
+   */
+  const openMarkSection = useCallback((section: SectionId | null) => {
+    setMarkSection(section)
+    if (section === 'mark') setMarkTool((current) => (current === 'none' ? 'paint' : current))
+    else if (section === 'text' || section === 'sticker') setMarkTool(section)
+    else setMarkTool('none')
+  }, [])
   const [autoSave, setAutoSave] = useState(false)
   const [file, setFile] = useState<Opened | null>(null)
   const [source, setSource] = useState<HTMLCanvasElement | null>(null)
@@ -226,6 +247,8 @@ export function App(): React.JSX.Element {
   )
   /** an AI cutout is running (the model takes seconds) */
   const [aiBusy, setAiBusy] = useState(false)
+  /** seconds the current run has been going: proves a long CPU pass is alive */
+  const [aiElapsed, setAiElapsed] = useState(0)
   /** the colour the eyedropper took, shown in the 去背景 section */
   const [pickedColor, setPickedColor] = useState<[number, number, number] | null>(null)
   /**
@@ -294,9 +317,7 @@ export function App(): React.JSX.Element {
     if (live.length > 0) {
       // the stroke being dragged must not also appear at its old place
       const shown =
-        movingTextIndex === null
-          ? live
-          : live.filter((_, index) => index !== movingTextIndex)
+        movingTextIndex === null ? live : live.filter((_, index) => index !== movingTextIndex)
       if (shown.length > 0) list.push({ kind: 'mark', strokes: shown })
     }
     return list
@@ -343,7 +364,6 @@ export function App(): React.JSX.Element {
     () => (layerDoc ? renderDocument(layerDoc, { scale: displayScale }) : null),
     [layerDoc, displayScale],
   )
-
 
   /** the crop frame in overlay-canvas pixels (the overlay is the preview size) */
   const cropBox = useMemo(() => {
@@ -467,6 +487,33 @@ export function App(): React.JSX.Element {
     [pushHistory],
   )
 
+  /**
+   * The active layer's lock, enforced. editAllowed() existed but nothing called
+   * it, so a locked layer still accepted every edit — the lock only changed the
+   * icon. 'alpha' edits change existing pixels, 'paint' adds new ones.
+   */
+  const activeLayerEditable = useCallback(
+    (kind: 'paint' | 'alpha' = 'paint'): boolean => {
+      const node = activeLayerId ? findNode(layers, activeLayerId) : null
+      if (!node) {
+        setStatus('先在「图层」里选一个图层')
+        return false
+      }
+      if (node.kind !== 'raster') {
+        setStatus('选中的是图层组，请选一个图像图层')
+        return false
+      }
+      if (editAllowed(node, kind)) return true
+      setStatus(
+        node.locked === 'position'
+          ? `「${node.name}」锁定了位置，不能移动`
+          : `「${node.name}」已锁定，先在图层面板点锁图标解锁`,
+      )
+      return false
+    },
+    [activeLayerId, layers],
+  )
+
   const applyOp = useCallback(
     (op: Op, label = describeOp(op)) => {
       // geometry is the document's, everything else belongs to the active layer
@@ -476,9 +523,12 @@ export function App(): React.JSX.Element {
         commit({ docOps: next }, label)
         return
       }
+      // paint/mark adds pixels (alpha lock permits it); every other pixel op
+      // rewrites existing ones
+      if (!activeLayerEditable(op.kind === 'mark' ? 'paint' : 'alpha')) return
       commit({ ops: [...committedRef.current.ops, op] }, label)
     },
-    [commit],
+    [activeLayerEditable, commit],
   )
 
   /** bake the live editor state into the stack row it belongs to */
@@ -764,56 +814,59 @@ export function App(): React.JSX.Element {
     setZoom(fitScale({ width: canvas.width, height: canvas.height }, measureStage(), 48))
   }, [])
 
-  const load = useCallback(
-    async (opened: Opened | null) => {
-      if (!opened) return
-      const image = new Image()
-      await new Promise<void>((resolve, reject) => {
-        image.onload = () => resolve()
-        image.onerror = () => reject(new Error('decode failed'))
-        image.src = opened.dataUrl
-      })
-      const canvas = document.createElement('canvas')
-      canvas.width = image.naturalWidth
-      canvas.height = image.naturalHeight
-      const ctx = canvas.getContext('2d')
-      if (!ctx) return
-      ctx.drawImage(image, 0, 0)
-      const backgroundLayer = rasterLayer(
-        canvas,
-        { width: canvas.width, height: canvas.height },
-        opened.name,
-      )
-      setLayers([backgroundLayer])
-      setActiveLayerId(backgroundLayer.id)
-      setSource(canvas)
-      setSourceSize({ width: canvas.width, height: canvas.height })
-      setOps([])
-      setDocOps([])
-      setAdjust({ ...NEUTRAL })
-      setFilterPreset('original')
-      setFilterStrength(100)
-      setStrokes([])
-      setUndoStack([])
-      setRedoStack([])
-      committedRef.current = {
-        ops: [],
-        adjust: { ...NEUTRAL },
-        filterPreset: 'original',
-        filterStrength: 100,
-        strokes: [],
-        layers: [backgroundLayer],
-        activeLayerId: backgroundLayer.id,
-        docOps: [],
-      }
-      setHistory([{ id: historyId.current++, label: `打开 ${opened.name}`, at: new Date().toLocaleTimeString() }])
-      setFile(opened)
-      setStatus('')
-      setExif(readExif(dataUrlBytes(opened.dataUrl)))
-      setZoom(fitScale({ width: canvas.width, height: canvas.height }, measureStage(), 48))
-    },
-    [],
-  )
+  const load = useCallback(async (opened: Opened | null) => {
+    if (!opened) return
+    const image = new Image()
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve()
+      image.onerror = () => reject(new Error('decode failed'))
+      image.src = opened.dataUrl
+    })
+    const canvas = document.createElement('canvas')
+    canvas.width = image.naturalWidth
+    canvas.height = image.naturalHeight
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.drawImage(image, 0, 0)
+    const backgroundLayer = rasterLayer(
+      canvas,
+      { width: canvas.width, height: canvas.height },
+      opened.name,
+    )
+    setLayers([backgroundLayer])
+    setActiveLayerId(backgroundLayer.id)
+    setSource(canvas)
+    setSourceSize({ width: canvas.width, height: canvas.height })
+    setOps([])
+    setDocOps([])
+    setAdjust({ ...NEUTRAL })
+    setFilterPreset('original')
+    setFilterStrength(100)
+    setStrokes([])
+    setUndoStack([])
+    setRedoStack([])
+    committedRef.current = {
+      ops: [],
+      adjust: { ...NEUTRAL },
+      filterPreset: 'original',
+      filterStrength: 100,
+      strokes: [],
+      layers: [backgroundLayer],
+      activeLayerId: backgroundLayer.id,
+      docOps: [],
+    }
+    setHistory([
+      {
+        id: historyId.current++,
+        label: `打开 ${opened.name}`,
+        at: new Date().toLocaleTimeString(),
+      },
+    ])
+    setFile(opened)
+    setStatus('')
+    setExif(readExif(dataUrlBytes(opened.dataUrl)))
+    setZoom(fitScale({ width: canvas.width, height: canvas.height }, measureStage(), 48))
+  }, [])
 
   const measureStage = (): Size => {
     const stage = stageRef.current
@@ -865,7 +918,9 @@ export function App(): React.JSX.Element {
     setDialog('export')
     await new Promise((resolve) => setTimeout(resolve, 0))
     setExportCanvas(
-      layerDoc ? renderDocument(layerDoc, { scale: 1 }) : renderOps(source, sourceSize, effectiveOps),
+      layerDoc
+        ? renderDocument(layerDoc, { scale: 1 })
+        : renderOps(source, sourceSize, effectiveOps),
     )
   }, [effectiveOps, layerDoc, source, sourceSize])
 
@@ -913,10 +968,24 @@ export function App(): React.JSX.Element {
     (point: MarkPoint): Stroke => ({
       tool: markTool,
       // a placed object paints with its own colour/size/opacity, not the pen's
-      color: markTool === 'text' ? textStyle.color : markTool === 'sticker' ? stickerStyle.color : markColor,
-      size: markTool === 'text' ? textStyle.size : markTool === 'sticker' ? stickerStyle.size : markSize,
+      color:
+        markTool === 'text'
+          ? textStyle.color
+          : markTool === 'sticker'
+            ? stickerStyle.color
+            : markColor,
+      size:
+        markTool === 'text'
+          ? textStyle.size
+          : markTool === 'sticker'
+            ? stickerStyle.size
+            : markSize,
       opacity:
-        markTool === 'text' ? textStyle.opacity : markTool === 'sticker' ? stickerStyle.opacity : markOpacity,
+        markTool === 'text'
+          ? textStyle.opacity
+          : markTool === 'sticker'
+            ? stickerStyle.opacity
+            : markOpacity,
       points: [point],
       ...(markTool === 'text' ? { text: markText } : {}),
       ...(markTool === 'sticker' ? { sticker: markSticker } : {}),
@@ -973,9 +1042,7 @@ export function App(): React.JSX.Element {
           mask.alpha,
           reveals ? 255 : 0,
         )
-        setLayers((current) =>
-          updateNode(current, active.id, { mask: { ...mask, alpha } }),
-        )
+        setLayers((current) => updateNode(current, active.id, { mask: { ...mask, alpha } }))
         pushHistory('蒙版标记')
         setDraftStroke(null)
         return
@@ -1011,10 +1078,14 @@ export function App(): React.JSX.Element {
       if (!ctx) return
       ctx.clearRect(0, 0, layer.width, layer.height)
       const anchor = moving.origin.points[0] ?? { x: 0, y: 0 }
-      drawStroke(ctx, {
-        ...moving.origin,
-        points: [{ x: anchor.x + dx, y: anchor.y + dy }],
-      }, processed ?? undefined)
+      drawStroke(
+        ctx,
+        {
+          ...moving.origin,
+          points: [{ x: anchor.x + dx, y: anchor.y + dy }],
+        },
+        processed ?? undefined,
+      )
     },
     [processed],
   )
@@ -1063,23 +1134,33 @@ export function App(): React.JSX.Element {
   }, [applyOp, cropRect, docSize])
 
   /** the eyedropper took a press: keep the colour that is under it */
-  const pickColorAt = useCallback(
-    (event: React.PointerEvent<HTMLCanvasElement>) => {
-      const canvas = canvasRef.current
-      const ctx = canvas?.getContext('2d')
-      if (!canvas || !ctx) return
-      const box = canvas.getBoundingClientRect()
-      const x = Math.round(((event.clientX - box.left) / box.width) * canvas.width)
-      const y = Math.round(((event.clientY - box.top) / box.height) * canvas.height)
-      if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return
-      const [r, g, b] = ctx.getImageData(x, y, 1, 1).data
-      setPickedColor([r ?? 0, g ?? 0, b ?? 0])
-      setPicking(false)
-    },
-    [],
-  )
+  const pickColorAt = useCallback((event: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) return
+    const box = canvas.getBoundingClientRect()
+    const x = Math.round(((event.clientX - box.left) / box.width) * canvas.width)
+    const y = Math.round(((event.clientY - box.top) / box.height) * canvas.height)
+    if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return
+    const [r, g, b] = ctx.getImageData(x, y, 1, 1).data
+    setPickedColor([r ?? 0, g ?? 0, b ?? 0])
+    setPicking(false)
+  }, [])
 
   // every known model's presence on disk, and any download in flight
+  useEffect(() => {
+    if (!aiBusy) {
+      setAiElapsed(0)
+      return
+    }
+    const started = Date.now()
+    const timer = window.setInterval(
+      () => setAiElapsed(Math.floor((Date.now() - started) / 1000)),
+      1000,
+    )
+    return () => window.clearInterval(timer)
+  }, [aiBusy])
+
   const refreshModels = useCallback(async () => {
     const list = await window.imageApi.aiModelStatus()
     setModelStates(
@@ -1091,7 +1172,12 @@ export function App(): React.JSX.Element {
 
   useEffect(() => {
     void refreshModels()
-    return window.imageApi.onAiModelProgress((progress) => {
+    // a weight deleted from the settings page (or re-downloaded there) changes
+    // the file under every cached ONNX session, so both must go
+    const offChanged = window.imageApi.onAiModelChanged(() => {
+      void refreshModels()
+    })
+    const offProgress = window.imageApi.onAiModelProgress((progress) => {
       if (progress.done) {
         setModelProgress(null)
         void refreshModels()
@@ -1099,6 +1185,10 @@ export function App(): React.JSX.Element {
       }
       setModelProgress({ received: progress.received, total: progress.total })
     })
+    return () => {
+      offChanged()
+      offProgress()
+    }
   }, [refreshModels])
 
   const downloadModel = useCallback(async () => {
@@ -1114,37 +1204,125 @@ export function App(): React.JSX.Element {
   }, [modelId, refreshModels])
 
   const deleteModel = useCallback(async () => {
-    resetSession()
     await window.imageApi.aiModelDelete(modelId)
     await refreshModels()
     setStatus('模型已删除')
   }, [modelId, refreshModels])
 
-  /** AI 去背景: run the chosen weight locally, commit its mask as one undoable step */
+  /**
+   * AI 去背景: run the chosen weight locally, commit its mask as one undoable step.
+   *
+   * The op is layer-local (like every pixel op), so it only shows if the layer
+   * being edited actually holds the picture. Selecting a group row, a hidden
+   * layer or an empty one used to make the run "succeed" with nothing changing;
+   * the guard below moves the edit to the layer that has pixels instead.
+   */
   const aiCutout = useCallback(async () => {
     if (!source || aiBusy) return
+    // a live brush stroke would land on top of the mask; the cutout owns the canvas
+    setMarkTool('none')
+    // captured for the nested run (TS drops the outer narrowing inside it)
+    const src = source
     if (!modelStates[modelId]?.downloaded) {
       setStatus('先下载去背景模型')
       return
     }
-    setAiBusy(true)
-    try {
-      const bytes = await window.imageApi.aiModelBytes(modelId)
-      if (!bytes) {
-        setStatus('读取模型失败，请重新下载')
-        return
-      }
-      const mask = await segment(bytes, source, modelId)
-      applyOp({ kind: 'aiCutout', mask: mask.data, width: mask.width, height: mask.height }, 'AI 去背景')
-      setStatus(`AI 去背景完成（${backendInUse()}）`)
-    } catch (error) {
-      // the status bar truncates; the console keeps the whole reason
-      console.error('[ai-cutout]', error)
-      setStatus(`AI 去背景失败：${explainRunError(error)}`)
-    } finally {
-      setAiBusy(false)
+    // where the pixels are: the active raster layer, else the first one that has a source
+    const activeNode = findNode(layers, activeLayerId ?? '')
+    const target =
+      activeNode && activeNode.kind === 'raster' && activeNode.source
+        ? activeNode
+        : (layers.find((node) => node.kind === 'raster' && node.source) ?? null)
+    if (!target) {
+      setStatus('没有可去背景的图层')
+      return
     }
-  }, [aiBusy, applyOp, modelId, modelStates, source])
+    if (!editAllowed(target, 'alpha')) {
+      setStatus(
+        target.locked === 'position'
+          ? `「${target.name}」锁定了位置，去掉背景会改变像素，请先解锁`
+          : `「${target.name}」已锁定，先在图层面板点锁图标解锁`,
+      )
+      return
+    }
+    if (target.id !== activeLayerId) {
+      switchLayer(target.id)
+      setStatus('已切换到有图的图层，正在去背景…')
+      // the ops list swaps with the layer on the next render, so start after it
+      window.setTimeout(() => void runCutout(), 0)
+      return
+    }
+    await runCutout()
+
+    async function runCutout(): Promise<void> {
+      setAiBusy(true)
+      // in scope for the failure line below: a short file is its own diagnosis
+      let bytes: Uint8Array | null = null
+      try {
+        bytes = await window.imageApi.aiModelBytes(modelId)
+        if (!bytes) {
+          setStatus(`读取模型失败（${modelId} 文件不存在），请重新下载`)
+          return
+        }
+        if (bytes.byteLength < 1024 * 1024) {
+          setStatus(`模型文件不完整（${Math.round(bytes.byteLength / 1024)} KB），请重新下载`)
+          return
+        }
+        // the model runs natively in the main-process worker: no renderer ONNX,
+        // no GPU dependency, and a 320² CPU pass takes a couple of seconds
+        setStatus(`正在识别（${modelId}）…`)
+        const mask = await segmentOnCpu(src, modelId)
+        // an all-opaque mask means the model produced nothing usable (wrong file,
+        // wrong input size): say so instead of reporting success
+        let sum = 0
+        for (let i = 0; i < mask.data.length; i += 1) sum += mask.data[i] ?? 0
+        const coverage = sum / (mask.data.length * 255)
+        if (coverage > 0.98) {
+          setStatus('模型没有给出有效遮罩（请确认下载的模型文件正确）')
+          return
+        }
+        if (coverage < 0.02) {
+          // MODNet is trained on people; a product shot makes it return "no subject",
+          // and applying that mask would erase the whole picture
+          setStatus(
+            `模型没有在画面里找到主体（${modelId} 只识别人像，请改用 BiRefNet lite，或先用「取色去背景」）`,
+          )
+          return
+        }
+        applyOp(
+          { kind: 'aiCutout', mask: mask.data, width: mask.width, height: mask.height },
+          'AI 去背景',
+        )
+        setStatus(`AI 去背景完成（${modelId} · 保留 ${Math.round((1 - coverage) * 100)}%）`)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        if (/已取消|取消/.test(message)) {
+          setStatus('已取消 AI 去背景')
+          return
+        }
+        // the status bar truncates; the console keeps the whole reason
+        console.error('[ai-cutout]', error)
+        if (/protobuf parsing failed|ERROR_CODE: 7|Can't create a session/i.test(String(error))) {
+          // the weight on disk is damaged: remove it so a re-download can succeed
+          await window.imageApi.aiModelDelete(modelId).catch(() => undefined)
+          void refreshModels()
+          setStatus(`${modelId} 的模型文件已损坏，已删除，请重新下载`)
+          return
+        }
+        setStatus(
+          `AI 去背景失败（${modelId} · ${Math.round((bytes?.byteLength ?? 0) / 1024 / 1024)} MB）：${explainRunError(error)}`,
+        )
+      } finally {
+        setAiBusy(false)
+      }
+    }
+  }, [aiBusy, applyOp, modelId, modelStates, source, layers, activeLayerId, switchLayer])
+
+  /** Stop a running AI cutout (the CPU worker is recycled by the main process). */
+  const cancelAiCutout = useCallback(() => {
+    void window.imageApi.aiCutoutCancel().catch(() => undefined)
+    setStatus('正在取消…')
+  }, [])
 
   /**
    * 抠图: remove everything within `tolerance` of the colour the eyedropper took.
@@ -1199,6 +1377,9 @@ export function App(): React.JSX.Element {
         // still works through the element's own move events
       }
       const point = markPoint(event)
+      // a section that owns the canvas elsewhere (crop / cutout) disarms drawing
+      if (markTool === 'none') return
+      if (!activeLayerEditable(markTool === 'paint' ? 'paint' : 'alpha')) return
       if (markTool === 'sticker') {
         commitStroke(newStroke(point))
         return
@@ -1367,10 +1548,7 @@ export function App(): React.JSX.Element {
     pushHistory('滤镜强度')
   }, [filterPreset, filterStrength, pushHistory, pushUndo])
 
-  const rotate = useCallback(
-    (turns: 1 | 2 | 3) => applyOp({ kind: 'rotate', turns }),
-    [applyOp],
-  )
+  const rotate = useCallback((turns: 1 | 2 | 3) => applyOp({ kind: 'rotate', turns }), [applyOp])
   const flip = useCallback(
     (axis: 'horizontal' | 'vertical') => applyOp({ kind: 'flip', axis }),
     [applyOp],
@@ -1619,7 +1797,7 @@ export function App(): React.JSX.Element {
       walk(bakeActiveLayer(), 0)
       return rows
     },
-    layerCommand: async (action, options) => {
+    layerCommand: async (action) => {
       switch (action) {
         case 'new':
           addLayer()
@@ -1662,7 +1840,11 @@ export function App(): React.JSX.Element {
         case 'maskToggle': {
           const active = bakeActiveLayer().find((node) => node.id === activeLayerId)
           if (!active || active.kind !== 'raster') return '当前层不是像素图层'
-          if (action === 'maskToggle' || (action === 'maskAdd' && !active.mask) || (action === 'maskDelete' && active.mask)) {
+          if (
+            action === 'maskToggle' ||
+            (action === 'maskAdd' && !active.mask) ||
+            (action === 'maskDelete' && active.mask)
+          ) {
             toggleMask()
           }
           return active.mask ? '蒙版已处理' : '蒙版已添加'
@@ -1814,7 +1996,11 @@ export function App(): React.JSX.Element {
           return addGroup()
         case 'ungroup':
           return activeLayerId
-            ? commitLayers(moveOutOfGroup(bakeActiveLayer(), activeLayerId), activeLayerId, '移出组')
+            ? commitLayers(
+                moveOutOfGroup(bakeActiveLayer(), activeLayerId),
+                activeLayerId,
+                '移出组',
+              )
             : undefined
         case 'mergeDown':
           return mergeDown()
@@ -2013,10 +2199,17 @@ export function App(): React.JSX.Element {
           className="image-stage"
           ref={stageRef}
           onWheel={onWheel}
-          onDoubleClick={() => setZoom((current) => (Math.abs(current - 1) < 0.01 ? fitScale(docSize, measureStage(), 48) : 1))}
+          onDoubleClick={() =>
+            setZoom((current) =>
+              Math.abs(current - 1) < 0.01 ? fitScale(docSize, measureStage(), 48) : 1,
+            )
+          }
         >
           {source ? (
-            <div className="image-paper" style={{ width: docSize.width * zoom, height: docSize.height * zoom }}>
+            <div
+              className="image-paper"
+              style={{ width: docSize.width * zoom, height: docSize.height * zoom }}
+            >
               <div className="image-canvas-stack">
                 <canvas
                   ref={canvasRef}
@@ -2066,15 +2259,15 @@ export function App(): React.JSX.Element {
                   ? '图层'
                   : page === 'history'
                     ? '历史'
-                  : page === 'adjust'
-                    ? '调整'
-                    : page === 'filters'
-                      ? '滤镜'
-                      : page === 'mark'
-                        ? '操作'
-                        : page === 'image'
-                          ? '图像'
-                          : '信息'}
+                    : page === 'adjust'
+                      ? '调整'
+                      : page === 'filters'
+                        ? '滤镜'
+                        : page === 'mark'
+                          ? '操作'
+                          : page === 'image'
+                            ? '图像'
+                            : '信息'}
               </button>
             ))}
           </div>
@@ -2092,7 +2285,9 @@ export function App(): React.JSX.Element {
               onMergeDown={mergeDown}
               onMergeVisible={mergeVisible}
               onFlatten={flattenImage}
-              onUp={() => activeLayerId && setLayers((current) => moveNode(current, activeLayerId, 'up'))}
+              onUp={() =>
+                activeLayerId && setLayers((current) => moveNode(current, activeLayerId, 'up'))
+              }
               onDown={() =>
                 activeLayerId && setLayers((current) => moveNode(current, activeLayerId, 'down'))
               }
@@ -2108,9 +2303,13 @@ export function App(): React.JSX.Element {
               onToggleMask={toggleMask}
               onToggleCollapsed={(id) =>
                 setLayers((current) =>
-                  updateNode(current, id, (findNode(current, id)?.kind === 'group'
-                    ? { collapsed: !(findNode(current, id) as { collapsed: boolean }).collapsed }
-                    : {}) as never),
+                  updateNode(
+                    current,
+                    id,
+                    (findNode(current, id)?.kind === 'group'
+                      ? { collapsed: !(findNode(current, id) as { collapsed: boolean }).collapsed }
+                      : {}) as never,
+                  ),
                 )
               }
               onRename={(id, name) => patchLayer(id, { name })}
@@ -2138,6 +2337,8 @@ export function App(): React.JSX.Element {
           )}
           {sideTab === 'mark' && (
             <MarkPanel
+              openSection={markSection}
+              onOpenSection={openMarkSection}
               tool={markTool}
               shape={markShape}
               paint={markPaint}
@@ -2187,6 +2388,8 @@ export function App(): React.JSX.Element {
                 modelStates,
                 modelProgress,
                 aiBusy,
+                aiElapsed,
+                onAiCancel: cancelAiCutout,
                 onModelPick: setModelId,
                 onModelDownload: () => void downloadModel(),
                 onModelDelete: () => void deleteModel(),
@@ -2216,7 +2419,6 @@ export function App(): React.JSX.Element {
             </ol>
           )}
         </aside>
-
       </div>
 
       <div className="image-status">
@@ -2226,7 +2428,9 @@ export function App(): React.JSX.Element {
             {docSize.width} × {docSize.height} · {file ? formatBytes(file.size) : ''}
           </span>
         )}
-        {displayScale < 1 && <span className="image-status-proxy">预览 {Math.round(displayScale * 100)}%</span>}
+        {displayScale < 1 && (
+          <span className="image-status-proxy">预览 {Math.round(displayScale * 100)}%</span>
+        )}
         {/* the transient message: download failures, AI errors, "模型已就绪". It
             used to be stored and never rendered, so a failed action looked like a
             no-op — which is exactly how the first AI run was misread. */}
@@ -2235,7 +2439,12 @@ export function App(): React.JSX.Element {
           <button type="button" className="image-zoom-btn" onClick={fit} disabled={!source}>
             适应窗口
           </button>
-          <button type="button" className="image-zoom-btn" onClick={() => setZoom(1)} disabled={!source}>
+          <button
+            type="button"
+            className="image-zoom-btn"
+            onClick={() => setZoom(1)}
+            disabled={!source}
+          >
             100%
           </button>
           <input
@@ -2267,10 +2476,7 @@ export function App(): React.JSX.Element {
               docSize.width * 0.32,
             )
             if (placed.length === 0) return
-            commit(
-              { strokes: [...committedRef.current.strokes, ...placed] },
-              '添加签名',
-            )
+            commit({ strokes: [...committedRef.current.strokes, ...placed] }, '添加签名')
           }}
         />
       )}
@@ -2317,8 +2523,6 @@ export function App(): React.JSX.Element {
           }}
         />
       )}
-
-
     </div>
   )
 }

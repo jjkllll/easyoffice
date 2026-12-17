@@ -775,6 +775,11 @@ const projectApi: ProjectApi = {
   deleteChat: (args) => ipcRenderer.invoke('project:deleteChat', args),
 }
 contextBridge.exposeInMainWorld('projectApi', projectApi)
+contextBridge.exposeInMainWorld('localModels', {
+  decisionReady: () => ipcRenderer.invoke('local-models:decision-ready'),
+  route: (input: unknown) => ipcRenderer.invoke('local-models:route', input),
+  routeLog: () => ipcRenderer.invoke('local-models:route-log'),
+})
 
 // open documents dragged from the OS onto this tab as a new shell tab
 installDropOpenBridge()
