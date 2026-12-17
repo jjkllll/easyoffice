@@ -4,7 +4,7 @@ Free code signing provided by [SignPath.io](https://signpath.io/), certificate b
 
 ## Scope
 
-EasyOffice releases its Windows NSIS installer (`EasyOffice Setup <version>.exe`) through the
+EasyOffice releases its Windows NSIS installer (`EasyOffice.Setup.<version>.exe`; built locally with spaces in the filename) through the
 GitHub Actions release workflow in `.github/workflows/release.yml`. The installer is built from a
 tagged commit in this public repository, uploaded to SignPath, signed, and downloaded back. The
 SignPath artifact configuration slug is `windows-nsis`.

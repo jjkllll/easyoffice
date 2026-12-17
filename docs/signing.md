@@ -8,7 +8,7 @@ certificate is needed while the project stays Apache-2.0 and public.
 
 | Artifact | Today | With SignPath |
 |---|---|---|
-| `EasyOffice Setup <version>.exe` (NSIS) | unsigned | signed in CI after upload |
+| `EasyOffice.Setup.<version>.exe` (NSIS) | unsigned | signed in CI after upload |
 | `EasyOffice.exe` / uninstaller / `elevate.exe` | unsigned (inside the installer) | unchanged — the NSIS installer carries the payload |
 | `native/xlsx-sidecar.exe`, `native/win-clipboard-helper.exe`, `ocr/win-ocr.exe` | unsigned | requires a second artifact configuration if you want them signed individually |
 
@@ -42,6 +42,6 @@ a single `.exe` artifact.
 - SmartScreen shows "unknown publisher": More info -> Run anyway. The installer
   is unsigned, not tampered with.
 - Verify the download against `SHA256SUMS.txt` from the same workflow run.
-- Verify provenance (needs `gh`): `gh attestation verify "EasyOffice Setup <version>.exe" --repo <owner>/<repo>`.
+- Verify provenance (needs `gh`): `gh attestation verify "EasyOffice.Setup.<version>.exe" --repo <owner>/<repo>`.
 - Do not enable `EASYOFFICE_UPDATE_URL` before signing: an unsigned update is
   refused by more machines than an unsigned first install.
