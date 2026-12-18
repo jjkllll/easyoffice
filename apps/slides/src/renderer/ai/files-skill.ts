@@ -1,4 +1,5 @@
 import type { AgentSkill } from '@easyoffice/agent-core'
+import { ATTACHMENTS_GUIDE } from '@easyoffice/agent-core'
 import type { AttachmentMeta } from '../../shared/ipc'
 import { ATTACHMENT_IMAGE_EXTS } from '../../shared/ipc'
 import { t } from '../i18n/locale'
@@ -11,13 +12,6 @@ import { t } from '../i18n/locale'
  */
 
 const READ_CHUNK_CHARS = 24_000
-
-const FILES_SYSTEM_PROMPT = `## Attachments
-The user may attach local files to the conversation (see the "attachment list" in each turn's context).
-- When the user's request involves attachment content, read it with read_attachment first, then answer or generate; don't guess content from file names.
-- Long files are read in pages: the result gives the total character count and the current range; to continue, set offset to the previous chunk's end position.
-- Image attachments (png/jpg/gif/webp) were already sent as images with the user message — just look at them; read_attachment is only for text attachments. To PLACE an attached image on a slide, call insert_web_image (or replace_image) with url=attachment://<file name> so the original file is embedded as-is — never recreate it with generate_image.
-- When there are no attachments or they are irrelevant to the request, don't call read_attachment.`
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes}B`
@@ -32,7 +26,7 @@ export function createFilesSkill(
 ): AgentSkill {
   return {
     id: 'files',
-    systemPrompt: FILES_SYSTEM_PROMPT,
+    systemPrompt: '',
     tools: [
       {
         name: 'read_attachment',
@@ -55,7 +49,11 @@ export function createFilesSkill(
       const list = getAttachments()
       if (list.length === 0) return ''
       const lines = list.map((a, i) => `${i} | ${a.name} | .${a.ext} | ${formatSize(a.sizeBytes)}`)
-      return `Attachment list (index | file name | type | size):\n${lines.join('\n')}`
+      return (
+        `${ATTACHMENTS_GUIDE}\n` +
+        '- To place an attached image on a slide, call insert_web_image (or replace_image) with url=attachment://<file name> so the original file is embedded as-is — never recreate it with generate_image.\n\n' +
+        `Attachment list (index | file name | type | size):\n${lines.join('\n')}`
+      )
     },
     executeTool: async (call) => {
       if (call.name !== 'read_attachment') {

@@ -16,6 +16,15 @@ export type SkillRisk = 'read' | 'write' | 'destructive'
 /** What has to be true before the skill can appear as a candidate. */
 export type SkillNeeds = 'selection' | 'document' | 'workbook' | 'pdfopen' | 'image'
 
+/** Upper bound on the user text sent to the decision model (keeps its request light). */
+export const DECISION_STATE_MAX_CHARS = 512
+
+/** The state string for /v1/systemone, or null when the request is too long/empty for a quick route. */
+export function decisionState(intent: string): string | null {
+  const state = intent.trim()
+  return state.length > 0 && state.length <= DECISION_STATE_MAX_CHARS ? state : null
+}
+
 export interface SkillSpec {
   id: string
   app: SkillApp
@@ -31,6 +40,8 @@ export interface SkillSpec {
   capability?: string
   /** ops this skill is made of, for the ops executor */
   ops?: Array<Record<string, unknown>>
+  /** false: not a local quick-match candidate (handled by the main LLM's normal tools) */
+  local?: boolean
 }
 
 /**
@@ -71,17 +82,38 @@ export const SKILL_PACKS: readonly SkillSpec[] = [
     capability: 'docs.ops@1',
   },
   {
+    id: 'docs.text.format',
+    app: 'docs',
+    label: '设置文字样式',
+    when: '用户要求把选中文字或指定段落加粗、斜体、下划线、删除线或改成某种颜色（不涉及字体、字号、行距）',
+    exec: 'ops',
+    risk: 'write',
+    needs: ['document'],
+    capability: 'docs.ops@1',
+  },
+  {
+    id: 'docs.find-replace',
+    app: 'docs',
+    label: '查找并替换',
+    when: '用户要求把文档中明确给出的某段文字统一替换成另一段（如“把甲方改成乙方”）',
+    exec: 'ops',
+    risk: 'write',
+    needs: ['document'],
+    capability: 'docs.ops@1',
+  },
+  {
     id: 'docs.apply-style',
     app: 'docs',
     label: '套用段落样式',
-    when: '用户要求套用标题/正文等样式，或做周报、公文这类整体排版',
-    exec: 'macro',
+    when: '用户明确要求套用文档中已有的命名段落样式（如“标题 1”“正文”），并说明选区或全文范围',
+    exec: 'ops',
     risk: 'write',
     needs: ['document'],
     capability: 'docs.ops@1',
   },
   {
     id: 'docs.batch-pdf',
+    local: false,
     app: 'docs',
     label: '批量转 PDF',
     when: '用户要求把一个文件夹里的文档批量转成 PDF',
@@ -91,6 +123,7 @@ export const SKILL_PACKS: readonly SkillSpec[] = [
   },
   {
     id: 'docs.polish',
+    local: false,
     app: 'docs',
     label: '润色文字',
     when: '用户要求改写、润色、调整语气或缩写/扩写文字（需要生成内容）',
@@ -119,12 +152,72 @@ export const SKILL_PACKS: readonly SkillSpec[] = [
     needs: ['workbook'],
     capability: 'sheets.ops@1',
   },
+  {
+    id: 'sheets.text.format',
+    app: 'sheets',
+    label: '设置文字格式',
+    when: '用户要求对选定区域加粗、斜体、下划线、删除线或改文字颜色/字号',
+    exec: 'ops',
+    risk: 'write',
+    needs: ['workbook'],
+    capability: 'sheets.ops@1',
+  },
+  {
+    id: 'sheets.number-format',
+    app: 'sheets',
+    label: '设置数字格式',
+    when: '用户要求把选定区域设为百分比、货币、千分位、小数或日期格式',
+    exec: 'ops',
+    risk: 'write',
+    needs: ['workbook'],
+    capability: 'sheets.ops@1',
+  },
+  {
+    id: 'sheets.alignment',
+    app: 'sheets',
+    label: '设置对齐/换行',
+    when: '用户要求把选定区域左/右/居中对齐、垂直对齐或自动换行',
+    exec: 'ops',
+    risk: 'write',
+    needs: ['workbook'],
+    capability: 'sheets.ops@1',
+  },
+  {
+    id: 'sheets.find-replace',
+    app: 'sheets',
+    label: '查找替换',
+    when: '用户要求把某个明确范围里的指定文字替换成另一段',
+    exec: 'ops',
+    risk: 'write',
+    needs: ['workbook'],
+    capability: 'sheets.ops@1',
+  },
   // ── pdf ─────────────────────────────────────────────────────────────
   {
     id: 'pdf.rotate-all',
     app: 'pdf',
     label: '旋转所有页面',
     when: '用户要求把 PDF 所有页面旋转 90/180 度',
+    exec: 'ops',
+    risk: 'write',
+    needs: ['pdfopen'],
+    capability: 'pdf.ops@1',
+  },
+  {
+    id: 'pdf.rotate-pages',
+    app: 'pdf',
+    label: '旋转指定页面',
+    when: '用户要求把 PDF 的当前页、指定页号或页范围旋转 90/180 度',
+    exec: 'ops',
+    risk: 'write',
+    needs: ['pdfopen'],
+    capability: 'pdf.ops@1',
+  },
+  {
+    id: 'pdf.delete-pages',
+    app: 'pdf',
+    label: '删除指定页面',
+    when: '用户明确要求删除 PDF 的当前页、指定页号或页范围（可撤销）',
     exec: 'ops',
     risk: 'write',
     needs: ['pdfopen'],
@@ -210,6 +303,7 @@ export const SKILL_PACKS: readonly SkillSpec[] = [
   },
   {
     id: 'slides.page.duplicate',
+    local: false,
     app: 'slides',
     label: '复制页面',
     when: '复制当前页或第 N 页',
@@ -219,6 +313,7 @@ export const SKILL_PACKS: readonly SkillSpec[] = [
   },
   {
     id: 'slides.page.delete',
+    local: false,
     app: 'slides',
     label: '删除页面',
     when: '删除当前页或指定页',
@@ -273,6 +368,7 @@ export const SKILL_PACKS: readonly SkillSpec[] = [
   },
   {
     id: 'slides.style.list',
+    local: false,
     app: 'slides',
     label: '列出样式模板',
     when: '查看已保存的演示文稿样式模板',
@@ -282,6 +378,7 @@ export const SKILL_PACKS: readonly SkillSpec[] = [
   },
   {
     id: 'slides.style.save',
+    local: false,
     app: 'slides',
     label: '保存样式模板',
     when: '把当前演示文稿的风格保存为模板',
@@ -291,6 +388,7 @@ export const SKILL_PACKS: readonly SkillSpec[] = [
   },
   {
     id: 'slides.deck.generate',
+    local: false,
     app: 'slides',
     label: '生成演示文稿',
     when: '根据主题制作整份文稿，或新增带内容的页面',
@@ -300,6 +398,7 @@ export const SKILL_PACKS: readonly SkillSpec[] = [
   },
   {
     id: 'slides.page.redesign',
+    local: false,
     app: 'slides',
     label: '重做页面',
     when: '重新设计某一页的版式或内容',
@@ -309,6 +408,7 @@ export const SKILL_PACKS: readonly SkillSpec[] = [
   },
   {
     id: 'slides.media.generate',
+    local: false,
     app: 'slides',
     label: '生成图片',
     when: '为幻灯片生成插图、背景或图标',
@@ -318,6 +418,7 @@ export const SKILL_PACKS: readonly SkillSpec[] = [
   },
   {
     id: 'slides.media.analyze',
+    local: false,
     app: 'slides',
     label: '分析媒体',
     when: '分析图片、音频或视频内容',
@@ -346,8 +447,11 @@ export function candidateSkills(
     image: context.hasImage !== false,
   }
   return SKILL_PACKS.filter(
-    (skill) => skill.app === app && (skill.needs ?? []).every((need) => satisfied[need]),
-  )
+    (skill) =>
+      skill.app === app &&
+      skill.local !== false &&
+      (skill.needs ?? []).every((need) => satisfied[need]),
+  ).slice(0, 10)
 }
 
 /** The option list the decision model sees: label + when, plus an escape hatch. */

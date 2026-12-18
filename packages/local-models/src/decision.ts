@@ -4,12 +4,40 @@ import { assessModel, budgetFor, speedClassOf } from './recommend'
 /**
  * Decision models are a separate catalogue because they are chosen for a
  * different job: low latency and reliable structured output, not world
- * knowledge. It ships EMPTY on purpose — a row needs a verified repository, GGUF
- * file name, license and sha256, and inventing one would produce a download
- * that 404s. Imported GGUF files and the language catalogue can still be used
- * as the decision model from the settings page.
+ * knowledge. Both rows are the same System One model at two sizes: 0.8B for
+ * machines that must keep it resident, 4B when there is room to think. A row
+ * needs a verified repository, GGUF file name, license and sha256 — inventing
+ * one would produce a download that 404s. Imported GGUF files and the language
+ * catalogue can still be used as the decision model from the settings page.
  */
 export const DECISION_CATALOG: readonly ModelSpec[] = [
+  {
+    // https://hf-mirror.com/ggml-org/Kev-0.8B-GGUF (also on ModelScope, same bytes)
+    // The lighter cut of the same decision model. Upstream publishes only BF16
+    // and Q8_0, so this is the smallest artifact that exists — 0.76 GB against
+    // the 4B's 2.83 GB, for machines with no GPU and little RAM.
+    id: 'kev-0.8b-q8',
+    kind: 'llm',
+    role: 'decision',
+    api: 'systemone',
+    label: 'Kev-0.8B（决策，Q8_0）',
+    paramsB: 0.8,
+    quantization: 'Q8_0',
+    weightGB: 0.76,
+    contextTokens: 8_192,
+    toolCalling: false,
+    structuredOutput: true,
+    license: 'Apache-2.0',
+    installable: true,
+    note: 'Light decision model: 0.76 GB of weights, resident on CPU-only machines; same /v1/systemone protocol as Kev-4B.',
+    digests: {
+      'Kev-0.8B-Q8_0.gguf': '27278f34eb3273bceea4c053dc50dd61a5161da21a718c4aacdf8fd5830771d0',
+    },
+    sources: {
+      huggingface: { repo: 'ggml-org/Kev-0.8B-GGUF', files: ['Kev-0.8B-Q8_0.gguf'] },
+      modelscope: { repo: 'ggml-org/Kev-0.8B-GGUF', files: ['Kev-0.8B-Q8_0.gguf'] },
+    },
+  },
   {
     // https://hf-mirror.com/ggml-org/Kev-4B-GGUF (also on ModelScope, same bytes)
     // A TypeSafe "System One" decision model: it does NOT chat, it answers typed

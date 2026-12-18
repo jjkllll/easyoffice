@@ -23,6 +23,7 @@ import {
   withAttachedSkills,
   createKnowledgeBaseSkill,
   preRouteWithDecision,
+  preRouteAllowed,
   streamText,
   type AgentImage,
   type KbFileInfo,
@@ -63,7 +64,7 @@ import '@easyoffice/ui/macro-bar.css'
 import { isLocalEndpointFailure } from '../../../../../packages/local-models/src'
 import { MacroBar } from '../macros/MacroBar'
 import { createMacroSkill } from '../macros/create-macro-skill'
-import { createDecideSkill } from '../macros/decide-skill'
+import { createDecideSkill, withDecideTool } from '../macros/decide-skill'
 import { runDocsMacro } from '../macros/host'
 import { parseMacro } from '../../../../../packages/macros/src'
 import { MindMapCard } from './MindMapCard'
@@ -882,15 +883,32 @@ export function AiPanel({
   if (!decideToolRef.current) {
     decideToolRef.current = createDecideSkill({
       enabled: () => settingsRef.current.localLlm?.decision?.enabled === true,
+      decisionShadow: () => settingsRef.current.localLlm?.decision?.shadow === true,
       // the narrow channel uses the same transport, but a prompt of its own
       transport: () => transportRef.current ?? null,
       route: async (input) => {
-        const bridge = (globalThis as { localModels?: { route?(i: unknown): Promise<never> } })
-          .localModels
+        const bridge = (
+          globalThis as {
+            localModels?: {
+              decisionReady?: () => Promise<boolean>
+              route?(i: unknown): Promise<never>
+            }
+          }
+        ).localModels
         if (!bridge?.route) {
           return {
             outcome: 'fallback',
             reason: 'unreachable',
+            skill: null,
+            confidence: 0,
+            alternatives: [],
+            latencyMs: 0,
+          } as never
+        }
+        if (bridge.decisionReady && !(await bridge.decisionReady())) {
+          return {
+            outcome: 'fallback',
+            reason: 'not ready',
             skill: null,
             confidence: 0,
             alternatives: [],
@@ -903,26 +921,10 @@ export function AiPanel({
       extras: () => docExtrasRef.current,
     })
   }
-  const skillRef = useRef<{ tools: Array<{ name: string }> } | null>(null)
   /** whether this send is a plain text command eligible for the zero-LLM pre-route */
   const preRouteAllowedRef = useRef(false)
 
   const loopRef = useRef<AgentLoop<PmNode> | null>(null)
-  // the switch is read per request, so this only has to keep the list in sync
-  const decisionOn = settings.localLlm?.decision?.enabled === true
-  useEffect(() => {
-    const skill = skillRef.current
-    const tool = decideToolRef.current
-    if (!skill || !tool) return
-    const present = skill.tools.some((entry) => entry.name === 'decide')
-    // the loop reads skill.tools per request, so mutating this array in place is
-    // enough — no restart, and the disabled state leaves the list as it was
-    if (decisionOn && !present) skill.tools.push(tool as unknown as { name: string })
-    if (!decisionOn && present) {
-      const kept = skill.tools.filter((entry) => entry.name !== 'decide')
-      skill.tools.splice(0, skill.tools.length, ...kept)
-    }
-  }, [decisionOn])
   if (!loopRef.current) {
     const numIds = (): NumIds => ({
       bullet: findNumId(blocksRef.current, 'bullet') ?? numIdFallbackRef.current?.bullet ?? null,
@@ -958,6 +960,10 @@ export function AiPanel({
         () => mediaAnalysisAvailable(settingsRef.current, gskLoggedInRef.current),
         // the ribbon's dispatcher, so run_command reaches every menu/ribbon action
         () => runCommandRef.current ?? undefined,
+        // the headless print job (not wired in the panel yet)
+        undefined,
+        // the attachment list the image tools index into (availableAttachments merges sent + live)
+        availableAttachments,
       ),
       createFilesSkill(availableAttachments),
       createSkillsSkill(),
@@ -987,15 +993,18 @@ export function AiPanel({
         },
       }),
     ])
-    // the decision tool is part of the tool list only while the switch is on
-    if (settingsRef.current.localLlm?.decision?.enabled === true && decideToolRef.current) {
-      composedSkill.tools.push(decideToolRef.current as never)
-    }
-    skillRef.current = composedSkill as unknown as { tools: Array<{ name: string }> }
+    // The composed skill's tools getter returns a fresh array, so the decision
+    // tool must be added on every read; execution is intercepted the same way
+    // (otherwise composeSkills would report "Unknown tool: decide").
+    const loopSkill = withDecideTool(
+      composedSkill,
+      () => decideToolRef.current,
+      () => settingsRef.current.localLlm?.decision?.enabled === true,
+    )
     loopRef.current = new AgentLoop<PmNode>({
       transport: transportRef.current,
       systemSuffix: aiLangDirective,
-      skill: composedSkill,
+      skill: loopSkill,
       preRoute: (instruction, _signal, captureSnapshot) =>
         preRouteAllowedRef.current && editorRef.current
           ? preRouteWithDecision({
@@ -1006,6 +1015,7 @@ export function AiPanel({
                 hasDocument: true,
               },
               tool: decideToolRef.current,
+              shadow: settingsRef.current?.localLlm?.decision?.shadow === true,
               ...(captureSnapshot ? { captureSnapshot } : {}),
             })
           : null,
@@ -1343,11 +1353,13 @@ export function AiPanel({
         // Attachments, attached skills, retries with images and queue batches
         // keep the existing LLM route unchanged.
         preRouteAllowedRef.current =
-          images.length === 0 &&
-          sentAtts.length === 0 &&
-          sentSkills.length === 0 &&
-          displayInstruction === instruction &&
-          settingsRef.current?.localLlm?.decision?.enabled === true
+          preRouteAllowed({
+            enabled: settingsRef.current?.localLlm?.decision?.enabled === true,
+            images: images.length,
+            attachments: sentAtts.length,
+            skills: sentSkills.length,
+            displayMatches: displayInstruction === instruction,
+          })
         pendingSendRef.current = null
         // the capability packs are chosen from the words of this request (the
         // skill's getters get no arguments), plus the document's own state

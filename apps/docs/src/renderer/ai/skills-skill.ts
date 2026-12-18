@@ -14,21 +14,11 @@ import { t } from '../i18n/locale'
  * (user-cli.ts) — so this file is a caller, not a guard.
  */
 
-const SKILLS_SYSTEM_PROMPT = `## Attached skills and the command line
-The user may attach a skill to a message: its full text then appears at the
-top of that message inside <skill> tags. Follow its steps with the document
-tools you already have; quote its constraints rather than paraphrasing them,
-and prefer its steps over guessing. Never assume a skill the user did not
-attach.
-- run_cli executes the bundled easyoffice command line (the same "easyoffice …
-  --json" contract skills describe). Use it when an attached skill directs you
-  to, or for batch work no single document call covers. It runs only this
-  app's CLI — it is not a general shell — and long output is truncated.`
-
 export function createSkillsSkill(): AgentSkill {
   return {
     id: 'skills',
-    systemPrompt: SKILLS_SYSTEM_PROMPT,
+    // Attached-skill guidance lives in the on-demand cli stage guide (prompt-packs.ts).
+    systemPrompt: '',
     tools: [
       {
         name: 'run_cli',

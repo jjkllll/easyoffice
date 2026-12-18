@@ -282,6 +282,8 @@ const api: DesktopApi = {
   skillsList: () => ipcRenderer.invoke('ai:skills-list'),
   skillText: (name: string) => ipcRenderer.invoke('ai:skill-text', name),
   runCli: (args: string[]) => ipcRenderer.invoke('ai:run-cli', args),
+  convertImageDocument: (payload: { path: string; title?: string; mode?: 'new' | 'current' }) =>
+    ipcRenderer.invoke('docs:convert-image-document', payload),
   aiStreamCancel: (requestId: string) => ipcRenderer.invoke('ai:stream-cancel', requestId),
   aiGskStatus: (withEmail?: boolean) => ipcRenderer.invoke('ai:gsk-status', withEmail),
   aiGskLogin: () => ipcRenderer.invoke('ai:gsk-login'),
@@ -408,6 +410,7 @@ contextBridge.exposeInMainWorld('aiNamingApi', aiNamingApi)
 contextBridge.exposeInMainWorld('localModels', {
   decisionReady: () => ipcRenderer.invoke('local-models:decision-ready'),
   route: (input: unknown) => ipcRenderer.invoke('local-models:route', input),
+  cancelRoute: (requestId: string) => ipcRenderer.invoke('local-models:route-cancel', requestId),
   routeLog: () => ipcRenderer.invoke('local-models:route-log'),
 })
 

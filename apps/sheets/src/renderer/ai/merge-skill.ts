@@ -36,7 +36,8 @@ export interface MergeSkillDeps {
 export function createMergeSkill(deps: MergeSkillDeps): AgentSkill {
   return {
     id: 'workbook-merge',
-    systemPrompt: MERGE_SYSTEM_PROMPT,
+    // Guidance rides in context only when a spreadsheet attachment is present.
+    systemPrompt: '',
     tools: [
       {
         name: 'merge_attached_workbooks',
@@ -107,6 +108,10 @@ export function createMergeSkill(deps: MergeSkillDeps): AgentSkill {
           summary: 'merge failed',
         }
       }
+    },
+    buildContext: () => {
+      const list = deps.getAttachments()
+      return list.some((a) => SPREADSHEET_ATTACHMENT_EXTS.has(a.ext)) ? MERGE_SYSTEM_PROMPT : ''
     },
   }
 }

@@ -3,7 +3,7 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
 import { TABLE_TRAILING_SKIP } from '../editor/extensions'
 import { TRACK_IGNORE } from '../editor/revisions'
-import { blockRangePositions, HTML_RULES, parseHtmlFragment, type NumIds } from './protocol'
+import { blockRangePositions, WRITER_HTML_RULES, parseHtmlFragment, type NumIds } from './protocol'
 
 /**
  * Long-form writing runs as its own tool-less request whose reply body IS the
@@ -52,7 +52,7 @@ const WRITER_SYSTEM = [
   '',
   '## Output',
   'Reply with the restricted HTML fragment only: it starts with the first block tag and ends with the last closing tag. No markdown code fences, no commentary before or after, no <html>/<body> wrapper.',
-  HTML_RULES,
+  WRITER_HTML_RULES,
 ].join('\n')
 
 export function buildDocWriterRequest(

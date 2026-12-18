@@ -154,7 +154,7 @@ export function ExportDialog({
             placeholder="不限制"
             onChange={(event) => setTargetText(event.target.value)}
           />
-          <em>KB（JPEG / WebP 时自动调质量）</em>
+          <em>KB（JPEG / WebP / PDF 时自动调质量）</em>
         </label>
 
         <p className="image-dialog-hint">
@@ -164,7 +164,10 @@ export function ExportDialog({
         </p>
 
         {isLossy(format) && (
-          <p className="image-dialog-hint">PNG 的透明区域会填充为白色（JPEG / WebP 无透明通道）。</p>
+          <p className="image-dialog-hint">PNG 的透明区域会填充为白色（JPEG / WebP / PDF 无透明通道）。</p>
+        )}
+        {format === 'pdf' && (
+          <p className="image-dialog-hint">PDF 为单页文件，页面按 96 DPI 适配图像（1 px = 0.75 pt）。</p>
         )}
 
         <div className="image-dialog-actions">

@@ -281,7 +281,12 @@ import {
   setPdfSaveAsInFlight,
 } from '../../../pdf/src/main/pdf-main'
 import { PDF_CHANNELS } from '../../../pdf/src/shared/ipc'
-import { convertPdfFileToDocxLocalWithPrompt, ensurePdfium, PdfLoadError } from './pdf2docx-local'
+import {
+  convertImageFileToDocxLocal,
+  convertPdfFileToDocxLocalWithPrompt,
+  ensurePdfium,
+  PdfLoadError,
+} from './pdf2docx-local'
 import { convertPdfFileToPptxLocalWithPrompt } from './pdf2pptx-local'
 import { renderObjectPreview, type ObjectPreviewDeps } from './object-preview'
 import { extract as pdfExtract } from '../../../../packages/pdf2docx/src'
@@ -4645,6 +4650,20 @@ function createShellWindow(): void {
       else tabManager?.closeActiveTab()
     },
     openGeneratedPath: (path) => openGeneratedDocument(path),
+    convertImageToDocx: async (imagePath) => {
+      const result = await convertImageFileToDocxLocal(imagePath)
+      return {
+        bytes: result.docx,
+        pages: result.pages,
+        warnings: result.warnings,
+        pageResults: result.pageResults.map((r) => ({
+          page: r.page,
+          status: r.status,
+          ...(typeof r.confidence === 'number' ? { confidence: r.confidence } : {}),
+        })),
+        scannedDocument: result.scannedDocument,
+      }
+    },
     fileMoved: afterFileMoved,
   })
   setSheetsCloseTabHook(() => {

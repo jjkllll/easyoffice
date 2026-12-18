@@ -16,6 +16,7 @@ function makeDeps(over: Partial<PdfAiDeps> = {}): PdfAiDeps {
       annotationSummary: () => '',
       metadata: () => ({}),
       outline: () => null,
+      imageGenAvailable: () => true,
       ...over,
     } as Record<string, unknown>,
     {

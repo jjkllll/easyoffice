@@ -71,7 +71,9 @@ describe('buildDocWriterRequest', () => {
       '\n\nAnswer in French.',
     )
     expect(system).toContain('restricted HTML fragment only')
-    expect(system).toContain('Only these tags are allowed')
+    expect(system).toContain('Allowed tags:')
+    console.log('WRITER-SYSTEM-CHARS', system.length)
+    expect(system.length).toBeLessThanOrEqual(2000)
     expect(system.endsWith('Answer in French.')).toBe(true)
     expect(user).toContain('Title: Guide')
     expect(user).toContain('intro, body')

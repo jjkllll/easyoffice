@@ -1,4 +1,6 @@
 import {
+  DECISION_ROUTE_TIMEOUT_MS,
+  preRouteWithDecision,
   type DecisionRouteResult,
   type DecisionSkillExecution,
   type DecisionSkillTool,
@@ -277,6 +279,12 @@ export async function executeSlidesIntent(deps: SlidesDecideDeps): Promise<Decis
     return fallback('本地决策模型未启用或未就绪：请按常规方式自己选择工具完成这个请求。')
   }
   const routed = deps.routed ?? (await routeFromBridge(deps))
+  if (routed && routed.outcome === 'ask' && routed.alternatives.length > 0) {
+    const options = routed.alternatives
+      .map((alt) => `${alt.label}（${Math.round(alt.probability * 100)}%）`)
+      .join('、')
+    return { ...fallback(`决策模型不确定：${options}。请向用户确认。`), summary: 'ask user' }
+  }
   if (!routed || routed.outcome !== 'skill' || !routed.skill) {
     return fallback('决策路由未接管：请按常规方式自己选择工具完成这个请求。')
   }
@@ -493,12 +501,11 @@ export async function executeSlidesIntent(deps: SlidesDecideDeps): Promise<Decis
   return fallback('该技能尚未接入快速执行：请用常规工具完成。')
 }
 
-export const SLIDES_PRE_ROUTE_TIMEOUT_MS = 3_000
+export const SLIDES_PRE_ROUTE_TIMEOUT_MS = DECISION_ROUTE_TIMEOUT_MS
 
 /**
  * One pre-route entry for the panel: plain text only, shadow records without
- * executing, and the auto path waits at most a few seconds for the local
- * decision model before handing the request to the main LLM.
+ * executing, and the auto path uses the shared 1s timeout + 60s cooldown.
  */
 export function slidesPreRoute(args: {
   instruction: string
@@ -526,34 +533,17 @@ export function slidesPreRoute(args: {
     return null
   }
   const bridge = args.bridge
-  if (!bridge?.route) return null
-  const tool = args.tool
-  const executeIntent = tool.executeIntent
-  if (!executeIntent) return null
-  return (async () => {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const routed = (await Promise.race([
-      (async () => {
-        if (bridge.decisionReady && !(await bridge.decisionReady())) return null
-        return bridge.route!({
-          app: 'slides',
-          intent: args.instruction,
-          context: args.context,
-        })
-      })(),
-      new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), args.timeoutMs ?? SLIDES_PRE_ROUTE_TIMEOUT_MS)
-      }),
-    ])) as DecisionRouteResult | null
-    if (timer !== undefined) clearTimeout(timer)
-    if (!routed || routed.outcome !== 'skill' || !routed.skill) return null
-    const execution = await executeIntent(args.instruction, routed)
-    if (!execution.handled) return null
-    return {
-      output: execution.output,
-      ...(execution.summary ? { summary: execution.summary } : {}),
-      ...(execution.isError ? { isError: true } : {}),
-      ...(execution.mutated ? { mutated: true } : {}),
-    }
-  })()
+    ? {
+        decisionReady: args.bridge.decisionReady ?? (async () => true),
+        route: args.bridge.route as never,
+      }
+    : undefined
+  return preRouteWithDecision({
+    app: 'slides',
+    intent: args.instruction,
+    context: args.context,
+    tool: args.tool,
+    ...(bridge ? { bridge } : {}),
+    ...(args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {}),
+  })
 }

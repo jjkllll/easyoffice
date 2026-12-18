@@ -38,6 +38,7 @@ EasyOffice starts from the GenOffice codebase and keeps its core architecture â€
 - **Hardware-aware runtime:** detects GPU/CPU and memory, falls back to CPU when VRAM is insufficient, refuses starts that exceed the memory budget, and **fits the context window to the machine** for both GPU and CPU runs.
 - **Separate chat and decision model slots:** a local chat model serves the editors and home AI; a local **decision model** speaks the System One protocol for structured skill/tool routing, with automatic fallback to the main model when unavailable.
 - **Skill routing and prompt budgeting:** local decision routing chooses skills/operations, and capability packs keep prompts within small local context windows.
+- **One local decision path across editors:** every editor uses the same local routing contract â€” simple plain-text requests pre-route locally, the main model can call `decide` explicitly, shadow mode only records, and 1 s timeouts share a 60 s cooldown with main-process cancellation of the in-flight request. Decision candidates stay lightweight and each editor's system prompt stays at or below 3,000 characters including the language suffix.
 - **Endpoint sync:** a started local model registers its endpoint in AI settings so every editor and the home AI can use it without manual configuration; auto-start survives app restarts.
 - **Local image cutout runtime:** background removal runs locally with ONNX Runtime (MODNet by default, optional BiRefNet) through a CPU worker for low-memory machines.
 
@@ -46,11 +47,12 @@ EasyOffice starts from the GenOffice codebase and keeps its core architecture â€
 - Canvas editing: zoom, crop, rotate, resize, new canvas with px/mm/cm/in and DPI, adjustments and filter presets, EXIF panel.
 - Layers and masks: layer tree with groups, visibility/lock, add/duplicate/merge/reorder, layer masks with paint reveal/hide, flatten, undoable stack.
 - Marking and annotation: brush, highlighter, eraser, mosaic, shapes, draggable text, vector stickers, signature pad, colour-swatch cutout and AI background removal.
-- Batch conversion (compress/convert/resize), full-size export, an AI panel with editor tools, and agent tools for layers, canvas and ribbon commands.
+- Batch conversion (compress/convert/resize), full-size export to PNG/JPEG/WebP/PDF (single-page PDF fitted to the image at 96 DPI), an AI panel with editor tools, and agent tools for layers, canvas and ribbon commands.
 
 ### 5. Editor, AI and workflow improvements
 
 - Unified `run_command` / `list_commands`, `find_replace`, `print_document` and `save_as` coverage across Docs, Sheets, Slides, PDF, HTML, Markdown and Image, with a repo coverage gate.
+- **Image documents â†’ editable Word (local OCR):** drag or paste an image into the Docs AI panel; `image_to_document` turns it into a `.docx` using the bundled platform OCR helper and `pdf2docx` â€” no extra OCR model, no cloud upload. It can open a new tab or insert straight into the current document. Photos, charts and signatures stay behind the editable text as a page underlay, `crop_image` cuts a specific region, and `insert_image` / `insert_picture` accept image attachments by index. A recommended `image-to-document` skill ships with the app. `create_document` can also append attachment images and native charts after its initial content; detailed Docs rules load on demand from capability guides.
 - Docs: coordinate-addressed table formulas (`tableFormula`), cross-table bookmark formulas, additional import formats, macro skill decision/parameters, autosave and print entry points.
 - Slides: structured-LLM decision routing, workflow guides, style presets, deck generation and evaluation tests.
 - Reliability: crash recovery for Markdown and HTML, session restore that re-activates the front tab, unsaved-new-document recovery, image close-guard and recovery copies.

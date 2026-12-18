@@ -11,9 +11,12 @@ import React, { useEffect, useRef, useState, useCallback } from 'react'
 import {
   AgentLoop,
   composeSkills,
+  preRouteAllowed,
   withAttachedSkills,
+  withDecideTool,
   IPC_STREAM_SILENCE_TIMEOUT_MS,
   type AgentImage,
+  type AgentToolCall,
   type ToolDisplay,
 } from '@easyoffice/agent-core'
 import type { RenderSlide } from '@easyoffice/pptx-render'
@@ -41,6 +44,7 @@ import { printDeck } from '../print-job'
 import type { PrintLayout } from '../../shared/print-html'
 import {
   createSlidesSkill,
+  SLIDES_DECIDE_TOOL,
   type DeckAccess,
   type SlidesSkill,
   type ClarifyQuestion,
@@ -1413,13 +1417,22 @@ export function AiPanel({
     accessRef.current = access
     const slidesSkill = createSlidesSkill(access)
     slidesSkillRef.current = slidesSkill
+    const slidesDecideTool = {
+      ...SLIDES_DECIDE_TOOL,
+      executeTool: (call: AgentToolCall) => slidesSkill.executeTool(call),
+    }
+    const baseSlidesSkill = composeSkills('slides+files', '', [
+      slidesSkill,
+      createFilesSkill(availableAttachments, (path) => readAttachmentPathsRef.current.add(path)),
+    ])
     loopRef.current = new AgentLoop({
       transport: createElectronTransport(() => settingsRef.current),
       systemSuffix: aiLangDirective,
-      skill: composeSkills('slides+files', '', [
-        slidesSkill,
-        createFilesSkill(availableAttachments, (path) => readAttachmentPathsRef.current.add(path)),
-      ]),
+      skill: withDecideTool(
+        baseSlidesSkill,
+        () => slidesDecideTool,
+        () => settingsRef.current?.localLlm?.decision?.enabled === true,
+      ),
       preRoute: (instruction) =>
         slidesPreRoute({
           instruction,
@@ -1809,11 +1822,13 @@ export function AiPanel({
         // Plain text commands only: attachments, attached skills and slide
         // screenshots keep the normal LLM route (and the pre-route flag clear).
         preRouteAllowedRef.current =
-          images.length === 0 &&
-          sentAtts.length === 0 &&
-          sentSkills.length === 0 &&
-          displayText === undefined &&
-          settingsRef.current?.localLlm?.decision?.enabled === true
+          preRouteAllowed({
+            enabled: settingsRef.current?.localLlm?.decision?.enabled === true,
+            images: images.length,
+            attachments: sentAtts.length,
+            skills: sentSkills.length,
+            displayMatches: displayText === undefined,
+          })
         loop.run(modelInstruction, images)
         preRouteAllowedRef.current = false
       })

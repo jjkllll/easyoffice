@@ -16,6 +16,7 @@ import {
 } from '../editor/ops'
 import { t } from '../i18n/locale'
 import { MIND_MAP_LIMITS, MIND_MAP_TOOL, parseMindMapTree } from '@easyoffice/agent-core/mind-map'
+import { loadMarkdownGuides, markdownGuideCatalogSummary } from './guides'
 import {
   DraftLanding,
   type AiDocWriter,
@@ -263,6 +264,23 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     inputSchema: { type: 'object', properties: {}, required: [] },
   },
   MIND_MAP_TOOL,
+  {
+    name: 'load_guide',
+    description:
+      'Load Markdown operation guides into context (field rules, conventions, pitfalls). Call before complex operations; load several at once. ' +
+      `Available guides: ${markdownGuideCatalogSummary()}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        guides: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Guide names, e.g. ["editing","markdown-syntax"]',
+        },
+      },
+      required: ['guides'],
+    },
+  },
 ]
 
 // ── executor ──
@@ -465,6 +483,17 @@ export function executeTool(
   const maxIndex = doc.childCount - 1
 
   switch (call.name) {
+    case 'load_guide': {
+      const raw = Array.isArray(call.input.guides)
+        ? call.input.guides.map((g) => String(g).trim())
+        : []
+      if (raw.length === 0 || raw.some((g) => !g))
+        return fail('guides must be a non-empty array of guide names', 'load guide')
+      const loaded = loadMarkdownGuides(raw)
+      if (!loaded.ok) return fail(loaded.error, 'load guide')
+      return { output: loaded.content, summary: `load ${raw.join(', ')}` }
+    }
+
     case 'write_document':
       return writeDocument(editor, call, signal, writer)
 

@@ -651,12 +651,14 @@ export function registerLocalModelIpc(): void {
   })
 
   // ── decision router (path A: no LLM involved) ──────────────────────
+  const inflightRoutes = new Map<string, AbortController>()
   ipcMain.handle('local-models:decision-ready', () => decisionReady())
-  ipcMain.handle('local-models:route', (_event, raw: unknown) => {
+  ipcMain.handle('local-models:route', async (_event, raw: unknown) => {
     const input = (raw ?? {}) as {
       app?: unknown
       intent?: unknown
       context?: unknown
+      requestId?: unknown
     }
     const app = typeof input.app === 'string' ? input.app : 'docs'
     const intent = typeof input.intent === 'string' ? input.intent.slice(0, 2_000) : ''
@@ -669,12 +671,33 @@ export function registerLocalModelIpc(): void {
         alternatives: [],
         latencyMs: 0,
       }
-    return routeSkill({
-      app: app as never,
-      intent,
-      context: (input.context ?? {}) as never,
-      shadow: (input as { shadow?: unknown }).shadow === true,
-    })
+    const requestId = typeof input.requestId === 'string' ? input.requestId : undefined
+    const controller = requestId ? new AbortController() : undefined
+    if (requestId && controller) inflightRoutes.set(requestId, controller)
+    try {
+      return await routeSkill({
+        app: app as never,
+        intent,
+        context: (input.context ?? {}) as never,
+        shadow: (input as { shadow?: unknown }).shadow === true,
+        ...(controller ? { signal: controller.signal } : {}),
+      })
+    } finally {
+      if (requestId) inflightRoutes.delete(requestId)
+    }
+  })
+  ipcMain.handle('local-models:route-cancel', (_event, raw: unknown) => {
+    const requestId =
+      typeof raw === 'string'
+        ? raw
+        : raw && typeof raw === 'object' && typeof (raw as { requestId?: unknown }).requestId === 'string'
+          ? String((raw as { requestId: string }).requestId)
+          : null
+    if (!requestId) return false
+    const controller = inflightRoutes.get(requestId)
+    if (!controller) return false
+    controller.abort()
+    return true
   })
   ipcMain.handle('local-models:route-log', () => recentRoutes())
 

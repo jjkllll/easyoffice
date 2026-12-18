@@ -1,15 +1,18 @@
 import { executeOps } from '../ai/ops'
 import type { Editor } from '@tiptap/core'
-import type { AgentTransport } from '@easyoffice/agent-core'
-import { streamText } from '@easyoffice/agent-core'
+import type { AgentToolCall, AgentTransport } from '@easyoffice/agent-core'
+import { DECISION_ROUTE_TIMEOUT_MS } from '@easyoffice/agent-core'
+
+export { withDecideTool } from '@easyoffice/agent-core'
 import { resolveDocsSkill, resolveTarget, type DocsSkillId } from './skill-params'
 import type { AiDocExtras } from '../ai/tools'
 
 /**
- * The `decide` tool: the ONE tool the model is taught when the local decision
- * model is enabled. It routes the user's own words through the decision model,
- * resolves the parameters deterministically, and executes — so the model never
- * sees the feature catalogue and never invents a font size.
+ * The `decide` tool: present only while the local decision model is enabled.
+ * It routes the user's own words through the decision model, resolves the
+ * parameters deterministically, and executes — so the model never sees the
+ * feature catalogue and never invents a font size. The pre-route entry uses the
+ * same execution with the decision model's explicit shadow/timeout contract.
  */
 
 export interface DecideRouteResult {
@@ -22,15 +25,20 @@ export interface DecideRouteResult {
 }
 
 export interface DecideDeps {
-  /** is the decision path usable right now (enabled + model ready) */
+  /** is the decision path usable right now (enabled) */
   enabled(): boolean
-  /** one-shot text transport: the narrow channel for generation skills */
+  /** shadow mode: record only, never execute */
+  decisionShadow?: () => boolean
+  /** one-shot text transport (kept for future routed generation skills) */
   transport?: () => AgentTransport | null
   route(input: {
     app: string
     intent: string
     context?: Record<string, boolean>
+    shadow?: boolean
   }): Promise<DecideRouteResult>
+  /** test/embedding override for the 3s route timeout */
+  routeTimeoutMs?: number
   editor(): Editor
   extras?: () => AiDocExtras | undefined
 }
@@ -45,41 +53,14 @@ export interface DecideExecution {
   handled?: boolean
 }
 
-const WIRED_SKILLS = new Set<string>(['docs.set-font', 'docs.set-size', 'docs.set-spacing'])
-/** Skills that need the model to WRITE; they get a skill-scoped prompt, no tools. */
-const NARRATE_SKILLS = new Set<string>(['docs.polish'])
-
-/**
- * The narrow channel: one system line, the selected text, nothing else. No tool
- * catalogue, no global agent prompt — that is where the token savings come from.
- */
-async function narratePolish(deps: DecideDeps, text: string): Promise<DecideExecution> {
-  const transport = deps.transport?.() ?? null
-  if (!transport) return { output: '没有可用的模型通道，无法润色。', summary: 'no transport' }
-  const outcome = await streamText({
-    transport,
-    system:
-      '你是一名中文编辑。只输出改写后的文字本身：不加解释、不加标题、不使用 Markdown 标记。保持原意与段落结构。',
-    user: text,
-    maxChars: 20_000,
-    extract: (raw) => ({ text: raw.trim() }),
-  })
-  if (outcome.status === 'complete') {
-    const editor = deps.editor()
-    const { from, to } = editor.state.selection
-    if (to > from) editor.chain().focus().insertContentAt({ from, to }, outcome.text).run()
-    return {
-      output: outcome.text,
-      summary: '润色完成',
-      mutated: to > from,
-      handled: true,
-    }
-  }
-  return {
-    output: `润色未完成（${outcome.status === 'partial' ? outcome.reason : 'empty'}）`,
-    summary: 'failed',
-  }
-}
+const WIRED_SKILLS = new Set<string>([
+  'docs.set-font',
+  'docs.set-size',
+  'docs.set-spacing',
+  'docs.text.format',
+  'docs.find-replace',
+  'docs.apply-style',
+])
 
 /** Current font size at the cursor/selection, for relative requests. */
 function currentSize(editor: Editor): number | undefined {
@@ -167,6 +148,43 @@ function targetSize(
   return currentSize(editor)
 }
 
+/** A named paragraph style the user's own words identify; otherwise undefined. */
+function namedParagraphStyle(
+  extras: AiDocExtras | undefined,
+  intent: string,
+): { styleId: string; name: string } | undefined {
+  const lower = intent.toLowerCase()
+  const styles = (extras?.styles?.list() ?? [])
+    .filter((s) => s.type === 'paragraph')
+    .sort((a, b) => (b.name?.length ?? 0) - (a.name?.length ?? 0))
+  return styles.find((s) => {
+    const name = (s.name ?? '').trim().toLowerCase()
+    const id = (s.styleId ?? '').trim().toLowerCase()
+    return (name !== '' && lower.includes(name)) || (id !== '' && lower.includes(id))
+  })
+}
+
+const fallback = (output: string, summary = 'fallback'): DecideExecution => ({
+  output,
+  summary,
+  handled: false,
+})
+
+async function routeWithTimeout(
+  deps: DecideDeps,
+  input: { app: string; intent: string; context?: Record<string, boolean> },
+): Promise<DecideRouteResult | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const routed = await Promise.race([
+    deps.route(input).catch(() => null),
+    new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), deps.routeTimeoutMs ?? DECISION_ROUTE_TIMEOUT_MS)
+    }),
+  ])
+  if (timer !== undefined) clearTimeout(timer)
+  return routed
+}
+
 /**
  * Execute an already-routed (or freshly routed) skill. `handled` is true only
  * when the execution itself ran — the pre-route path uses it to decide whether
@@ -179,23 +197,41 @@ async function executeIntent(
 ): Promise<DecideExecution> {
   const intent = rawIntent.trim()
   if (!intent) return { output: 'intent 不能为空' }
-  if (!deps.enabled()) {
-    return {
-      output:
-        '本地决策模型未启用或未就绪：请按常规方式自己选择工具完成这个请求（决策路由不可用，不等于功能不可用）。',
-    }
-  }
   const editor = deps.editor()
   const selection = editor.state.selection
   const hasSelection = !selection.empty
+  if (deps.decisionShadow?.() === true) {
+    // Shadow mode records the route but never executes or replaces the LLM path.
+    if (deps.enabled()) {
+      void deps
+        .route({
+          app: 'docs',
+          intent,
+          context: { hasSelection, hasDocument: true },
+          shadow: true,
+        })
+        .catch(() => {})
+    }
+    return fallback(
+      '当前为本地决策模型影子模式：只记录路由，不执行操作；请按常规方式完成。',
+      'shadow',
+    )
+  }
+  if (!deps.enabled()) {
+    return fallback(
+      '本地决策模型未启用或未就绪：请按常规方式自己选择工具完成这个请求（决策路由不可用，不等于功能不可用）。',
+    )
+  }
   const routed =
     routedIn ??
-    (await deps.route({
+    (await routeWithTimeout(deps, {
       app: 'docs',
       intent,
       context: { hasSelection, hasDocument: true },
     }))
-
+  if (!routed) {
+    return fallback('本地决策模型 1 秒内没有返回路由：请按常规方式自己选择工具完成这个请求。')
+  }
   if (routed.outcome === 'ask' && routed.alternatives.length > 0) {
     const options = routed.alternatives
       .map((alt) => `${alt.label}（${Math.round(alt.probability * 100)}%）`)
@@ -206,27 +242,45 @@ async function executeIntent(
     }
   }
   if (routed.outcome !== 'skill' || !routed.skill) {
-    return {
-      output: `决策路由未接管（${routed.reason}）：请按常规方式自己选择工具完成这个请求。`,
-      summary: 'fallback',
-    }
+    return fallback(`决策路由未接管（${routed.reason}）：请按常规方式自己选择工具完成这个请求。`)
   }
-  if (NARRATE_SKILLS.has(routed.skill.id)) {
-    const selected = editor.state.doc.textBetween(
-      editor.state.selection.from,
-      editor.state.selection.to,
-      '\n',
-    )
-    if (!selected.trim()) {
-      return { output: '请先选中要润色的文字。', summary: 'needs selection' }
+  if (routed.skill.id === 'docs.apply-style') {
+    const extras = deps.extras?.()
+    const style = namedParagraphStyle(extras, intent)
+    if (!style) {
+      return fallback(
+        '本地决策模型选择了套用样式，但文档样式中没有可从原话解析的段落样式名：请向用户确认样式名，或按常规方式完成。',
+      )
     }
-    return narratePolish(deps, selected)
+    const target = hasSelection
+      ? ({ scope: 'selection' } as const)
+      : /全文|所有|全部|整个文档|整个|全部段落/.test(intent)
+        ? ({ scope: 'document' } as const)
+        : undefined
+    if (!target) {
+      return fallback(
+        '套用样式需要明确的选区或“全文/所有段落”范围：请向用户确认目标范围，或按常规方式完成。',
+      )
+    }
+    const outcome = executeOps(editor, [{ op: 'applyStyle', target, styleId: style.styleId }], {
+      source: 'macro',
+      ...(extras?.styles ? { styles: extras.styles } : {}),
+    })
+    if (!outcome.ok) {
+      return fallback(`执行失败：${outcome.error ?? outcome.summary}`)
+    }
+    const changed = outcome.results.reduce((sum, result) => sum + (result.changed ?? 0), 0)
+    return {
+      output: `已执行：把${target.scope === 'selection' ? '选中的段落' : '全文段落'}套用为「${style.name || style.styleId}」样式（改动 ${changed} 处，可一次撤销）。`,
+      summary: 'docs.apply-style',
+      mutated: changed > 0,
+      handled: true,
+    }
   }
   if (!WIRED_SKILLS.has(routed.skill.id)) {
-    return {
-      output: `识别为「${routed.skill.label}」，但该技能的执行尚未接入（当前只接了字体/字号/行距）。请按常规方式完成，或告诉用户暂不支持。`,
-      summary: 'not wired',
-    }
+    return fallback(
+      `识别为「${routed.skill.label}」，该请求需要主模型按常规工具/生成流程处理：请按常规方式完成，或向用户确认。`,
+    )
   }
 
   const extras = deps.extras?.()
@@ -262,14 +316,14 @@ export function createDecideSkill(deps: DecideDeps): {
   name: string
   description: string
   inputSchema: Record<string, unknown>
-  executeTool: (call: { name: string; args: Record<string, unknown> }) => Promise<DecideExecution>
+  executeTool: (call: AgentToolCall) => Promise<DecideExecution & { summary: string }>
   executeIntent: (intent: string, routed?: DecideRouteResult) => Promise<DecideExecution>
 } {
   return {
     name: 'decide',
     description:
-      '把用户的操作要求交给本地决策模型，由它挑选技能并执行。参数传用户原话（intent）即可，不要自己拟参数。' +
-      '当用户要求对文档做具体操作（字体、字号、行距、样式、批量转换等）时调用它。',
+      '把用户的操作要求交给本地决策模型，由它选择并执行简单确定的文档操作（字体、字号、行距、文档中可解析的命名段落样式等）。' +
+      'intent 传用户原话，逐字照抄，不要自己拟参数。返回 fallback/ask/未接入/超时/影子模式时，请改用常规工具完成或向用户确认，不要循环重试。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -278,7 +332,15 @@ export function createDecideSkill(deps: DecideDeps): {
       required: ['intent'],
     },
     executeIntent: (intent, routed) => executeIntent(deps, intent, routed),
-    executeTool: (call) =>
-      executeIntent(deps, typeof call.args.intent === 'string' ? call.args.intent : ''),
+    executeTool: async (call: AgentToolCall) => {
+      const result = await executeIntent(
+        deps,
+        typeof (call.input as { intent?: unknown } | undefined)?.intent === 'string'
+          ? String((call.input as { intent: string }).intent)
+          : '',
+      )
+      return { ...result, summary: result.summary ?? 'decide' }
+    },
   }
 }
+

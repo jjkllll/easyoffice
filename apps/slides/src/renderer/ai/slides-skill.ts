@@ -397,6 +397,24 @@ export interface ClarifyQuestion {
   multi?: boolean
 }
 
+/** The local decision fast-path tool; the panel exposes it via withDecideTool only while enabled. */
+export const SLIDES_DECIDE_TOOL: AgentToolDef = {
+  name: 'decide',
+  description:
+    'Hand a concrete slide operation to the local decision model: it picks a registered quick skill and the host executes it via canonical ops/scripts. Pass the user request verbatim as intent; params only for explicitly given values. On fallback, continue with the normal tools. For whole-deck generation, page redesign, content writing or image generation, call those tools directly.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      intent: { type: 'string', description: 'User request verbatim' },
+      params: {
+        type: 'object',
+        description: 'Optional explicit values',
+      },
+    },
+    required: ['intent'],
+  },
+}
+
 const TOOLS: AgentToolDef[] = [
   {
     name: 'list_commands',
@@ -883,29 +901,13 @@ const TOOLS: AgentToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        groups: {
+        guides: {
           type: 'array',
           items: { type: 'string', enum: [...OP_GROUPS, ...SLIDES_WORKFLOW_GUIDE_IDS] },
           description: 'Guide names to load, e.g. ["element","slide"] or ["create"]',
         },
       },
-      required: ['groups'],
-    },
-  },
-  {
-    name: 'decide',
-    description:
-      'Hand a concrete slide operation to the local decision model: it picks a registered quick skill and the host executes it via canonical ops/scripts. Pass the user request verbatim as intent; params only for explicitly given values. On fallback, continue with the normal tools. For whole-deck generation, page redesign, content writing or image generation, call those tools directly.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        intent: { type: 'string', description: 'User request verbatim' },
-        params: {
-          type: 'object',
-          description: 'Optional explicit values',
-        },
-      },
-      required: ['intent'],
+      required: ['guides'],
     },
   },
 ]
@@ -3116,8 +3118,12 @@ async function executeTool(
     }
 
     case 'load_guide': {
-      const raw = Array.isArray(call.input.groups) ? call.input.groups.map(String) : []
-      if (raw.length === 0) return fail(t('aiFailLoadGuide'), 'groups must be a non-empty array')
+      const raw = Array.isArray(call.input.guides)
+        ? call.input.guides.map(String)
+        : Array.isArray(call.input.groups)
+          ? call.input.groups.map(String)
+          : []
+      if (raw.length === 0) return fail(t('aiFailLoadGuide'), 'guides must be a non-empty array')
       const unknown = raw.filter((g) => !slideGuide(g))
       if (unknown.length > 0) {
         return fail(

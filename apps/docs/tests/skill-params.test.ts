@@ -94,3 +94,42 @@ describe('resolveDocsSkill — 字体与行距', () => {
     ).toBe('spacing')
   })
 })
+
+describe('resolveDocsSkill — text formatting and find/replace', () => {
+  it('reads bold/color on a selection and toggles formatting off', () => {
+    const on = resolveDocsSkill('docs.text.format', '把选中文字加粗并改成红色', {
+      hasSelection: true,
+    })
+    expect(on.ops[0]).toMatchObject({
+      op: 'setFont',
+      target: { scope: 'selection' },
+      bold: true,
+      color: '#FF0000',
+    })
+    const off = resolveDocsSkill('docs.text.format', '取消加粗并去掉下划线', { hasSelection: true })
+    expect(off.ops[0]).toMatchObject({ bold: false, underline: false })
+    expect(
+      resolveDocsSkill('docs.text.format', '改一下文字样式', { hasSelection: true }).needsInput?.[0]
+        ?.name,
+    ).toBe('format')
+  })
+
+  it('parses exact replacements, including quoted words and selection scope', () => {
+    expect(
+      resolveDocsSkill('docs.find-replace', '把甲方改成乙方', { hasSelection: false }).ops[0],
+    ).toMatchObject({ op: 'findReplace', find: '甲方', replace: '乙方' })
+    const quoted = resolveDocsSkill('docs.find-replace', '把“甲方”改成“乙方”', {
+      hasSelection: true,
+    })
+    expect(quoted.ops[0]).toMatchObject({ op: 'findReplace', find: '甲方', replace: '乙方' })
+    expect(quoted.ops[0]).not.toHaveProperty('target')
+    const selected = resolveDocsSkill('docs.find-replace', '把选中区域里的甲方改成乙方', {
+      hasSelection: true,
+    })
+    expect(selected.ops[0]).toMatchObject({ target: { scope: 'selection' } })
+    expect(
+      resolveDocsSkill('docs.find-replace', '帮我替换个东西', { hasSelection: false }).needsInput?.[0]
+        ?.name,
+    ).toBe('replace')
+  })
+})

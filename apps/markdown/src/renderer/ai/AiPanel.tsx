@@ -15,12 +15,14 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from 'react'
 import {
-  withExtraTool,
   AgentLoop,
   composeSkills,
   preRouteWithDecision,
+  preRouteAllowed,
   streamText,
   withAttachedSkills,
+  withDecideTool,
+  resetDecisionRouteState,
   type MindMapTreeNode,
 } from '@easyoffice/agent-core'
 import { imageGenerationAvailable, type AiSettings } from '@easyoffice/ai-provider/browser'
@@ -159,7 +161,11 @@ export interface MarkdownAiDeps {
 const MODEL_BRIDGE: AiModelPickerBridge = {
   getSettings: () => window.markdownApi.getAiSettings(),
   setSettings: (settings) => window.markdownApi.setAiSettings(settings),
-  onSettingsChanged: (handler) => window.markdownApi.onAiSettingsChanged(handler),
+  onSettingsChanged: (handler) =>
+    window.markdownApi.onAiSettingsChanged(() => {
+      resetDecisionRouteState()
+      handler()
+    }),
   gskLoggedIn: () => window.markdownApi.aiGskStatus().then((s) => !!s?.loggedIn),
   openModelSettings: () => window.markdownApi.openAiModelSettings().catch(() => {}),
 }
@@ -417,25 +423,35 @@ export function AiPanel({
   if (!decideToolRef.current) {
     decideToolRef.current = createMarkdownDecideSkill({
       enabled: () => settingsRef.current?.localLlm?.decision?.enabled === true,
-      route: (input) =>
-        (
-          globalThis as { localModels?: { route?(i: unknown): Promise<never> } }
-        ).localModels?.route?.(input) ??
-        Promise.resolve({
-          outcome: 'fallback',
-          reason: 'unreachable',
-          skill: null,
-          confidence: 0,
-          alternatives: [],
-          latencyMs: 0,
-        } as never),
+      decisionShadow: () => settingsRef.current?.localLlm?.decision?.shadow === true,
+      route: async (input) => {
+        const bridge = (
+          globalThis as {
+            localModels?: {
+              decisionReady?: () => Promise<boolean>
+              route?(i: unknown): Promise<never>
+            }
+          }
+        ).localModels
+        if (!bridge?.route || (bridge.decisionReady && !(await bridge.decisionReady()))) {
+          return {
+            outcome: 'fallback',
+            reason: 'not ready',
+            skill: null,
+            confidence: 0,
+            alternatives: [],
+            latencyMs: 0,
+          } as never
+        }
+        return bridge.route(input) as never
+      },
       deps: depsRef.current,
     })
   }
   if (!loopRef.current) {
     loopRef.current = new AgentLoop<DocSnapshot>({
       transport: transportRef.current,
-      skill: withExtraTool(
+      skill: withDecideTool(
         composeSkills('markdown+search', '', [
           createMarkdownSkill(
             () => depsRef.current.getEditor(),
@@ -452,9 +468,8 @@ export function AiPanel({
           createSearchSkill(),
         ]),
         () =>
-          settingsRef.current?.localLlm?.decision?.enabled === true
-            ? (decideToolRef.current as never)
-            : null,
+          decideToolRef.current,
+        () => settingsRef.current?.localLlm?.decision?.enabled === true,
       ),
       captureSnapshot: () => depsRef.current.getSnapshot(),
       preRoute: (instruction, _signal, captureSnapshot) =>
@@ -466,6 +481,7 @@ export function AiPanel({
                 hasSelection: !(depsRef.current.getEditor()?.state.selection.empty ?? true),
               },
               tool: decideToolRef.current,
+              shadow: settingsRef.current?.localLlm?.decision?.shadow === true,
               ...(captureSnapshot ? { captureSnapshot } : {}),
             })
           : null,
@@ -727,9 +743,11 @@ export function AiPanel({
         const withSkills = await withSkillBodies(instruction, sentSkills)
         if (!mountedRef.current) return
         preRouteAllowedRef.current =
-          sentSkills.length === 0 &&
-          (displayText === undefined || displayText === instruction) &&
-          settingsRef.current?.localLlm?.decision?.enabled === true
+          preRouteAllowed({
+            enabled: settingsRef.current?.localLlm?.decision?.enabled === true,
+            skills: sentSkills.length,
+            displayMatches: displayText === undefined || displayText === instruction,
+          })
         await loop.run(withSkills)
       } catch (err) {
         if (!mountedRef.current) return

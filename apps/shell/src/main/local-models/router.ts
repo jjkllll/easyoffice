@@ -1,6 +1,7 @@
 import {
   buildSkillQuestion,
   candidateSkills,
+  decisionState,
   readSkillDecision,
   type SkillApp,
   type SkillDecision,
@@ -30,7 +31,7 @@ const READY_TIMEOUT_MS = 1_000
 /** a real 4B decision turn can take tens of seconds on CPU; wait long enough to use it */
 const ROUTE_TIMEOUT_MS = 30_000
 /** The model's option limit is unknown; stay well inside it. */
-const MAX_OPTIONS = 48
+const MAX_OPTIONS = 10
 const AUTO_CONFIDENCE = 0.6
 const ASK_CONFIDENCE = 0.35
 const LOG_SIZE = 20
@@ -46,6 +47,7 @@ export interface RouteResult {
     | 'no-model'
     | 'no-candidates'
     | 'too-many'
+    | 'too-long'
     | 'timeout'
     | 'low-confidence'
     | 'none'
@@ -68,6 +70,8 @@ export interface RouteRequest {
   }
   /** record without executing (the LLM still does the work) */
   shadow?: boolean
+  /** aborts an in-flight fetch when the renderer times out or is cancelled */
+  signal?: AbortSignal
 }
 
 interface RouteLogEntry extends RouteResult {
@@ -218,6 +222,8 @@ export async function routeSkill(request: RouteRequest): Promise<RouteResult> {
   const { enabled } = decisionSettings()
   if (!enabled) return finish(request, empty('disabled'))
   if (!(await decisionReady())) return finish(request, empty('no-model', Date.now() - startedAt))
+  const state = decisionState(request.intent)
+  if (!state) return finish(request, empty('too-long', Date.now() - startedAt))
 
   const skills = candidateSkills(request.app, request.context ?? {})
   if (skills.length === 0) return finish(request, empty('no-candidates', Date.now() - startedAt))
@@ -228,6 +234,9 @@ export async function routeSkill(request: RouteRequest): Promise<RouteResult> {
 
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), ROUTE_TIMEOUT_MS)
+  const onCancel = (): void => controller.abort()
+  if (request.signal?.aborted) controller.abort()
+  else request.signal?.addEventListener('abort', onCancel, { once: true })
   try {
     const response = await fetch(`${info.baseUrl}/systemone`, {
       method: 'POST',
@@ -236,10 +245,9 @@ export async function routeSkill(request: RouteRequest): Promise<RouteResult> {
         Authorization: `Bearer ${slotKey('decision')}`,
       },
       body: JSON.stringify({
-        state: request.intent,
+        state,
         questions: {
           skill: buildSkillQuestion(skills),
-          danger: { type: 'noul', instructions: '这个请求会修改或删除用户的文档内容吗？' },
         },
       }),
       signal: controller.signal,
@@ -296,5 +304,6 @@ export async function routeSkill(request: RouteRequest): Promise<RouteResult> {
     return finish(request, empty(aborted ? 'timeout' : 'unreachable', Date.now() - startedAt))
   } finally {
     clearTimeout(timer)
+    request.signal?.removeEventListener('abort', onCancel)
   }
 }

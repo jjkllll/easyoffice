@@ -14,6 +14,7 @@ import {
   type SpacingControl,
 } from './editor/cjk-punct-shrink'
 import { runWhenInputIdle } from './input-idle'
+import { resetDecisionRouteState } from '@easyoffice/agent-core'
 import { justifyShrinkPluginKey } from './editor/justify-shrink'
 import { flushDeferredMeasures } from './editor/settled-measure'
 import { setPaperBox } from './editor/paper-box'
@@ -2841,7 +2842,11 @@ export function App() {
     void window.desktop.getRecentFiles().then(setRecent)
     const loadSettings = () => void window.desktop.getAiSettings().then(setSettings)
     loadSettings()
-    return window.desktop.onAiSettingsChanged?.(loadSettings)
+    return window.desktop.onAiSettingsChanged?.(() => {
+      // A changed decision-model choice must not inherit an old timeout cooldown.
+      resetDecisionRouteState()
+      loadSettings()
+    })
   }, [])
 
   useEffect(() => {

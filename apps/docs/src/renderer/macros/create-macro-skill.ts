@@ -11,43 +11,11 @@ export interface CreateMacroDeps {
   listExisting?(): Promise<string[]>
 }
 
-const PROMPT = `## Macros
-When the user wants a repeatable action ("做一个宏", "保存成按钮", "以后都按这个格式排版"), build one and call create_macro.
-
-### The file
-- JSON5 data, never code: { id, app, name, description, version: 1, requires: [...], scope, inputs?, forEach?, steps, requiresConfirm?, origin: "model" }.
-- Keep // comments above every step: the user reads and edits this file, and dropping them loses their annotations.
-- origin must be "model". Never set enabled: false.
-
-### Steps
-- Inside an editor, steps are the ops you already know: { kind: "docOps", ops: [...] } for docs (apply_ops vocabulary), sheetOps/pdfOps/mdOps/htmlOps/imageOps for the other editors — a macro may only use the kind of the app it runs in (app must match, e.g. app: "docs").
-- app: "any" is the cross-app file pipeline: cli / fs / ai steps only, plus the loading window's own ops kind. Use it for "convert everything in this folder", "archive these images", "extract from each PDF".
-- cli: { kind: "cli", input: { args: ["convert", "\${file.path}", "--to", "pdf", "--out", "..."], roots: ["\${inputs.dir}"] } } — allowed commands: info, convert, create, docs, sheet, slides, pdf, render, merge, guide, capabilities. Never --force.
-- fs: { kind: "fs", input: { op: "copy"|"move"|"rename"|"mkdir", from?, to, roots: [...] } } — never overwrites.
-- ai: { kind: "ai", input: { prompt, system?, json?: true } } — ONE non-streaming call; put "只输出……" in system so the answer is usable.
-- Every cli/fs step MUST declare roots, and those roots must be paths the user chose at run time (\${inputs.dir}), never a literal path outside it.
-
-### Reuse, don't duplicate
-- Targets are selectors, not block indexes: { nodeType: "docHeading", headingLevel: 1 }, { scope: "document" }, or "selection" — a macro with blockIndexes breaks on the next document.
-- Prefer ONE bulk op (fill_range / copy_range / sort_range / format_range) over hundreds of per-cell ops.
-- If the request is really a settings change or a one-off edit, say so instead of writing a macro.
-
-### Inputs and batches
-- Ask for what varies: inputs: [{ name: "dir", type: "dir", label: "文件夹", required: true }], { name: "style", type: "select", options: [...] }.
-- A batch is forEach: { over: "\${inputs.dir}", glob: "**/*.docx", as: "file" }; inside, use \${file.path|name|stem|ext}. \${steps.<id>.data} is only valid inside the SAME batch item.
-- Whole-folder work belongs in a batch macro, not in 40 steps.
-
-### Safety
-- requiresConfirm: ["write"] for anything that edits a document; ["destructive"] for deleting pages/blocks/cells that only Undo can recover.
-- Never write a step that deletes data without that flag.
-- Never reference a path outside the folder the user picked; never invent a command or an op name.
-
-create_macro only opens the editor: never claim the macro was created, saved or applied. The user presses Save.`
-
 export function createMacroSkill(deps: CreateMacroDeps): AgentSkill {
   return {
     id: 'macros',
-    systemPrompt: PROMPT,
+    // Rules live in the on-demand macros stage guide (prompt-packs.ts).
+    systemPrompt: '',
     tools: [
       {
         name: 'list_macros',

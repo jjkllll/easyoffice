@@ -291,6 +291,20 @@ export interface AttachmentImageResult {
   error?: string
 }
 
+/** result of converting an image attachment into a new Word document (docs:convert-image-document) */
+export interface ConvertImageDocumentResult {
+  ok: boolean
+  error?: string
+  /** absolute path of the generated .docx (opened in a new tab) */
+  path?: string
+  pages?: number
+  warnings?: string[]
+  pageResults?: Array<{ page: number; status: string; confidence?: number }>
+  scannedDocument?: boolean
+  /** the generated .docx bytes when mode is 'current' (not written to disk) */
+  bytes?: Uint8Array
+}
+
 /** an open docs tab, for View → Switch Tab */
 export interface DocsTabInfo {
   id: string
@@ -318,12 +332,36 @@ export interface AutoSaveDefault {
 /** target file type of the AI create_document tool */
 export type CreateDocumentType = 'docx' | 'pdf' | 'md' | 'html'
 
+/** an image attached to create_document's new docx content (base64 resolved from an attachment) */
+export interface CreateDocImage {
+  base64: string
+  mime: string
+  widthPx: number
+  heightPx: number
+  label?: string
+  /** insert after this block of the new content; omit appends at the end */
+  afterBlockIndex?: number
+}
+
+export interface CreateDocChart {
+  kind: 'bar' | 'line' | 'pie'
+  title?: string
+  categories: string[]
+  series: Array<{ name?: string; values: Array<number | null> }>
+  /** insert after this block of the new content; omit appends at the end */
+  afterBlockIndex?: number
+}
+
 export interface CreateDocumentRequest {
   type: CreateDocumentType
   /** file name stem (sanitized main-side) */
   title: string
   /** docx/pdf: restricted HTML; md: Markdown source; html: a complete HTML document */
   content: string
+  /** docx only: pictures to add after the HTML content blocks */
+  images?: CreateDocImage[]
+  /** docx only: native Word charts to add after the HTML content blocks */
+  charts?: CreateDocChart[]
 }
 
 export interface CreateDocumentResult {
@@ -337,6 +375,9 @@ export interface CreateDocumentResult {
 export interface AiDocContent {
   title: string
   html: string
+  /** pictures to place from an attachment (resolved by the tool before queueing) */
+  images?: CreateDocImage[]
+  charts?: CreateDocChart[]
 }
 
 export type ZoteroCommand =
@@ -909,6 +950,13 @@ export interface DesktopApi {
   skillText(name: string): Promise<string>
   /** run the bundled easyoffice CLI; failures come back as ok:false, never a throw */
   runCli(args: string[]): Promise<UserCliRun>
+  /** turn an image attachment (scan/screenshot) into a .docx via local OCR + layout analysis */
+  convertImageDocument(payload: {
+    path: string
+    title?: string
+    /** 'new' (default): write a file and open a tab; 'current': return bytes for inserting here */
+    mode?: 'new' | 'current'
+  }): Promise<ConvertImageDocumentResult>
 }
 
 export interface UserSkillEntry {

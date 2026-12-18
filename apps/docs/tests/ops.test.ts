@@ -996,16 +996,19 @@ describe('partial selection (character-precise scope)', () => {
 describe('op registry contract', () => {
   it('every registered op is documented in the system prompt and the apply_ops tool description', async () => {
     const { opNames, opSignatures } = await import('../src/renderer/ai/ops')
-    const { AGENT_SYSTEM_PROMPT } = await import('../src/renderer/ai/protocol')
+    const { guideFor } = await import('../src/renderer/ai/prompt-packs')
     const { AGENT_TOOLS } = await import('../src/renderer/ai/tools')
     const tool = AGENT_TOOLS.find((t) => t.name === 'apply_ops')
     expect(tool).toBeDefined()
+    const guides = ['ops-format', 'ops-structure', 'ops-table', 'ops-fields']
+      .map((pack) => guideFor(pack as never))
+      .join('\n')
     for (const name of opNames()) {
       expect(tool!.description).toContain(name)
-      expect(AGENT_SYSTEM_PROMPT).toContain(`{ op: "${name}"`)
+      expect(guides).toContain(`{ op: "${name}"`)
     }
-    for (const signature of opSignatures()) expect(AGENT_SYSTEM_PROMPT).toContain(signature)
-    expect(AGENT_SYSTEM_PROMPT).not.toContain('apply_commands')
+    for (const signature of opSignatures()) expect(guides).toContain(signature)
+    expect(guides).not.toContain('apply_commands')
   })
 
   it('dryRun validates and plans without touching the document', () => {
@@ -1125,7 +1128,8 @@ describe('UI ops: the ribbon issues the same ops as the model', () => {
 
   it('UI-only ops are unknown to the model but run for the UI without the AI highlight', async () => {
     const { runUiOps, opNames } = await import('../src/renderer/ai/ops')
-    const { AGENT_SYSTEM_PROMPT } = await import('../src/renderer/ai/protocol')
+    const { ALL_PACKS, guideFor } = await import('../src/renderer/ai/prompt-packs')
+    const guides = ALL_PACKS.map((pack) => guideFor(pack)).join('\n')
     const editor = createEditor(fixtureDoc())
     const ai = executeOps(editor, [
       { op: 'setParagraphAttrs', target: { blockIndexes: [1] }, attrs: { align: 'right' } },
@@ -1134,7 +1138,7 @@ describe('UI ops: the ribbon issues the same ops as the model', () => {
     expect(ai.error).toContain('unknown op "setParagraphAttrs"')
     for (const name of ['setParagraphAttrs', 'stepIndent', 'stepHangingIndent']) {
       expect(opNames()).not.toContain(name)
-      expect(AGENT_SYSTEM_PROMPT).not.toContain(`"${name}"`)
+      expect(guides).not.toContain(`"${name}"`)
     }
     expect(
       runUiOps(editor, [

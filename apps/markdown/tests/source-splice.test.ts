@@ -256,7 +256,7 @@ describe('source splice', () => {
   // while finishing in ~7 s on its own. Budget for growth rather than trimming
   // the assertion to keep the files it exists to check; the in-app manual added
   // 294 topic bodies, which is what pushed it over on this branch.
-  it('round-trips every markdown file in the repository', { timeout: 120_000 }, () => {
+  it('round-trips every markdown file in the repository', { timeout: 300_000 }, () => {
     const root = execSync('git rev-parse --show-toplevel', { encoding: 'utf8' }).trim()
     const files = execSync('git ls-files -- "*.md"', { cwd: root, encoding: 'utf8' })
       .split('\n')

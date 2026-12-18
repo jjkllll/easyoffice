@@ -20,7 +20,8 @@ describe('attachments skill', () => {
     const plain = createAttachmentsSkill({ list: () => [NOTES], read: vi.fn() })
     expect(plain.buildContext?.()).toContain('0 | my notes.md | .md | 2KB')
     expect(plain.buildContext?.()).not.toContain('/tmp/my notes.md')
-    expect(plain.systemPrompt).not.toContain('absolute paths')
+    expect(plain.systemPrompt).toBe('')
+    expect(plain.buildContext?.()).toContain('read_attachment')
 
     const withPaths = createAttachmentsSkill({
       list: () => [NOTES],
@@ -29,7 +30,8 @@ describe('attachments skill', () => {
     })
     expect(withPaths.buildContext?.()).toContain('0 = /tmp/my notes.md')
     expect(withPaths.buildContext?.()).toContain(`cite: ${kbCiteHref(NOTES.path)}`)
-    expect(withPaths.systemPrompt).toContain('absolute paths')
+    expect(withPaths.systemPrompt).toBe('')
+    expect(withPaths.buildContext?.()).toContain('absolute paths')
     expect(createAttachmentsSkill({ list: () => [], read: vi.fn() }).buildContext?.()).toBe('')
   })
 

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { SKILL_PACKS, buildSkillQuestion, candidateSkills, readSkillDecision } from '../src'
+import {
+  DECISION_STATE_MAX_CHARS,
+  SKILL_PACKS,
+  buildSkillQuestion,
+  candidateSkills,
+  decisionState,
+  readSkillDecision,
+} from '../src'
 
 describe('candidateSkills', () => {
   it("returns only the app's own skills", () => {
@@ -9,10 +16,29 @@ describe('candidateSkills', () => {
   })
 
   it('drops selection-only skills when nothing is selected', () => {
-    const withSel = candidateSkills('docs', { hasSelection: true }).map((s) => s.id)
-    const without = candidateSkills('docs', { hasSelection: false }).map((s) => s.id)
-    expect(withSel).toContain('docs.polish')
-    expect(without).not.toContain('docs.polish')
+    const withSel = candidateSkills('markdown', { hasSelection: true }).map((s) => s.id)
+    const without = candidateSkills('markdown', { hasSelection: false }).map((s) => s.id)
+    expect(withSel).toContain('markdown.quote')
+    expect(without).not.toContain('markdown.quote')
+  })
+
+  it('keeps non-local complex skills out of the quick candidates and caps each app at 10', () => {
+    const docs = candidateSkills('docs', { hasSelection: true }).map((s) => s.id)
+    expect(docs).not.toContain('docs.batch-pdf')
+    expect(docs).not.toContain('docs.polish')
+    expect(docs).toContain('docs.apply-style')
+    for (const app of ['docs', 'sheets', 'pdf', 'html', 'markdown', 'image', 'slides'] as const) {
+      const skills = candidateSkills(app, {
+        hasSelection: true,
+        hasDocument: true,
+        hasWorkbook: true,
+        hasPdf: true,
+        hasImage: true,
+      })
+      expect(skills.length, app).toBeLessThanOrEqual(10)
+      const text = JSON.stringify(buildSkillQuestion(skills))
+      expect(text.length, app).toBeLessThanOrEqual(1200)
+    }
   })
 })
 
@@ -57,5 +83,14 @@ describe('skill packs', () => {
       expect(skill.when.length).toBeGreaterThan(0)
       expect(skill.when.length).toBeLessThanOrEqual(80)
     }
+  })
+})
+
+describe('decisionState', () => {
+  it('accepts bounded text and rejects empty or over-long requests', () => {
+    expect(decisionState('  把选中区域加粗  ')).toBe('把选中区域加粗')
+    expect(decisionState('')).toBeNull()
+    expect(decisionState('x'.repeat(DECISION_STATE_MAX_CHARS + 1))).toBeNull()
+    expect(decisionState('x'.repeat(DECISION_STATE_MAX_CHARS))).toHaveLength(DECISION_STATE_MAX_CHARS)
   })
 })

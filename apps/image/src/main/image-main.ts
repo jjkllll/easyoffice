@@ -131,7 +131,7 @@ export function registerImageIpc(): void {
         ? request.name.trim()
         : `image.${ext === 'jpeg' ? 'jpg' : ext}`
     const target = await dialog.showSaveDialog(win ?? undefined!, {
-      title: '保存图片',
+      title: ext === 'pdf' ? '保存 PDF' : '保存图片',
       defaultPath: suggested,
       filters: [{ name: ext.toUpperCase(), extensions: [ext === 'jpeg' ? 'jpg' : ext] }],
     })

@@ -1,4 +1,5 @@
 import type { AgentSkill } from '@easyoffice/agent-core'
+import { ATTACHMENTS_GUIDE } from '@easyoffice/agent-core'
 import type { AttachmentMeta } from '../../shared/ipc'
 import { ATTACHMENT_IMAGE_EXTS } from '../../shared/ipc'
 import { t } from '../i18n/locale'
@@ -11,14 +12,6 @@ import { t } from '../i18n/locale'
 
 const READ_CHUNK_CHARS = 24_000
 
-const FILES_SYSTEM_PROMPT = `## Attachments
-The user may attach local files to the conversation (see the "attachment list" in each turn's context).
-- When the user's request involves attachment content, read it with read_attachment first, then answer or write; do not guess content from file names.
-- Long files are read in pages: the result reports the total character count and the current range; to continue, set offset to the end position of the previous slice.
-- Image attachments (png/jpg/gif/webp) are already sent as images with the user message — just look at them; read_attachment is only for text-like attachments.
-- To place an attached image INTO the page, reference it as attachment://<file name> in apply_ops (set_attr src, an <img> in insert_html, or a CSS url()); the app swaps in the real file. Never type base64 or data: URLs into tool arguments and never ask the user to paste base64 — ask for the image file as an attachment instead.
-- Do not call read_attachment when there are no attachments or they are unrelated to the request.`
-
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes}B`
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)}KB`
@@ -28,7 +21,7 @@ function formatSize(bytes: number): string {
 export function createFilesSkill(getAttachments: () => AttachmentMeta[]): AgentSkill {
   return {
     id: 'files',
-    systemPrompt: FILES_SYSTEM_PROMPT,
+    systemPrompt: '',
     tools: [
       {
         name: 'read_attachment',
@@ -51,7 +44,11 @@ export function createFilesSkill(getAttachments: () => AttachmentMeta[]): AgentS
       const list = getAttachments()
       if (list.length === 0) return ''
       const lines = list.map((a, i) => `${i} | ${a.name} | .${a.ext} | ${formatSize(a.sizeBytes)}`)
-      return `Attachment list (index | file name | type | size):\n${lines.join('\n')}`
+      return (
+        `${ATTACHMENTS_GUIDE}\n` +
+        '- To place an attached image into the page, reference it as attachment://<file name> in apply_ops (set_attr src, an <img> in insert_html, or a CSS url()); the app swaps in the real file. Never type base64 or data: URLs into tool arguments and never ask the user to paste base64 — ask for the image file as an attachment instead.\n\n' +
+        `Attachment list (index | file name | type | size):\n${lines.join('\n')}`
+      )
     },
     executeTool: async (call) => {
       if (call.name !== 'read_attachment') {

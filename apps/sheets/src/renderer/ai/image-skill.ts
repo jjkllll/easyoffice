@@ -8,17 +8,6 @@ import { t } from '../i18n/locale'
  * add_image path, which downloads the URL in the main process on apply.
  */
 
-const PLACEMENT_PROMPT = `- To place an image on a sheet, pass the URL to propose_operations {op:"add_image", sheetId, path:"<https url>", anchorCell} — field details in guide charts. The image anchors at that cell and is written into the file on save (imported xlsx only).
-- Only insert images the user asked for; data correctness always outranks decoration.`
-
-const IMAGES_SYSTEM_PROMPT = `## Images
-- image_search finds real web images (returns direct imageUrl entries); generate_image creates an illustration with AI when no suitable real image exists or the user explicitly wants generated art.
-${PLACEMENT_PROMPT}`
-
-const IMAGES_SYSTEM_PROMPT_NO_GEN = `## Images
-- image_search finds real web images (returns direct imageUrl entries).
-${PLACEMENT_PROMPT}`
-
 /**
  * `imageGen` is a live predicate (Genspark login + cloud-tools toggle, or a
  * BYOK media key); the loop re-reads tools and systemPrompt before every
@@ -30,7 +19,7 @@ export function createImageSkill(imageGen: () => boolean = () => true): AgentSki
       name: 'image_search',
       description:
         'Search the web for images. Returns a numbered list of direct imageUrl entries with pixel sizes; ' +
-        'pick one and insert it with propose_operations add_image (path = the URL).',
+        'pick one and insert it with propose_operations add_image (path = the URL; see load_guide("shape-image")). Only insert images the user asked for; data correctness outranks decoration.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -44,7 +33,7 @@ export function createImageSkill(imageGen: () => boolean = () => true): AgentSki
       name: 'generate_image',
       description:
         'Generate an image with AI from a text prompt. Returns a URL to insert ' +
-        'with propose_operations add_image. Use for illustrations/decorative art; prefer image_search for real-world subjects.',
+        'with propose_operations add_image (see load_guide("shape-image")). Use for illustrations/decorative art; prefer image_search for real-world subjects. Only insert images the user asked for; data correctness outranks decoration.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -63,9 +52,8 @@ export function createImageSkill(imageGen: () => boolean = () => true): AgentSki
   ]
   return {
     id: 'images',
-    get systemPrompt() {
-      return imageGen() ? IMAGES_SYSTEM_PROMPT : IMAGES_SYSTEM_PROMPT_NO_GEN
-    },
+    // Image placement rules live in the shape-image guide; tool descriptions carry the basics.
+    systemPrompt: '',
     get tools() {
       return imageGen() ? allTools : allTools.filter((t) => t.name !== 'generate_image')
     },

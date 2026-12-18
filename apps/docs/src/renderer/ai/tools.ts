@@ -1,8 +1,16 @@
 import type { Editor } from '@tiptap/core'
 import type { Mark, Node as ProseMirrorNode } from '@tiptap/pm/model'
-import type { ChartDisplay, CommentInfo, NewChart, NoteInfo } from '@easyoffice/docx-engine'
+import { parseDocx, readSections, type ChartDisplay, type CommentInfo, type NewChart, type NoteInfo } from '@easyoffice/docx-engine'
 import type { ToolDisplay } from '@easyoffice/agent-core'
-import type { AgentToolCall, AgentToolDef, CreateDocumentType } from '../../shared/ipc'
+import {
+  ATTACHMENT_IMAGE_EXTS,
+  type AgentToolCall,
+  type AgentToolDef,
+  type AttachmentMeta,
+  type CreateDocChart,
+  type CreateDocImage,
+  type CreateDocumentType,
+} from '../../shared/ipc'
 import { t } from '../i18n/locale'
 import { MIND_MAP_LIMITS, MIND_MAP_TOOL, parseMindMapTree } from '@easyoffice/agent-core/mind-map'
 import { COMMANDS } from '../../shared/commands'
@@ -12,6 +20,7 @@ import { replaceAllInDoc, type ReplaceRequest } from './text-replace'
 import { clipExcerpt, repliesOf, resolveCommentAnchor } from './comment-ops'
 import { redactTextBetween } from './redact-view'
 import { insertPictureAtSelection } from '../editor/insert-picture'
+import { blocksToPmDoc, pmDocOptions } from '../editor/convert'
 import {
   DEFAULT_TEXT_WIDTH_TWIPS,
   layoutAuditNote,
@@ -573,14 +582,66 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'insert_image',
     description:
-      'Download a direct image link (an imageUrl from image_search) and insert it into the document (at the cursor / end of document).',
+      'Insert an image into the document at the cursor / end of the document. Give url (a direct image link, e.g. an imageUrl from image_search) or attachmentIndex (0-based index from the attachment list — use this to put the user\'s uploaded image into the document).',
     inputSchema: {
       type: 'object',
       properties: {
         url: { type: 'string', description: 'direct image link' },
+        attachmentIndex: {
+          type: 'integer',
+          description: '0-based index of an image attachment from the attachment list',
+        },
         maxWidthPx: { type: 'integer', description: 'maximum width (px), default 480' },
       },
-      required: ['url'],
+    },
+  },
+  {
+    name: 'crop_image',
+    description:
+      'Crop a rectangular region of an image attachment and insert the cropped picture into the document (at the cursor, or after a block when afterBlockIndex is given). Use this to keep a photo, chart, signature or screenshot area from a scanned page. Coordinates are 0-1 fractions of the image: x/y is the top-left corner, width/height the region size.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        attachmentIndex: {
+          type: 'integer',
+          description: '0-based index of an image attachment from the attachment list',
+        },
+        x: { type: 'number', description: 'left edge as a 0-1 fraction of image width (default 0)' },
+        y: { type: 'number', description: 'top edge as a 0-1 fraction of image height (default 0)' },
+        width: { type: 'number', description: 'crop width as a 0-1 fraction of image width (default 1)' },
+        height: { type: 'number', description: 'crop height as a 0-1 fraction of image height (default 1)' },
+        afterBlockIndex: {
+          type: 'integer',
+          description: 'insert after this block (-1 = start of document); omit = at the cursor',
+        },
+        maxWidthPx: { type: 'integer', description: 'maximum width (px), default 480' },
+      },
+      required: ['attachmentIndex'],
+    },
+  },
+  {
+    name: 'image_to_document',
+    description:
+      'Convert an image attachment (a scanned page, printed document or document screenshot) into an editable Word (.docx) using the local platform OCR + layout analysis (no network). By default (target "new") it creates a new file and opens it in a new tab; set target "current" to insert the converted content into the open document instead (afterBlockIndex -1 = start; omit = after the cursor block). Photos, charts and other graphics are preserved behind the text as a page underlay and the OCR text is machine-read — proofread it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        attachmentIndex: {
+          type: 'integer',
+          description: '0-based index of an image attachment from the attachment list',
+        },
+        target: {
+          type: 'string',
+          enum: ['new', 'current'],
+          description: 'where the result goes: new file+tab (default) or into the open document',
+        },
+        afterBlockIndex: {
+          type: 'integer',
+          description: 'target "current" only: insert after this block (-1 = start); omit = after the cursor block',
+        },
+        title: { type: 'string', description: 'title / file name for the new document (optional)' },
+      },
+      required: ['attachmentIndex'],
     },
   },
   {
@@ -710,7 +771,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     name: 'create_document',
     description:
       'Create a NEW standalone file in the default save folder and open it in a new tab; the current document is not modified. Use when the user asks to put content into a new/separate document instead of this one. ' +
-      "type 'docx' (default) and 'pdf' take the same restricted HTML as insert_content in content; type 'md' takes Markdown source; type 'html' takes a complete standalone HTML page (opens in the HTML editor). Images and charts are not supported in the new file's initial content.",
+      "type 'docx' (default) and 'pdf' take the same restricted HTML as insert_content in content; type 'md' takes Markdown source; type 'html' takes a complete standalone HTML page (opens in the HTML editor). For docx, optional images (attachmentIndex references from the attachment list) and charts (same shape as insert_chart) can be added after the content blocks; afterBlockIndex is 0-based in the supplied content and omitted appends at the end.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -724,6 +785,53 @@ export const AGENT_TOOLS: AgentToolDef[] = [
           type: 'string',
           description:
             'full document content: restricted HTML for docx/pdf, Markdown for md, a complete HTML page for html',
+        },
+        images: {
+          type: 'array',
+          description: 'docx only: pictures from image attachments to add after the content',
+          items: {
+            type: 'object',
+            properties: {
+              attachmentIndex: {
+                type: 'integer',
+                description: '0-based index of an image attachment from the attachment list',
+              },
+              afterBlockIndex: {
+                type: 'integer',
+                description: 'insert after this block of the new content; omit appends at the end',
+              },
+              maxWidthPx: { type: 'integer', description: 'maximum width (px), default 480' },
+            },
+            required: ['attachmentIndex'],
+          },
+        },
+        charts: {
+          type: 'array',
+          description: 'docx only: native Word charts to add after the content (same fields as insert_chart)',
+          items: {
+            type: 'object',
+            properties: {
+              kind: { type: 'string', enum: ['bar', 'line', 'pie'], description: 'chart type' },
+              title: { type: 'string', description: 'chart title' },
+              categories: { type: 'array', items: { type: 'string' } },
+              series: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    name: { type: 'string' },
+                    values: { type: 'array', items: { type: ['number', 'null'] } },
+                  },
+                  required: ['values'],
+                },
+              },
+              afterBlockIndex: {
+                type: 'integer',
+                description: 'insert after this block of the new content; omit appends at the end',
+              },
+            },
+            required: ['kind', 'categories', 'series'],
+          },
         },
       },
       required: ['title', 'content'],
@@ -963,11 +1071,73 @@ function imageSizeOf(dataUrl: string): Promise<{ width: number; height: number }
   })
 }
 
+function loadImageElement(dataUrl: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = () => reject(new Error('image load failed'))
+    img.src = dataUrl
+  })
+}
+
+type EmbeddableImage = {
+  base64: string
+  mime: 'image/png' | 'image/jpeg' | 'image/gif'
+  width: number
+  height: number
+}
+
+/** decode an attachment image; formats the docx cannot embed (e.g. webp) are converted to PNG */
+async function imageSourceForEmbedding(
+  base64: string,
+  mimeHint: string,
+): Promise<EmbeddableImage | { error: string }> {
+  const sniffed = sniffImageMime(base64)
+  let img: HTMLImageElement
+  try {
+    img = await loadImageElement(`data:${mimeHint};base64,${base64}`)
+  } catch {
+    return { error: 'the image could not be decoded' }
+  }
+  const width = img.naturalWidth || 1
+  const height = img.naturalHeight || 1
+  if (sniffed) return { base64, mime: sniffed, width, height }
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return { error: 'the image format is not supported and could not be converted' }
+  ctx.drawImage(img, 0, 0, width, height)
+  const png = canvas.toDataURL('image/png')
+  return { base64: png.slice(png.indexOf(',') + 1), mime: 'image/png', width, height }
+}
+
+/** resolve an attachment index from the attachment list and read its image bytes */
+async function attachmentImageSource(
+  rawIndex: unknown,
+  getAttachments?: () => readonly AttachmentMeta[],
+): Promise<{ base64: string; mime: string; name: string; ext: string } | { error: string }> {
+  const index = Number(rawIndex)
+  const list = getAttachments?.() ?? []
+  const att = Number.isInteger(index) ? list[index] : undefined
+  if (!att) return { error: 'invalid attachmentIndex (0-based, see the attachment list)' }
+  if (!ATTACHMENT_IMAGE_EXTS.has(att.ext))
+    return {
+      error: `${att.name} is not an image attachment; only png/jpg/jpeg/gif/webp images can be inserted`,
+    }
+  const result = await window.desktop.readAttachmentImage(att.path)
+  if (!result.ok || !result.base64 || !result.mime)
+    return { error: result.error ?? `could not read image attachment ${att.name}` }
+  return { base64: result.base64, mime: result.mime, name: att.name, ext: att.ext }
+}
+
 /** Async tools: web search / image search / insert web image. */
 async function executeAsyncTool(
   editor: Editor,
   call: AgentToolCall,
   signal?: AbortSignal,
+  getAttachments?: () => readonly AttachmentMeta[],
+  track?: AiTrack,
 ): Promise<ToolExecution> {
   switch (call.name) {
     case 'web_search': {
@@ -1046,8 +1216,26 @@ async function executeAsyncTool(
       return { output: text, mutated: false, summary: t('aiSumAnalyzeMediaDone') }
     }
     case 'insert_picture':
-      return insertPicture(editor, call, signal)
+      return insertPicture(editor, call, signal, getAttachments)
     case 'insert_image': {
+      if (call.input.attachmentIndex !== undefined) {
+        const maxW = Number(call.input.maxWidthPx) || 480
+        const src = await attachmentImageSource(call.input.attachmentIndex, getAttachments)
+        if ('error' in src) return fail(t('aiSumInsertImage'), src.error)
+        const embedded = await imageSourceForEmbedding(src.base64, src.mime)
+        if ('error' in embedded) return fail(t('aiSumInsertImage'), embedded.error)
+        return insertImageBytes(
+          editor,
+          embedded,
+          maxW,
+          signal,
+          {
+            failLabel: t('aiSumInsertImage'),
+            doneLabel: t('aiSumInsertImage'),
+            blockLabel: 'Image (attachment)',
+          },
+        )
+      }
       const url = String(call.input.url ?? '')
       if (!/^https?:\/\//.test(url)) return fail(t('aiSumInsertImage'), 'invalid url')
       return insertImageFromUrl(editor, url, Number(call.input.maxWidthPx) || 480, signal, {
@@ -1056,6 +1244,10 @@ async function executeAsyncTool(
         blockLabel: 'Image (web)',
       })
     }
+    case 'crop_image':
+      return cropImageAttachment(editor, call, signal, getAttachments)
+    case 'image_to_document':
+      return convertImageAttachmentToDocument(editor, call, signal, getAttachments, track)
     case 'generate_image': {
       const prompt = String(call.input.prompt ?? '').trim()
       if (!prompt) return fail(t('aiSumGenerateImage'), 'prompt must not be empty')
@@ -1104,14 +1296,93 @@ async function executeAsyncTool(
           return fail(t('aiSumCreateDocument'), e instanceof Error ? e.message : String(e))
         }
       }
-      const r = await window.desktop.createDocument({ type, title, content })
+      const rawImages = Array.isArray(call.input.images) ? (call.input.images as unknown[]) : []
+      const rawCharts = Array.isArray(call.input.charts) ? (call.input.charts as unknown[]) : []
+      if ((rawImages.length > 0 || rawCharts.length > 0) && type !== 'docx')
+        return fail(t('aiSumCreateDocument'), 'images and charts are only supported when type is docx')
+      if (rawImages.length > 20) return fail(t('aiSumCreateDocument'), 'at most 20 images per document')
+      if (rawCharts.length > 10) return fail(t('aiSumCreateDocument'), 'at most 10 charts per document')
+      const images: CreateDocImage[] = []
+      for (const raw of rawImages) {
+        const entry = (raw ?? {}) as Record<string, unknown>
+        const src = await attachmentImageSource(entry.attachmentIndex, getAttachments)
+        if ('error' in src) return fail(t('aiSumCreateDocument'), src.error)
+        const embedded = await imageSourceForEmbedding(src.base64, src.mime)
+        if ('error' in embedded) return fail(t('aiSumCreateDocument'), embedded.error)
+        const maxW = Number(entry.maxWidthPx) || 480
+        const scale = Math.min(1, maxW / embedded.width)
+        const widthPx = Math.max(1, Math.round(embedded.width * scale))
+        const heightPx = Math.max(1, Math.round(embedded.height * scale))
+        const after = Number(entry.afterBlockIndex)
+        images.push({
+          base64: embedded.base64,
+          mime: embedded.mime,
+          widthPx,
+          heightPx,
+          label: 'Image (attachment)',
+          ...(entry.afterBlockIndex !== undefined && Number.isInteger(after)
+            ? { afterBlockIndex: after }
+            : {}),
+        })
+      }
+      const charts: CreateDocChart[] = []
+      for (const raw of rawCharts) {
+        const entry = (raw ?? {}) as Record<string, unknown>
+        const kind = String(entry.kind ?? '')
+        if (!['bar', 'line', 'pie'].includes(kind))
+          return fail(t('aiSumCreateDocument'), 'chart kind must be one of bar/line/pie')
+        const categories = Array.isArray(entry.categories)
+          ? entry.categories.map((c) => String(c ?? ''))
+          : []
+        const seriesIn = Array.isArray(entry.series) ? entry.series : []
+        if (categories.length === 0 || seriesIn.length === 0)
+          return fail(t('aiSumCreateDocument'), 'chart categories and series must not be empty')
+        const series = seriesIn.map((s, i) => {
+          const item = (s ?? {}) as Record<string, unknown>
+          const values = Array.isArray(item.values) ? item.values : []
+          return {
+            name: String(item.name ?? `Series ${i + 1}`),
+            values: categories.map((_, j) => {
+              const v = values[j]
+              const n = Number(v)
+              return v != null && Number.isFinite(n) ? n : null
+            }),
+          }
+        })
+        const after = Number(entry.afterBlockIndex)
+        charts.push({
+          kind: kind as CreateDocChart['kind'],
+          ...(typeof entry.title === 'string' && entry.title.trim()
+            ? { title: entry.title.trim() }
+            : {}),
+          categories,
+          series,
+          ...(entry.afterBlockIndex !== undefined && Number.isInteger(after)
+            ? { afterBlockIndex: after }
+            : {}),
+        })
+      }
+      if (signal?.aborted && (images.length > 0 || charts.length > 0))
+        return fail(t('aiSumCreateDocument'), 'stopped by the user; the document was not created')
+      const r = await window.desktop.createDocument({
+        type,
+        title,
+        content,
+        ...(images.length > 0 ? { images } : {}),
+        ...(charts.length > 0 ? { charts } : {}),
+      })
       if (!r.ok) return fail(t('aiSumCreateDocument'), r.error ?? 'creating the document failed')
       const name = `${title}.${type}`
+      const mediaNote =
+        images.length > 0 || charts.length > 0
+          ? ` Added ${images.length} image(s) and ${charts.length} chart(s) after the supplied content blocks.`
+          : ''
       return {
         output:
           (r.path
             ? `Created the new document at ${r.path} and opened it in a new tab.`
             : `Created the new document "${name}" in a new tab; it saves itself into the default folder.`) +
+          mediaNote +
           (type === 'docx' || type === 'pdf'
             ? layoutAuditNote(content, DEFAULT_TEXT_WIDTH_TWIPS, type)
             : ''),
@@ -1188,11 +1459,13 @@ async function insertPicture(
   editor: Editor,
   call: AgentToolCall,
   signal: AbortSignal | undefined,
+  getAttachments?: () => readonly AttachmentMeta[],
 ): Promise<ToolExecution> {
   const summary = t('aiSumInsertPicture')
+  const fromAttachment = call.input.attachmentIndex !== undefined
   const url = String(call.input.url ?? '')
-  if (!/^https?:\/\/|^data:image\//.test(url))
-    return fail(summary, 'url must be an http(s) or data: image URL')
+  if (!fromAttachment && !/^https?:\/\/|^data:image\//.test(url))
+    return fail(summary, 'give url (an http(s) or data: image URL) or attachmentIndex')
   let float: FloatSpec | undefined
   if (call.input.float !== undefined) {
     const r = resolveFloat(call.input.float)
@@ -1201,26 +1474,41 @@ async function insertPicture(
   }
   const at = insertPosition(editor, call.input.afterBlockIndex)
   if ('error' in at) return fail(summary, at.error)
-  const fetched = url.startsWith('data:')
-    ? { base64: url.slice(url.indexOf(',') + 1) }
-    : await window.desktop.fetchImage(url)
-  if (signal?.aborted) return fail(summary, 'stopped by the user; the picture was not inserted')
-  if (!fetched)
-    return fail(
-      summary,
-      'download failed (the image host refused or the link expired); do not retry this URL — pick a different result from the image search or search again',
-    )
-  const mime = sniffImageMime(fetched.base64)
-  if (!mime) return fail(summary, 'unsupported image format (only png/jpg/gif can be embedded)')
+  let base64: string
+  let mime: 'image/png' | 'image/jpeg' | 'image/gif'
   let natural: { width: number; height: number }
-  try {
-    natural = await imageSizeOf(`data:${mime};base64,${fetched.base64}`)
-  } catch {
-    return fail(summary, 'the image could not be decoded')
+  if (fromAttachment) {
+    const src = await attachmentImageSource(call.input.attachmentIndex, getAttachments)
+    if ('error' in src) return fail(summary, src.error)
+    if (signal?.aborted) return fail(summary, 'stopped by the user; the picture was not inserted')
+    const embedded = await imageSourceForEmbedding(src.base64, src.mime)
+    if ('error' in embedded) return fail(summary, embedded.error)
+    base64 = embedded.base64
+    mime = embedded.mime
+    natural = { width: embedded.width, height: embedded.height }
+  } else {
+    const fetched = url.startsWith('data:')
+      ? { base64: url.slice(url.indexOf(',') + 1) }
+      : await window.desktop.fetchImage(url)
+    if (signal?.aborted) return fail(summary, 'stopped by the user; the picture was not inserted')
+    if (!fetched)
+      return fail(
+        summary,
+        'download failed (the image host refused or the link expired); do not retry this URL — pick a different result from the image search or search again',
+      )
+    const detected = sniffImageMime(fetched.base64)
+    if (!detected) return fail(summary, 'unsupported image format (only png/jpg/gif can be embedded)')
+    base64 = fetched.base64
+    mime = detected
+    try {
+      natural = await imageSizeOf(`data:${mime};base64,${base64}`)
+    } catch {
+      return fail(summary, 'the image could not be decoded')
+    }
   }
   if (signal?.aborted) return fail(summary, 'stopped by the user; the picture was not inserted')
   const built = pictureNode({
-    base64: fetched.base64,
+    base64,
     mime,
     naturalWidth: natural.width,
     naturalHeight: natural.height,
@@ -1266,35 +1554,220 @@ async function insertImageFromUrl(
       'unsupported image format (only png/jpg/gif can be embedded) — pick a different image',
     )
   }
-  const dataUrl = `data:${mime};base64,${fetched.base64}`
-  try {
-    const natural = await imageSizeOf(dataUrl)
-    if (signal?.aborted)
-      return fail(labels.failLabel, 'stopped by the user; the image was not inserted')
-    const scale = Math.min(1, maxW / natural.width)
-    const w = Math.round(natural.width * scale)
-    const h = Math.round(natural.height * scale)
-    // The download can take long: user edits made meanwhile must keep the
-    // freshness baseline stale, so only our own insertion may mark the doc
-    // seen. Checked right before the write — there is no async gap after.
-    const userEditedDuringFetch = editedExternally(editor)
-    insertPictureAtSelection(editor, {
-      dataUrl,
-      base64: fetched.base64,
-      mime,
-      widthPx: w,
-      heightPx: h,
-      label: labels.blockLabel,
-    })
-    if (!userEditedDuringFetch) markDocSeen(editor)
-    return {
-      output: `Inserted the image (${w}×${h}px).`,
-      mutated: true,
-      summary: labels.doneLabel,
+  return insertImageBytes(editor, { base64: fetched.base64, mime }, maxW, signal, labels)
+}
+
+/** insert image bytes at the cursor as a protected image block (shared download/attachment path) */
+async function insertImageBytes(
+  editor: Editor,
+  image: { base64: string; mime: string; width?: number; height?: number },
+  maxW: number,
+  signal: AbortSignal | undefined,
+  labels: { failLabel: string; doneLabel: string; blockLabel: string },
+): Promise<ToolExecution> {
+  if (signal?.aborted)
+    return fail(labels.failLabel, 'stopped by the user; the image was not inserted')
+  const dataUrl = `data:${image.mime};base64,${image.base64}`
+  let natural: { width: number; height: number }
+  if (image.width && image.height) natural = { width: image.width, height: image.height }
+  else {
+    try {
+      natural = await imageSizeOf(dataUrl)
+    } catch {
+      return fail(labels.failLabel, 'the image could not be decoded')
     }
-  } catch {
-    return fail(labels.failLabel, 'the image could not be decoded')
   }
+  if (signal?.aborted)
+    return fail(labels.failLabel, 'stopped by the user; the image was not inserted')
+  const scale = Math.min(1, maxW / natural.width)
+  const w = Math.max(1, Math.round(natural.width * scale))
+  const h = Math.max(1, Math.round(natural.height * scale))
+  // The download can take long: user edits made meanwhile must keep the
+  // freshness baseline stale, so only our own insertion may mark the doc
+  // seen. Checked right before the write — there is no async gap after.
+  const userEditedDuringFetch = editedExternally(editor)
+  insertPictureAtSelection(editor, {
+    dataUrl,
+    base64: image.base64,
+    mime: image.mime,
+    widthPx: w,
+    heightPx: h,
+    label: labels.blockLabel,
+  })
+  if (!userEditedDuringFetch) markDocSeen(editor)
+  return {
+    output: `Inserted the image (${w}×${h}px).`,
+    mutated: true,
+    summary: labels.doneLabel,
+  }
+}
+
+/** crop_image: cut a normalized region out of an image attachment and insert it as a picture */
+async function cropImageAttachment(
+  editor: Editor,
+  call: AgentToolCall,
+  signal: AbortSignal | undefined,
+  getAttachments?: () => readonly AttachmentMeta[],
+): Promise<ToolExecution> {
+  const summary = t('aiSumInsertImage')
+  const src = await attachmentImageSource(call.input.attachmentIndex, getAttachments)
+  if ('error' in src) return fail(summary, src.error)
+  if (signal?.aborted)
+    return fail(summary, 'stopped by the user; the image was not inserted')
+  const frac = (value: unknown, min: number, max: number, fallback: number): number => {
+    const n = typeof value === 'number' ? value : Number(value)
+    if (!Number.isFinite(n)) return fallback
+    return Math.min(max, Math.max(min, n))
+  }
+  const x = frac(call.input.x, 0, 1, 0)
+  const y = frac(call.input.y, 0, 1, 0)
+  const width = frac(call.input.width, 0.0001, 1 - x, 1 - x)
+  const height = frac(call.input.height, 0.0001, 1 - y, 1 - y)
+  let img: HTMLImageElement
+  try {
+    img = await loadImageElement(`data:${src.mime};base64,${src.base64}`)
+  } catch {
+    return fail(summary, 'the image could not be decoded')
+  }
+  if (signal?.aborted)
+    return fail(summary, 'stopped by the user; the image was not inserted')
+  const nw = img.naturalWidth || 1
+  const nh = img.naturalHeight || 1
+  const sx = Math.max(0, Math.min(nw - 1, Math.round(x * nw)))
+  const sy = Math.max(0, Math.min(nh - 1, Math.round(y * nh)))
+  const sw = Math.max(1, Math.min(nw - sx, Math.round(width * nw)))
+  const sh = Math.max(1, Math.min(nh - sy, Math.round(height * nh)))
+  const canvas = document.createElement('canvas')
+  canvas.width = sw
+  canvas.height = sh
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return fail(summary, 'canvas is not available')
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh)
+  const png = canvas.toDataURL('image/png')
+  const base64 = png.slice(png.indexOf(',') + 1)
+  if (call.input.afterBlockIndex !== undefined) {
+    const at = insertPosition(editor, call.input.afterBlockIndex)
+    if ('error' in at) return fail(summary, at.error)
+    const built = pictureNode({ base64, mime: 'image/png', naturalWidth: sw, naturalHeight: sh })
+    if ('error' in built) return fail(summary, built.error)
+    if (editedExternally(editor)) return fail(summary, STALE_DOC_ERROR)
+    const pos = insertPosition(editor, call.input.afterBlockIndex)
+    if ('error' in pos) return fail(summary, pos.error)
+    editor.chain().insertContentAt(pos.pos, built.node).run()
+    markDocSeen(editor)
+    return {
+      output: `Inserted the cropped picture (${built.widthPx}x${built.heightPx}px) after block ${at.after}.`,
+      mutated: true,
+      summary,
+    }
+  }
+  return insertImageBytes(
+    editor,
+    { base64, mime: 'image/png', width: sw, height: sh },
+    Number(call.input.maxWidthPx) || 480,
+    signal,
+    { failLabel: summary, doneLabel: summary, blockLabel: 'Cropped image' },
+  )
+}
+
+/** image_to_document: OCR an image attachment into a new .docx or into the open document */
+async function convertImageAttachmentToDocument(
+  editor: Editor,
+  call: AgentToolCall,
+  signal: AbortSignal | undefined,
+  getAttachments?: () => readonly AttachmentMeta[],
+  track?: AiTrack,
+): Promise<ToolExecution> {
+  const summary = t('aiSumCreateDocument')
+  const index = Number(call.input.attachmentIndex)
+  const list = getAttachments?.() ?? []
+  const att = Number.isInteger(index) ? list[index] : undefined
+  if (!att) return fail(summary, 'invalid attachmentIndex (0-based, see the attachment list)')
+  if (!ATTACHMENT_IMAGE_EXTS.has(att.ext))
+    return fail(summary, `${att.name} is not an image attachment`)
+  if (signal?.aborted)
+    return fail(summary, 'stopped by the user; the image was not converted')
+  const title = typeof call.input.title === 'string' ? call.input.title.trim() : ''
+  const target = call.input.target === 'current' ? 'current' : 'new'
+  const result = await window.desktop.convertImageDocument(
+    target === 'current'
+      ? { path: att.path, mode: 'current' }
+      : { path: att.path, ...(title ? { title } : {}) },
+  )
+  if (!result.ok) return fail(summary, result.error ?? 'image to document conversion failed')
+  const results = result.pageResults ?? []
+  const ocrPages = results.filter((r) => r.status === 'ocr').map((r) => r.page)
+  const imagePages = results
+    .filter((r) => r.status !== 'ok' && r.status !== 'ocr')
+    .map((r) => r.page)
+  const pageNotes = [
+    result.pages ? `Pages: ${result.pages}.` : '',
+    ocrPages.length > 0
+      ? `OCR recovered text on page(s) ${ocrPages.join(', ')} — the text is machine-read, proofread it.`
+      : '',
+    imagePages.length > 0
+      ? `Page(s) ${imagePages.join(', ')} could not be recovered as editable text and were kept as page image(s).`
+      : '',
+    result.warnings && result.warnings.length > 0
+      ? `Warnings: ${result.warnings.join('; ')}`
+      : '',
+  ].filter(Boolean)
+  if (target === 'current') {
+    if (!result.bytes) return fail(summary, 'the conversion returned no document bytes')
+    if (signal?.aborted)
+      return fail(summary, 'stopped by the user; the image was not inserted')
+    let parsed
+    try {
+      parsed = await parseDocx(result.bytes)
+    } catch (err) {
+      return fail(summary, `the converted document could not be parsed: ${err instanceof Error ? err.message : String(err)}`)
+    }
+    const converted = blocksToPmDoc(parsed.blocks, readSections(parsed), pmDocOptions(parsed))
+    const nodes = converted.content ?? []
+    if (nodes.length === 0) return fail(summary, 'the conversion produced no content blocks')
+    const count = editor.state.doc.childCount
+    const blank = isBlankDocument(editor)
+    let after = -1
+    if (!blank) {
+      if (call.input.afterBlockIndex !== undefined) {
+        const raw = Number(call.input.afterBlockIndex)
+        if (!Number.isInteger(raw) || raw < -1 || raw >= count)
+          return fail(summary, rangeError(editor))
+        after = raw
+      } else {
+        after = getCursorBlockIndex(editor)
+      }
+    }
+    if (signal?.aborted)
+      return fail(summary, 'stopped by the user; the image was not inserted')
+    if (editor.isDestroyed) return fail(summary, 'the document was closed')
+    if (blank) {
+      replaceBlockRange(editor, 0, count - 1, nodes, track)
+    } else {
+      if (editedExternally(editor)) return fail(summary, STALE_DOC_ERROR)
+      insertBlocksAfter(editor, after, nodes, track)
+    }
+    markDocSeen(editor)
+    return {
+      output: [
+        `Inserted ${nodes.length} block(s) from image attachment "${att.name}" into the current document` +
+          (blank ? '.' : ` after block ${after}.`),
+        'Pictures, charts and other graphics stay behind the text as a page underlay when the image had any.',
+        ...pageNotes,
+      ].join(' '),
+      mutated: true,
+      summary: t('aiSumInsertedBlocks', { count: nodes.length }),
+    }
+  }
+  if (!result.path)
+    return fail(summary, 'image to document conversion returned no file path')
+  const parts = [
+    `Converted image attachment "${att.name}" into a new Word document: ${result.path}`,
+    'Pictures, charts and other graphics stay behind the text as a page underlay when the image had any.',
+    ...pageNotes,
+    'The new document is open in a new tab; the current document was not modified.',
+  ].filter(Boolean)
+  return { output: parts.join(' '), mutated: true, summary }
 }
 
 export function executeTool(
@@ -1312,6 +1785,7 @@ export function executeTool(
   notes?: AiNotesAccess,
   runCommand?: (id: string, payload?: string) => void,
   printDocument?: (request: PrintJobRequest) => Promise<PrintOutcome>,
+  getAttachments?: () => readonly AttachmentMeta[],
 ): ToolExecution | Promise<ToolExecution> {
   const scope = frozen && frozen.doc === editor.state.doc ? frozen.scope : null
   const staleSummary = staleSummaryOf(call)
@@ -1345,12 +1819,14 @@ export function executeTool(
     call.name === 'web_search' ||
     call.name === 'image_search' ||
     call.name === 'insert_image' ||
+    call.name === 'crop_image' ||
+    call.name === 'image_to_document' ||
     call.name === 'insert_picture' ||
     call.name === 'generate_image' ||
     call.name === 'analyze_media' ||
     call.name === 'create_document'
   ) {
-    return executeAsyncTool(editor, call, signal)
+    return executeAsyncTool(editor, call, signal, getAttachments, track)
   }
   if (call.name === 'write_document')
     return writeDocument(editor, call, numIds, track, signal, writer, pageSetup)

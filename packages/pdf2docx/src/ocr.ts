@@ -14,7 +14,7 @@
 import { analyzePage, type ListSeq } from './analyze'
 import type { ExtractedPage } from './extract'
 import type { Rect } from './geometry'
-import type { IrPage, PdfChar } from './ir'
+import type { IrPage, PageRender, PdfChar } from './ir'
 import { isEastAsianScript, scriptOf } from './script'
 
 /** one recognized character; box normalized to 0–1, origin bottom-left, y up */
@@ -44,6 +44,12 @@ export interface OcrRecognition {
    * (signs, UI labels, captions).
    */
   paperShare?: number
+  /**
+   * Optional page-sized underlay with the recognized text regions erased:
+   * photos, charts, signatures and other graphics stay behind the recovered
+   * editable text in their original positions. Omit for a clean text-only page.
+   */
+  underlay?: PageRender
 }
 
 /**
@@ -262,15 +268,16 @@ export function tryOcrScannedPage(
   const synthetic: ExtractedPage = {
     ...extracted,
     chars,
-    // the page-covering scan bitmap is superseded by the recovered text; other
-    // artwork on a scanned page lives inside that bitmap, so nothing to keep
+    // the page-covering scan bitmap is superseded by the recovered text; a
+    // caller-supplied underlay (text regions erased) keeps the page's original
+    // artwork behind that text in its original positions
     images: [],
     paths: [],
     scanned: false,
     degraded: false,
     degradedReason: undefined,
     render: undefined,
-    bgRender: undefined,
+    bgRender: recognition.underlay,
     textLost: false,
     badUnicodeRatio: 0,
   }

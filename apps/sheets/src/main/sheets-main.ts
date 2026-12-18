@@ -1939,8 +1939,12 @@ let runtime: SheetsRuntimeConfig = {
   createDocument: createStandaloneSheetsDocument,
 }
 
+/** The shell main process already owns `shell:open-external`; standalone sheets does not. */
+let hostedByShell = false
+
 export function configureSheetsRuntime(config: SheetsRuntimeConfig): void {
   runtime = config
+  hostedByShell = true
 }
 
 /** After writing an exported/AI-generated file: open it in the right tab
@@ -4373,14 +4377,16 @@ export function registerSheetsIpc(): void {
     },
   )
 
-  ipcMain.handle(IPC_CHANNELS.openExternal, async (event, url: unknown) => {
-    sessionFor(event)
-    const validatedUrl = safeExternalUrl(url)
-    if (!validatedUrl) {
-      throw new Error('Only http(s) links can be opened.')
-    }
-    await shell.openExternal(validatedUrl)
-  })
+  if (!hostedByShell) {
+    ipcMain.handle(IPC_CHANNELS.openExternal, async (event, url: unknown) => {
+      sessionFor(event)
+      const validatedUrl = safeExternalUrl(url)
+      if (!validatedUrl) {
+        throw new Error('Only http(s) links can be opened.')
+      }
+      await shell.openExternal(validatedUrl)
+    })
+  }
 
   // ── Chat attachments (same structure as the docs/slides files:* pipeline) ──
 

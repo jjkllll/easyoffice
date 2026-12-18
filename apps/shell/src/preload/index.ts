@@ -851,6 +851,7 @@ contextBridge.exposeInMainWorld('localModels', {
     ipcRenderer.invoke('local-models:decision-auto-start', enabled),
   decisionReady: () => ipcRenderer.invoke('local-models:decision-ready'),
   route: (input: unknown) => ipcRenderer.invoke('local-models:route', input),
+  cancelRoute: (requestId: string) => ipcRenderer.invoke('local-models:route-cancel', requestId),
   routeLog: () => ipcRenderer.invoke('local-models:route-log'),
   windows: () => ipcRenderer.invoke('local-models:windows'),
   endpoint: () => ipcRenderer.invoke('local-models:endpoint'),

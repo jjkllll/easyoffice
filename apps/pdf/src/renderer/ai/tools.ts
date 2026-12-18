@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { AgentToolCall, AgentToolDef, ToolExecution } from '@easyoffice/agent-core'
+import { loadPdfGuides, pdfGuideCatalogSummary } from './guides'
 import type { OutlineNode } from '../OutlinePanel'
 import type { PageEntry, SearchIndex } from '../search'
 import { findPatternsInIndex, patternMarks, searchInIndex } from '../search'
@@ -253,6 +254,23 @@ export type SplitPdfOutcome =
 export type PdfAppDeps = Omit<PdfAiDeps, 'confirmFileOp'>
 
 export const AGENT_TOOLS: AgentToolDef[] = [
+  {
+    name: 'load_guide',
+    description:
+      'Load PDF operation guides into context (field rules, conventions, pitfalls). Call before complex operations and load several at once. ' +
+      `Available guides: ${pdfGuideCatalogSummary()}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        guides: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Guide names to load, e.g. ["text-edit","images"]',
+        },
+      },
+      required: ['guides'],
+    },
+  },
   {
     name: 'print_document',
     description:
@@ -1050,7 +1068,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'set_page_size',
     description:
-      'Resize every page of the document to a paper size (content scaled to fit, portrait). Pass either preset or both width and height in points. IRREVERSIBLE FILE OPERATION: the user is asked to confirm in a card first; on confirm every unsaved edit is saved and the file on disk is rewritten, which cannot be undone. Afterwards the document reloads and page numbers change; re-read (search_text/read_pages) before any further edit. Prefer apply_ops (deletePage / setPageOrder / rotatePages) when it suffices.',
+      'Resize every page to a paper size (content scaled to fit, portrait). Pass preset or width + height in points. Irreversible: saves pending edits, asks confirmation, rewrites and reloads the file; re-read before further edits. Rules: load_guide("pages").',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1067,7 +1085,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'crop_pages',
     description:
-      'Crop pages to a sub-rectangle of the displayed page. left/top/right/bottom are fractions 0-1 of the page width/height describing the rectangle that is KEPT (left=0, top=0, right=1, bottom=1 is the whole page and is rejected); e.g. left 0.1, right 0.9 trims 10% off each side. IRREVERSIBLE FILE OPERATION: the user is asked to confirm in a card first; on confirm every unsaved edit is saved and the file on disk is rewritten, which cannot be undone. Afterwards the document reloads and page numbers change; re-read (search_text/read_pages) before any further edit. Prefer apply_ops (deletePage / setPageOrder / rotatePages) when it suffices.',
+      'Crop pages to a sub-rectangle of the displayed page. left/top/right/bottom are 0-1 fractions of page width/height describing the KEPT rectangle (0,0,1,1 is the whole page and rejected); e.g. left 0.1, right 0.9 trims 10% off each side. Irreversible: saves pending edits, asks confirmation, rewrites and reloads the file; re-read before further edits. Rules: load_guide("pages").',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1086,7 +1104,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'extract_pages',
     description:
-      'Copy the given pages into a new PDF. IRREVERSIBLE FILE OPERATION: the user is asked to confirm in a card first; on confirm every unsaved edit is saved to disk (cannot be undone) and the result is written as a NEW file in the default save folder and opened in a new tab; the current document keeps its pages.',
+      'Copy the given pages into a new PDF written to the default save folder and opened in a new tab; the current document keeps its pages. Irreversible file op: saves pending edits and asks confirmation. Rules: load_guide("pages").',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1101,7 +1119,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'split_pdf',
     description:
-      'Split the document into several PDF files of pages_per_file pages each (at least two files). A native folder picker opens for the user to choose where the files go; the current document keeps its pages. IRREVERSIBLE FILE OPERATION: the user is asked to confirm in a card first; on confirm every unsaved edit is saved to disk (cannot be undone) and the result is written as a NEW file in the default save folder and opened in a new tab; the current document keeps its pages.',
+      'Split the document into several PDF files of pages_per_file pages each (at least two files). A native folder picker opens; the current document keeps its pages. Irreversible file op: saves pending edits and asks confirmation. Rules: load_guide("pages").',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1116,7 +1134,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'split_pages',
     description:
-      'Cut every page into a grid of 2, 4, or 9 smaller pages (inverse of merge_pages). IRREVERSIBLE FILE OPERATION: the user is asked to confirm in a card first; on confirm every unsaved edit is saved to disk (cannot be undone) and the result is written as a NEW file in the default save folder and opened in a new tab; the current document keeps its pages.',
+      'Cut every page into a grid of 2, 4, or 9 smaller pages (inverse of merge_pages). Irreversible file op writing a new file to the default save folder; current document keeps its pages; saves pending edits and asks confirmation. Rules: load_guide("pages").',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1128,7 +1146,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'merge_pages',
     description:
-      'N-up imposition: place per_sheet consecutive pages onto one sheet (e.g. 2 = two pages side by side). IRREVERSIBLE FILE OPERATION: the user is asked to confirm in a card first; on confirm every unsaved edit is saved to disk (cannot be undone) and the result is written as a NEW file in the default save folder and opened in a new tab; the current document keeps its pages.',
+      'N-up imposition: place per_sheet consecutive pages onto one sheet (e.g. 2 = two pages side by side). Irreversible file op writing a new file to the default save folder; current document keeps its pages; saves pending edits and asks confirmation. Rules: load_guide("pages").',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1150,7 +1168,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'replace_pages',
     description:
-      'Replace the given pages with all pages of another PDF. A native file picker opens for the user to choose that PDF. IRREVERSIBLE FILE OPERATION: the user is asked to confirm in a card first; on confirm every unsaved edit is saved and the file on disk is rewritten, which cannot be undone. Afterwards the document reloads and page numbers change; re-read (search_text/read_pages) before any further edit. Prefer apply_ops (deletePage / setPageOrder / rotatePages) when it suffices.',
+      'Replace the given pages with all pages of another PDF. A native file picker opens. Irreversible: saves pending edits, asks confirmation, rewrites and reloads the file; re-read before further edits. Rules: load_guide("pages").',
     inputSchema: {
       type: 'object',
       properties: {
@@ -3898,6 +3916,14 @@ export async function executePdfTool(
           : `Created the new document "${name}" in a new tab; it saves itself into the default folder.`,
         summary: t('aiToolCreatedDocument', { name }),
       }
+    }
+    case 'load_guide': {
+      const raw = Array.isArray(input.guides) ? input.guides.map((g) => String(g).trim()) : []
+      if (raw.length === 0 || raw.some((g) => !g))
+        return err('guides must be a non-empty array of guide names', 'load guide')
+      const loaded = loadPdfGuides(raw)
+      if (!loaded.ok) return err(loaded.error, 'load guide')
+      return { output: loaded.content, summary: `load ${raw.join(', ')}` }
     }
     default:
       return err(`Unknown tool: ${call.name}`, call.name)

@@ -7,7 +7,12 @@
  * the same classification the routing plan documents.
  */
 
-export type DocsSkillId = 'docs.set-font' | 'docs.set-size' | 'docs.set-spacing'
+export type DocsSkillId =
+  | 'docs.set-font'
+  | 'docs.set-size'
+  | 'docs.set-spacing'
+  | 'docs.text.format'
+  | 'docs.find-replace'
 
 export interface DocsOpTarget {
   scope?: 'selection' | 'document'
@@ -62,6 +67,49 @@ const FONT_NAMES = [
   'Helvetica',
 ]
 
+const COLOR_NAMES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/深蓝|dark blue/i, '#1F3864'],
+  [/浅蓝|light blue/i, '#5B9BD5'],
+  [/蓝色|蓝|blue/i, '#0070C0'],
+  [/深绿|dark green/i, '#375623'],
+  [/浅绿|light green/i, '#70AD47'],
+  [/绿色|绿|green/i, '#00B050'],
+  [/黄色|黄|yellow/i, '#FFFF00'],
+  [/橙色|橙|orange/i, '#ED7D31'],
+  [/紫色|紫|purple/i, '#7030A0'],
+  [/粉色|粉|pink/i, '#FFC0CB'],
+  [/灰色|灰|gray|grey/i, '#808080'],
+  [/黑色|黑|black/i, '#000000'],
+  [/白色|白|white/i, '#FFFFFF'],
+  [/红色|红|red/i, '#FF0000'],
+]
+
+function colorFromIntent(intent: string): string | undefined {
+  const hex = /#([0-9a-fA-F]{6})\b/.exec(intent) ?? /#([0-9a-fA-F]{3})\b/.exec(intent)
+  if (hex) {
+    const h = hex[1]!
+    return (
+      '#' +
+      (h.length === 3 ? h[0]! + h[0]! + h[1]! + h[1]! + h[2]! + h[2]! : h)
+    ).toUpperCase()
+  }
+  return COLOR_NAMES.find(([re]) => re.test(intent))?.[1]
+}
+
+function parseFindReplace(intent: string): { find: string; replace: string } | undefined {
+  const quoted =
+    /(?:把|将)\s*["'“”‘’「」](.+?)["'“”‘’「」]\s*(?:改成|改为|替换为|替换成|换成)\s*["'“”‘’「」](.*?)["'“”‘’「」]/.exec(
+      intent,
+    ) ??
+    /replace\s+["'](.+?)["']\s+with\s+["'](.*?)["']/i.exec(intent)
+  if (quoted) return { find: quoted[1]!, replace: quoted[2]! }
+  const plain = /(?:把|将)\s*(.+?)\s*(?:改成|改为|替换为|替换成|换成)\s*(.+?)(?:[。.!！?？]|$)/.exec(
+    intent.trim(),
+  )
+  if (!plain) return undefined
+  return { find: plain[1]!, replace: plain[2]! }
+}
+
 /** "放大一点" is one ladder step; "大两号"/"明显大一点" is two. */
 function relativeSteps(text: string): number {
   if (/两|二/.test(text) && /号|档|级/.test(text)) return 2
@@ -102,6 +150,65 @@ export function resolveDocsSkill(
   context: { hasSelection: boolean; currentSizePt?: number; currentFont?: string },
 ): ResolvedSkill {
   const target = resolveTarget(intent, context.hasSelection)
+
+  if (skillId === 'docs.text.format') {
+    const style: Record<string, unknown> = {}
+    const flag = (field: string, on: RegExp, off: RegExp) => {
+      if (off.test(intent)) style[field] = false
+      else if (on.test(intent)) style[field] = true
+    }
+    flag('bold', /加粗|粗体|\bbold\b/i, /(?:取消|去掉|不要|清除|不加)\s*(?:加粗|粗体)|\bunbold\b/i)
+    flag('italic', /斜体|\bitalic\b/i, /(?:取消|去掉|不要|清除|不)\s*斜体|\bunitalic\b/i)
+    flag('underline', /下划线|\bunderline\b/i, /(?:取消|去掉|不要|清除)\s*下划线/i)
+    flag('strike', /删除线|\bstrike\b/i, /(?:取消|去掉|不要|清除)\s*删除线/i)
+    if (/恢复(?:默认|自动)?(?:颜色)?|取消颜色|清除颜色|自动颜色/.test(intent)) {
+      style.color = null
+    } else {
+      const color = colorFromIntent(intent)
+      if (color) style.color = color
+    }
+    if (Object.keys(style).length === 0) {
+      return {
+        ops: [],
+        explanation: '',
+        needsInput: [
+          { name: 'format', label: '文字样式', options: ['加粗', '斜体', '下划线', '删除线', '红色'] },
+        ],
+      }
+    }
+    return {
+      ops: [{ op: 'setFont', target, ...style }],
+      explanation: `调整${describeTarget(target)}的文字样式（${Object.keys(style).join('、')}）`,
+    }
+  }
+
+  if (skillId === 'docs.find-replace') {
+    const parsed = parseFindReplace(intent)
+    if (!parsed || parsed.find === '') {
+      return {
+        ops: [],
+        explanation: '',
+        needsInput: [
+          { name: 'replace', label: '替换', options: ['请说“把 X 改成 Y”'] },
+        ],
+      }
+    }
+    const selectionTarget =
+      context.hasSelection && /选中|选区|这段|当前段落|这几段/.test(intent)
+        ? ({ scope: 'selection' } as const)
+        : undefined
+    return {
+      ops: [
+        {
+          op: 'findReplace',
+          find: parsed.find,
+          replace: parsed.replace,
+          ...(selectionTarget ? { target: selectionTarget } : {}),
+        },
+      ],
+      explanation: `把${selectionTarget ? '选中范围' : '全文'}中的“${parsed.find}”替换为“${parsed.replace}”`,
+    }
+  }
 
   if (skillId === 'docs.set-font') {
     const font = FONT_NAMES.find((name) => intent.toLowerCase().includes(name.toLowerCase()))

@@ -153,13 +153,19 @@ describe('bounded markdown tokenizers', () => {
       '- [ ] task',
       '',
     ].join('\n')
-    const md = section.repeat(2000) // ~400 KB, 12k blocks
-    const editor = freshEditor(bounded)
-    const started = performance.now()
-    const json = editor.markdown.parse(md)
-    const elapsed = performance.now() - started
-    expect(json.content?.length).toBe(12000)
-    // ~0.1 s here; the stock tokenizers take ~10 s. Generous for slow CI.
-    expect(elapsed).toBeLessThan(5000)
+    const parse = (count: number) => {
+      const md = section.repeat(count)
+      const editor = freshEditor(bounded)
+      const started = performance.now()
+      const json = editor.markdown.parse(md)
+      return { elapsed: performance.now() - started, blocks: json.content?.length }
+    }
+    const small = parse(500)
+    const large = parse(2000) // ~400 KB, 12k blocks
+    expect(large.blocks).toBe(12000)
+    // Compare a 4x larger document with the small parse: bounded tokenizers
+    // stay well below the stock quadratic blow-up (16x+), with headroom for
+    // fixed overhead and scheduling noise on loaded CI.
+    expect(large.elapsed).toBeLessThan(Math.max(3000, small.elapsed * 12))
   })
 })

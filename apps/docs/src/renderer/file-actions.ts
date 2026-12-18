@@ -139,7 +139,8 @@ import {
 } from './editor/ink'
 import { t, getLang } from './i18n/locale'
 import { isBlankDocument, parseHtmlFragment, replaceBlockRange } from './ai/protocol'
-import { carryDocSeen } from './ai/tools'
+import { carryDocSeen, executeTool } from './ai/tools'
+import { insertPosition, pictureNode } from './ai/floating-ops'
 import { loadDesignDefault, type DesignDefault } from './design-default'
 import { marginsFitPage } from './components/MarginDialog'
 import { isDocDirty, resetCrossDocEditState } from './doc-dirty'
@@ -1705,6 +1706,69 @@ export function aiDocContentNodes(html: string): PmNode[] {
  * The save runs even when nothing could be parsed — the tool already
  * reported the document as created, so an unsaved untitled tab would lie.
  */
+/** insert the images/charts attached to a create_document request after their content anchors */
+export function applyAiDocMedia(editor: Editor, content: AiDocContent): void {
+  const images = content.images ?? []
+  const charts = content.charts ?? []
+  if (images.length === 0 && charts.length === 0) return
+  const baseCount = editor.state.doc.childCount
+  const clampAnchor = (value: unknown): number => {
+    if (value === undefined || value === null) return baseCount - 1
+    const n = Number(value)
+    if (!Number.isInteger(n)) return baseCount - 1
+    return Math.min(Math.max(n, -1), baseCount - 1)
+  }
+  type MediaItem =
+    | { kind: 'image'; anchor: number; order: number; image: (typeof images)[number] }
+    | { kind: 'chart'; anchor: number; order: number; chart: (typeof charts)[number] }
+  const items: MediaItem[] = []
+  let order = 0
+  for (const image of images)
+    items.push({ kind: 'image', anchor: clampAnchor(image.afterBlockIndex), order: order++, image })
+  for (const chart of charts)
+    items.push({ kind: 'chart', anchor: clampAnchor(chart.afterBlockIndex), order: order++, chart })
+  items.sort((a, b) => a.anchor - b.anchor || a.order - b.order)
+  let inserted = 0
+  for (const item of items) {
+    // earlier inserts sit after anchors <= this one, shifting the live index by the count so far
+    const after = item.anchor + inserted
+    if (item.kind === 'image') {
+      const built = pictureNode({
+        base64: item.image.base64,
+        mime: item.image.mime as never,
+        naturalWidth: item.image.widthPx,
+        naturalHeight: item.image.heightPx,
+        width: `${item.image.widthPx}px`,
+        height: `${item.image.heightPx}px`,
+        ...(item.image.label ? { label: item.image.label } : {}),
+      })
+      if ('error' in built) continue
+      const pos = insertPosition(editor, after)
+      if ('error' in pos) continue
+      editor.chain().insertContentAt(pos.pos, built.node).run()
+      inserted++
+      continue
+    }
+    const outcome = executeTool(
+      editor,
+      {
+        id: `ai-doc-chart-${item.order}-${after}`,
+        name: 'insert_chart',
+        input: {
+          kind: item.chart.kind,
+          ...(item.chart.title ? { title: item.chart.title } : {}),
+          categories: item.chart.categories,
+          series: item.chart.series.map((s) => ({ name: s.name, values: s.values })),
+          afterBlockIndex: after,
+        },
+      },
+      { bullet: null, ordered: null },
+    )
+    if (outcome instanceof Promise) continue
+    if (!outcome.isError && outcome.mutated) inserted++
+  }
+}
+
 export async function applyAiDocContent(
   ctx: FileActionContext,
   content: AiDocContent,
@@ -1714,9 +1778,11 @@ export async function applyAiDocContent(
   const nodes = aiDocContentNodes(content.html)
   if (nodes.length > 0) {
     replaceBlockRange(editor, 0, editor.state.doc.childCount - 1, nodes)
-    // the document is born with this content: undo must not reach back to empty
-    resetEditorHistory(editor)
   }
+  applyAiDocMedia(editor, content)
+  // the document is born with this content: undo must not reach back to empty
+  if (nodes.length > 0 || (content.images?.length ?? 0) + (content.charts?.length ?? 0) > 0)
+    resetEditorHistory(editor)
   await save(ctx, false, true, `${content.title}.docx`)
 }
 

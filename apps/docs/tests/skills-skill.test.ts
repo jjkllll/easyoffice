@@ -31,7 +31,7 @@ describe('createSkillsSkill', () => {
     const skill = createSkillsSkill()
     expect(skill.tools.map((t) => t.name)).toEqual(['run_cli'])
     expect(skill.buildContext).toBeUndefined()
-    expect(skill.systemPrompt).toContain('Never assume a skill')
+    expect(skill.systemPrompt).toBe('')
   })
 
   it('reports the cli outcome with its exit code and the json summary', async () => {

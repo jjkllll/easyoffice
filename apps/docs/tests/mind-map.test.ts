@@ -13,7 +13,7 @@ import {
   parseMindMapTree,
   wrapLabel,
 } from '@easyoffice/agent-core/mind-map'
-import { AGENT_SYSTEM_PROMPT } from '../src/renderer/ai/protocol'
+import { guideFor } from '../src/renderer/ai/prompt-packs'
 import type { MindMapTreeNode } from '@easyoffice/agent-core'
 
 const NUM_IDS = { bullet: null, ordered: null }
@@ -371,11 +371,10 @@ describe('model-facing mind map text', () => {
     // the prompt as a whole is English prose except for the deliberate Chinese
     // size/unit glossary ("初号 42, 小四 12…"), which the model needs to map
     // 几号 onto points; the mind map rules themselves must stay English.
-    const section = AGENT_SYSTEM_PROMPT.split('\n# ')
-      .find((part) => part.startsWith('Mind map') || part.startsWith('# Mind map'))
-    expect(AGENT_SYSTEM_PROMPT).toContain('generate_mindmap')
+    const section = guideFor('mindmap')
+    expect(section).toContain('generate_mindmap')
     expect(section, 'mind map section is missing').toBeTruthy()
-    for (const line of section!.split('\n')) {
+    for (const line of section.split('\n')) {
       expect(line, `CJK in mind map prompt: ${line}`).not.toMatch(HAN)
     }
   })

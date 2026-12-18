@@ -9,6 +9,7 @@ import type {
   TableRenderNode,
 } from '@easyoffice/pptx-render'
 import { handleSlidesControl, type ControlRequest } from './control'
+import { resetDecisionRouteState } from '@easyoffice/agent-core'
 import type {
   AiSettings,
   AnimEffectKind,
@@ -1591,7 +1592,11 @@ export function App() {
   useEffect(() => {
     const loadSettings = () => void window.slidesApi.getAiSettings().then(setAiSettings)
     loadSettings()
-    return window.slidesApi.onAiSettingsChanged?.(loadSettings)
+    return window.slidesApi.onAiSettingsChanged?.(() => {
+      // A changed decision-model choice must not inherit an old timeout cooldown.
+      resetDecisionRouteState()
+      loadSettings()
+    })
   }, [])
 
   // Recent files for the start screen

@@ -195,7 +195,8 @@ describe('createKnowledgeBaseSkill with no starred files', () => {
     expect(skill.systemPrompt).toBe('')
     files = CORPUS
     expect(skill.tools.map((t) => t.name)).toEqual(['read_knowledge_file', 'search_knowledge_base'])
-    expect(skill.systemPrompt).toContain('## Knowledge base')
+    expect(skill.systemPrompt).toBe('')
+    expect(skill.buildContext?.()).toContain('## Knowledge base')
   })
 
   it('answers both tools without calling the backend', async () => {

@@ -12,7 +12,14 @@ import {
 } from '@easyoffice/ui'
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactElement } from 'react'
-import { AgentLoop, preRouteWithDecision, withAttachedSkills } from '@easyoffice/agent-core'
+import {
+  AgentLoop,
+  preRouteWithDecision,
+  preRouteAllowed,
+  withAttachedSkills,
+  withDecideTool,
+  resetDecisionRouteState,
+} from '@easyoffice/agent-core'
 import { imageGenerationAvailable, type AiSettings } from '@easyoffice/ai-provider/browser'
 import {
   AI_VOICE_LABELS,
@@ -91,7 +98,11 @@ interface PendingConfirm {
 const MODEL_BRIDGE: AiModelPickerBridge = {
   getSettings: () => window.pdfApi.getAiSettings(),
   setSettings: (settings) => window.pdfApi.setAiSettings(settings),
-  onSettingsChanged: (handler) => window.pdfApi.onAiSettingsChanged(handler),
+  onSettingsChanged: (handler) =>
+    window.pdfApi.onAiSettingsChanged(() => {
+      resetDecisionRouteState()
+      handler()
+    }),
   gskLoggedIn: () => window.pdfApi.gskStatus().then((s) => !!s?.loggedIn),
   openModelSettings: () => window.pdfApi.openAiModelSettings().catch(() => {}),
 }
@@ -366,11 +377,40 @@ export function AiPanel({
   if (!decideToolRef.current) {
     decideToolRef.current = createPdfDecideSkill({
       enabled: () => settingsRef.current?.localLlm?.decision?.enabled === true,
-      route: (input) =>
-        (
-          globalThis as { localModels?: { route?(i: unknown): Promise<never> } }
-        ).localModels?.route?.(input) ??
-        Promise.resolve({ outcome: 'fallback', reason: 'unreachable' } as never),
+      decisionShadow: () => settingsRef.current?.localLlm?.decision?.shadow === true,
+      currentPage: () => apiRef.current.currentPage(),
+      pageCount: () => apiRef.current.pageCount(),
+      route: async (input) => {
+        const bridge = (
+          globalThis as {
+            localModels?: {
+              decisionReady?: () => Promise<boolean>
+              route?(i: unknown): Promise<never>
+            }
+          }
+        ).localModels
+        if (!bridge?.route) {
+          return {
+            outcome: 'fallback',
+            reason: 'unreachable',
+            skill: null,
+            confidence: 0,
+            alternatives: [],
+            latencyMs: 0,
+          } as never
+        }
+        if (bridge.decisionReady && !(await bridge.decisionReady())) {
+          return {
+            outcome: 'fallback',
+            reason: 'not ready',
+            skill: null,
+            confidence: 0,
+            alternatives: [],
+            latencyMs: 0,
+          } as never
+        }
+        return bridge.route(input) as never
+      },
     })
   }
   if (!loopRef.current) {
@@ -441,13 +481,15 @@ export function AiPanel({
       fetchImage: (url) => apiRef.current.fetchImage(url),
     }
     const pdfSkill = createPdfSkill(deps)
-    // the decision tool is present only while the local decision model is on
-    if (settingsRef.current?.localLlm?.decision?.enabled === true) {
-      pdfSkill.tools.push(decideToolRef.current as never)
-    }
+    // Only a serializable tool definition may enter tools; execution is local.
+    const loopSkill = withDecideTool(
+      pdfSkill,
+      () => decideToolRef.current,
+      () => settingsRef.current?.localLlm?.decision?.enabled === true,
+    )
     loopRef.current = new AgentLoop({
       transport: createElectronTransport(() => settingsRef.current!),
-      skill: pdfSkill,
+      skill: loopSkill,
       preRoute: (instruction, _signal, captureSnapshot) =>
         preRouteAllowedRef.current
           ? preRouteWithDecision({
@@ -455,6 +497,7 @@ export function AiPanel({
               intent: instruction,
               context: { hasPdf: true },
               tool: decideToolRef.current,
+              shadow: settingsRef.current?.localLlm?.decision?.shadow === true,
               ...(captureSnapshot ? { captureSnapshot } : {}),
             })
           : null,
@@ -599,7 +642,10 @@ export function AiPanel({
       try {
         settingsRef.current = await window.pdfApi.getAiSettings()
         preRouteAllowedRef.current =
-          sentSkills.length === 0 && settingsRef.current?.localLlm?.decision?.enabled === true
+          preRouteAllowed({
+            enabled: settingsRef.current?.localLlm?.decision?.enabled === true,
+            skills: sentSkills.length,
+          })
         await loop.run(await withSkillBodies(instruction, sentSkills))
       } catch (err) {
         patchLast({

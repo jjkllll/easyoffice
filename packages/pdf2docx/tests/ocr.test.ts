@@ -5,6 +5,7 @@ import { parseDocx } from '@easyoffice/docx-engine'
 import { describe, expect, it } from 'vitest'
 import { convertPdfToDocx } from '../src'
 import type { ExtractedPage } from '../src/extract'
+import { encodeRgbaPng } from '../src/extract'
 import { ocrLinesToChars, tryOcrScannedPage, type OcrEngine, type OcrLine } from '../src/ocr'
 import { buildScannedPdf } from './helpers/fixtures'
 import { loadPdfium } from './helpers/wasm'
@@ -209,6 +210,37 @@ describe('pipeline integration', () => {
     // the page must actually BE editable text — no full-page image fallback
     expect(parsed.blocks.filter((b) => b.type === 'image')).toHaveLength(0)
     expect(JSON.stringify(parsed.blocks)).toContain('扫描件文字识别测试')
+  })
+
+  it('keeps a caller-supplied graphics underlay behind the recovered text', async () => {
+    const pdfium = await loadPdfium()
+    const rgba = new Uint8Array(2 * 2 * 4)
+    for (let i = 0; i < rgba.length; i += 4) {
+      rgba[i] = 200
+      rgba[i + 1] = 80
+      rgba[i + 2] = 80
+      rgba[i + 3] = 255
+    }
+    const underlay = {
+      data: encodeRgbaPng(rgba, 2, 2),
+      mime: 'image/png' as const,
+      pixelWidth: 2,
+      pixelHeight: 2,
+    }
+    const engine: OcrEngine = () => ({
+      lines: [CJK_LINE, LATIN_LINE],
+      paperShare: 0.95,
+      underlay,
+    })
+    const result = await convertPdfToDocx(await buildScannedPdf(), {
+      pdfium,
+      renderScale: 1,
+      ocr: engine,
+    })
+    expect(result.pageResults[0]!.status).toBe('ocr')
+    const parsed = await parseDocx(result.docx)
+    expect(JSON.stringify(parsed.blocks)).toContain('扫描件文字识别测试')
+    expect(parsed.blocks.filter((b) => b.type === 'image')).toHaveLength(1)
   })
 
   it('keeps the bitmap fallback when the engine finds nothing', async () => {

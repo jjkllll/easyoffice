@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { isDecisionModel, recommendDecision, type MachineProfile, type ModelSpec } from '../src'
+import {
+  DECISION_CATALOG,
+  isDecisionModel,
+  recommendDecision,
+  type MachineProfile,
+  type ModelSpec,
+} from '../src'
 
 const machine = (over: Partial<MachineProfile> = {}): MachineProfile => ({
   os: 'win32',
@@ -28,8 +34,26 @@ const spec = (over: Partial<ModelSpec>): ModelSpec => ({
 describe('isDecisionModel', () => {
   it('accepts only catalogued System One models', () => {
     expect(isDecisionModel('kev-4b-q4km')).toBe(true)
+    expect(isDecisionModel('kev-0.8b-q8')).toBe(true)
     expect(isDecisionModel('qwen3-4b-q4km')).toBe(false)
     expect(isDecisionModel('unknown')).toBe(false)
+  })
+})
+
+describe('DECISION_CATALOG', () => {
+  it('offers a verified, decision-shaped download on both sources', () => {
+    expect(DECISION_CATALOG.length).toBeGreaterThan(0)
+    for (const spec of DECISION_CATALOG) {
+      expect(spec.api).toBe('systemone')
+      expect(spec.role).toBe('decision')
+      expect(spec.installable).not.toBe(false)
+      for (const files of [spec.sources.huggingface?.files, spec.sources.modelscope?.files]) {
+        expect(files?.length).toBeGreaterThan(0)
+        // a digest per file: the download verifies itself, and a renamed file
+        // in the catalogue would leave the row unverified instead of failing
+        for (const file of files ?? []) expect(spec.digests?.[file]).toMatch(/^[0-9a-f]{64}$/)
+      }
+    }
   })
 })
 

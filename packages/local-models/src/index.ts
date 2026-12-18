@@ -73,7 +73,14 @@ export type {
   SystemOneResponse,
 } from './systemone'
 
-export { SKILL_PACKS, buildSkillQuestion, candidateSkills, readSkillDecision } from './skills'
+export {
+  DECISION_STATE_MAX_CHARS,
+  SKILL_PACKS,
+  buildSkillQuestion,
+  candidateSkills,
+  decisionState,
+  readSkillDecision,
+} from './skills'
 export type { SkillApp, SkillDecision, SkillNeeds, SkillRisk, SkillSpec } from './skills'
 
 export { overallBudget, promptBudget, toolTokens } from './prompt-budget'

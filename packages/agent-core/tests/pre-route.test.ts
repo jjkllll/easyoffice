@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   AgentLoop,
+  DECISION_ROUTE_COOLDOWN_MS,
   preRouteWithDecision,
   preRouteDecision,
+  resetDecisionRouteState,
   type AgentMessage,
   type AgentSkill,
   type AgentStreamCallbacks,
@@ -146,5 +148,131 @@ describe('preRouteWithDecision availability gate', () => {
       mutated: true,
       snapshotBefore: { before: true },
     })
+  })
+
+  it('shadow mode records the route with shadow:true and never executes', async () => {
+    const calls: Array<{ shadow?: boolean; intent: string }> = []
+    ;(globalThis as { localModels?: unknown }).localModels = {
+      decisionReady: async () => true,
+      route: async (input: { shadow?: boolean; intent: string }) => {
+        calls.push(input)
+        return {
+          outcome: 'skill',
+          reason: 'ok',
+          skill: { id: 'docs.set-size', label: '设置字号' },
+          confidence: 0.9,
+          alternatives: [],
+          latencyMs: 1,
+        }
+      },
+    }
+    let executed = 0
+    const result = await preRouteWithDecision({
+      app: 'docs',
+      intent: '把标题放大一档',
+      shadow: true,
+      tool: {
+        executeIntent: async () => {
+          executed++
+          return { output: 'x', summary: 'x', handled: true }
+        },
+      },
+    })
+    await flush()
+    expect(result).toBeNull()
+    expect(executed).toBe(0)
+    expect(calls).toEqual([{ app: 'docs', intent: '把标题放大一档', shadow: true }])
+  })
+
+  it('times out and never executes a late route', async () => {
+    let executed = 0
+    let release: (() => void) | undefined
+    ;(globalThis as { localModels?: unknown }).localModels = {
+      decisionReady: async () => true,
+      route: () =>
+        new Promise((resolve) => {
+          release = () =>
+            resolve({
+              outcome: 'skill',
+              reason: 'late',
+              skill: { id: 'docs.set-size', label: '设置字号' },
+              confidence: 0.9,
+              alternatives: [],
+              latencyMs: 1,
+            })
+        }),
+    }
+    const result = await preRouteWithDecision({
+      app: 'docs',
+      intent: '把标题放大一档',
+      timeoutMs: 15,
+      tool: {
+        executeIntent: async () => {
+          executed++
+          return { output: 'x', summary: 'x', handled: true }
+        },
+      },
+    })
+    release?.()
+    await flush()
+    expect(result).toBeNull()
+    expect(executed).toBe(0)
+  })
+
+  it('skips the local route during cooldown after a timeout', async () => {
+    resetDecisionRouteState()
+    let calls = 0
+    ;(globalThis as { localModels?: unknown }).localModels = {
+      decisionReady: async () => true,
+      route: () => {
+        calls++
+        return new Promise(() => {}) // never resolves (slow CPU decision model)
+      },
+    }
+    const first = await preRouteDecision({ app: 'docs', intent: '把标题放大', timeoutMs: 10 })
+    const second = await preRouteDecision({ app: 'docs', intent: '把标题放大', timeoutMs: 10 })
+    expect(first).toBeNull()
+    expect(second).toBeNull()
+    expect(calls).toBe(1)
+    expect(DECISION_ROUTE_COOLDOWN_MS).toBeGreaterThan(0)
+    resetDecisionRouteState()
+  })
+
+  it('cancels the main-process route when the automatic wait times out', async () => {
+    resetDecisionRouteState()
+    const cancelled: string[] = []
+    let requestId: string | undefined
+    ;(globalThis as { localModels?: unknown }).localModels = {
+      decisionReady: async () => true,
+      route: (input: { requestId?: string }) => {
+        requestId = input.requestId
+        return new Promise(() => {})
+      },
+      cancelRoute: (id: string) => {
+        cancelled.push(id)
+      },
+    }
+    const result = await preRouteDecision({ app: 'docs', intent: 'x', timeoutMs: 10 })
+    expect(result).toBeNull()
+    expect(requestId).toBeTruthy()
+    expect(cancelled).toEqual([requestId])
+    resetDecisionRouteState()
+  })
+
+  it('skips shadow routes during the cooldown and never stacks them', async () => {
+    resetDecisionRouteState()
+    let calls = 0
+    ;(globalThis as { localModels?: unknown }).localModels = {
+      decisionReady: async () => true,
+      route: () => {
+        calls++
+        return new Promise(() => {})
+      },
+    }
+    await preRouteDecision({ app: 'docs', intent: 'x', timeoutMs: 10 })
+    await preRouteDecision({ app: 'docs', intent: 'x', shadow: true, timeoutMs: 10 })
+    await flush()
+    expect(calls).toBe(1)
+    resetDecisionRouteState()
   })
 })

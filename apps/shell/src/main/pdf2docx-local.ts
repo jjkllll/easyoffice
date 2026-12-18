@@ -10,6 +10,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { convertPdfToDocx, PdfLoadError } from '../../../../packages/pdf2docx/src'
 import type { ConvertResult, OcrEngine, PdfiumModule } from '../../../../packages/pdf2docx/src'
+import { buildImagePdfBytes } from '../../../../packages/pdf2docx/src/image-pdf'
+import { createUnderlayOcrEngine, type NativeImageLike } from './image-underlay'
 import {
   createVisionOcrEngine,
   createWindowsOcrEngine,
@@ -92,6 +94,36 @@ export async function convertPdfFileToDocxLocal(
     ...(ocr ? { ocr } : {}),
     ...(onProgress !== undefined ? { onProgress } : {}),
     ...(password !== undefined ? { password } : {}),
+  })
+}
+
+/**
+ * Convert one image file (scan/screenshot) to DOCX, fully locally: wrap it in a
+ * single-page PDF and run the same PDF pipeline, so scanned-page OCR, layout
+ * analysis and DOCX rebuild are shared with PDF → Word. Throws when the image
+ * cannot be decoded.
+ */
+export async function convertImageFileToDocxLocal(imagePath: string): Promise<ConvertResult> {
+  const { nativeImage } = await import('electron')
+  const image = nativeImage.createFromPath(imagePath)
+  if (image.isEmpty()) throw new Error('unsupported or unreadable image file')
+  const { width, height } = image.getSize()
+  if (width < 1 || height < 1) throw new Error('the image has no pixels')
+  const jpeg = image.toJPEG(92)
+  const pdfBytes = buildImagePdfBytes(
+    new Uint8Array(jpeg.buffer, jpeg.byteOffset, jpeg.byteLength),
+    width,
+    height,
+  )
+  const pdfium = await ensurePdfium()
+  const baseOcr = ensureOcrEngine()
+  // keep photos/charts/signatures at their page positions behind the OCR text
+  const ocr = baseOcr
+    ? createUnderlayOcrEngine(baseOcr, nativeImage as unknown as NativeImageLike)
+    : null
+  return convertPdfToDocx(pdfBytes, {
+    pdfium,
+    ...(ocr ? { ocr } : {}),
   })
 }
 

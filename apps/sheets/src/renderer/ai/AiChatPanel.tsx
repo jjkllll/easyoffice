@@ -25,6 +25,7 @@ import { SheetsMacroEditor } from '../macros/SheetsMacroEditor'
 import { setMacroEditorOpener, setMacroManagerOpener } from '../macros/registry'
 import { MacroManager } from '@easyoffice/ui/macro-manager'
 import type { ChangePlan } from '@easyoffice/xlsx-gateway/domain/workbook.types'
+import { resetDecisionRouteState } from '@easyoffice/agent-core'
 import { ATTACHMENT_IMAGE_EXTS, type AttachmentMeta } from '../../shared/desktop-api'
 import {
   AttachmentCardIcon,
@@ -104,7 +105,11 @@ export interface AiChatMessage {
 const MODEL_BRIDGE: AiModelPickerBridge = {
   getSettings: () => window.desktopApi.getAiSettings(),
   setSettings: (settings) => window.desktopApi.setAiSettings(settings),
-  onSettingsChanged: (handler) => window.desktopApi.onAiSettingsChanged(handler),
+  onSettingsChanged: (handler) =>
+    window.desktopApi.onAiSettingsChanged(() => {
+      resetDecisionRouteState()
+      handler()
+    }),
   gskLoggedIn: () => window.desktopApi.aiGskStatus().then((s) => !!s?.loggedIn),
   openModelSettings: () => window.desktopApi.openAiModelSettings().catch(() => {}),
 }

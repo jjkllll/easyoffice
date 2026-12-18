@@ -28,15 +28,19 @@ export function createWorkbookSkill(deps: SheetsSkillDeps): AgentSkill {
   return {
     id: 'sheets',
     get systemPrompt() {
+      return basePrompt
+    },
+    tools: WORKBOOK_TOOLS,
+    buildContext: () => {
+      const context = buildWorkbookContext(deps)
       const index = deps.redactions?.()
       const labels = index?.isEmpty
         ? []
         : (deps.getActiveSheetInfo().sheets.flatMap((sheet) => index?.labelsFor(sheet.id) ?? []) ??
           [])
-      return labels.length > 0 ? `${basePrompt}\n\n${placeholderInstruction(labels)}` : basePrompt
+      const redact = labels.length > 0 ? placeholderInstruction(labels) : ''
+      return redact ? `${context}\n\n${redact}` : context
     },
-    tools: WORKBOOK_TOOLS,
-    buildContext: () => buildWorkbookContext(deps),
     executeTool: (call) => executeWorkbookTool(call, deps),
     verifyResponse: verifySheetsResponse,
   }

@@ -81,8 +81,8 @@ describe('slides prompt and decision route', () => {
     expect(assembled).toBeLessThanOrEqual(3000)
     expect(JSON.stringify(skill.tools).length).toBeLessThanOrEqual(18000)
     const names = skill.tools.map((t) => t.name)
-    expect(names).toContain('decide')
-    expect(names).toHaveLength(21)
+    expect(names).not.toContain('decide')
+    expect(names).toHaveLength(20)
     for (const name of names) expect(skill.systemPrompt).toContain(name)
   })
 
@@ -91,7 +91,7 @@ describe('slides prompt and decision route', () => {
     const loaded = await skill.executeTool({
       id: 'g',
       name: 'load_guide',
-      input: { groups: ['create', 'edit_script', 'media', 'print_style', 'data'] },
+      input: { guides: ['create', 'edit_script', 'media', 'print_style', 'data'] },
     })
     expect(loaded.output).toContain('# Create workflow')
     expect(loaded.output).toContain('# Slide edit script guide')
@@ -101,7 +101,7 @@ describe('slides prompt and decision route', () => {
     const bad = await skill.executeTool({
       id: 'g2',
       name: 'load_guide',
-      input: { groups: ['nope'] },
+      input: { guides: ['nope'] },
     })
     expect(bad.isError).toBe(true)
   })
@@ -112,7 +112,7 @@ describe('slides prompt and decision route', () => {
       id: 'gall',
       name: 'load_guide',
       input: {
-        groups: [
+        guides: [
           'text',
           'element',
           'insert',
@@ -472,4 +472,28 @@ describe('slides prompt and decision route', () => {
     expect(runTool).not.toHaveBeenCalled()
     expect(Date.now() - started).toBeLessThan(5000)
   }, 15000)
+
+  it('shows the decision-model alternatives when it is unsure', async () => {
+    const runTool = vi.fn(async () => ({ output: 'applied', mutated: true }))
+    const res = await executeSlidesIntent({
+      intent: '把选中的文字加粗',
+      routed: {
+        ...routed('slides.text.format', '设置文字样式'),
+        outcome: 'ask',
+        alternatives: [
+          { id: 'slides.text.format', label: '设置文字样式', probability: 0.52 },
+          { id: 'slides.background.set', label: '设置页面背景', probability: 0.33 },
+        ],
+      },
+      slides: () => [slide()],
+      current: () => 0,
+      selectedElements: () => elements,
+      runTool,
+    })
+    expect(res.handled).toBe(false)
+    expect(res.summary).toBe('ask user')
+    expect(res.output).toContain('决策模型不确定')
+    expect(res.output).toContain('设置文字样式')
+    expect(runTool).not.toHaveBeenCalled()
+  })
 })

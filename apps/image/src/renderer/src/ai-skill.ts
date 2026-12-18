@@ -116,14 +116,14 @@ const SYSTEM_PROMPT = `You edit pictures in EasyOffice 图片 through the editor
    frame, the signature pad, the batch dialog, image size, view zoom, the marking/text/sticker
    panel, resetting all adjustments. Never tell the user to click a button you can run; when a
    command only opens a panel, say what to do there (e.g. "标记面板已打开，选好画笔后可以直接在图上画").
-6. "缩小一半" is photo_resize percent 50; "长边不超过 1920" is photo_export maxSide 1920.
+6. "缩小一半" is photo_resize percent 50; "长边不超过 1920" is photo_export maxSide 1920; "导出 PDF / 转成 PDF" is photo_export format "pdf" (single-page PDF fitted to the image at 96 DPI).
 7. Layers: every edit lands on the ACTIVE layer. Call photo_layers first when the request is about
    layers ("在上面再加一层", "把这个图层隐藏", "合并可见", "加个蒙版"), then photo_layer / photo_layer_state.
    Canvas-level tools (crop / rotate / flip / canvas size) change all layers at once; adjust / filter /
    mark / cutout only the active one. A blank document is photo_new_canvas with the unit the user said
    (px, mm, cm, in; mm/cm/in use dpi, default 72). Layer-stack changes are undoable; say which layer you
    touched in your reply, by name.
-7. Answer in the user's language.`
+8. If decide is in the tool list and the user asks a simple deterministic action (rotate or rotate + enhance), call decide(intent=<verbatim request>), never invent parameters; on fallback/ask/disabled/shadow use the normal tools or ask. Answer in the user's language.`
 
 /** tools that need one enum-ish value, so the model cannot invent names */
 const ADJUST_PARAMS = ADJUST_CONTROLS.map((control) => control.key)
@@ -319,7 +319,7 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
     {
       name: 'photo_export',
       description:
-        'Open the export dialog prefilled with a format and quality; the user still confirms the path.',
+        'Open the export dialog prefilled with a format and quality; the user still confirms the path. Formats include png/jpeg/webp and pdf (a single-page PDF fitted to the image at 96 DPI).',
       inputSchema: {
         type: 'object',
         properties: {

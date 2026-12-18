@@ -170,7 +170,10 @@ import {
   COMPLETED_VIA_TOOLS_TEXT,
   composeSkills,
   preRouteWithDecision,
+  preRouteAllowed,
+  resetDecisionRouteState,
   withAttachedSkills,
+  withDecideTool,
   type AgentImage,
 } from '@easyoffice/agent-core'
 import { imageGenerationAvailable, type AiSettings } from '@easyoffice/ai-provider/browser'
@@ -1747,18 +1750,47 @@ export function App({
   const runMutatedRef = useRef(false)
 
   const agentLoopRef = useRef<AgentLoop | null>(null)
-  /** the `decide` tool joins the list only while the local decision model is on */
-  const sheetsSkillRef = useRef<{ tools: Array<{ name: string }> } | null>(null)
   const decideToolRef = useRef<ReturnType<typeof createSheetsDecideSkill> | null>(null)
   const preRouteAllowedRef = useRef(false)
   if (!decideToolRef.current) {
     decideToolRef.current = createSheetsDecideSkill({
       enabled: () => aiSettingsRef.current?.localLlm?.decision?.enabled === true,
-      route: (input) =>
-        (
-          globalThis as { localModels?: { route?(i: unknown): Promise<never> } }
-        ).localModels?.route?.(input) ??
-        Promise.resolve({ outcome: 'fallback', reason: 'unreachable' } as never),
+      decisionShadow: () => aiSettingsRef.current?.localLlm?.decision?.shadow === true,
+      selection: () => {
+        const scope = aiRunScopeRef.current
+        return scope ? { a1: scope.a1, sheetId: scope.sheetId } : null
+      },
+      route: async (input) => {
+        const bridge = (
+          globalThis as {
+            localModels?: {
+              decisionReady?: () => Promise<boolean>
+              route?(i: unknown): Promise<never>
+            }
+          }
+        ).localModels
+        if (!bridge?.route) {
+          return {
+            outcome: 'fallback',
+            reason: 'unreachable',
+            skill: null,
+            confidence: 0,
+            alternatives: [],
+            latencyMs: 0,
+          } as never
+        }
+        if (bridge.decisionReady && !(await bridge.decisionReady())) {
+          return {
+            outcome: 'fallback',
+            reason: 'not ready',
+            skill: null,
+            confidence: 0,
+            alternatives: [],
+            latencyMs: 0,
+          } as never
+        }
+        return bridge.route(input) as never
+      },
     })
   }
   if (!agentLoopRef.current) {
@@ -1778,10 +1810,11 @@ export function App({
         imageGenerationAvailable(aiSettingsRef.current, gskLoggedInRef.current),
       ),
     ])
-    if (aiSettingsRef.current?.localLlm?.decision?.enabled === true) {
-      sheetsSkill.tools.push(decideToolRef.current as never)
-    }
-    sheetsSkillRef.current = sheetsSkill as unknown as { tools: Array<{ name: string }> }
+    const loopSkill = withDecideTool(
+      sheetsSkill,
+      () => decideToolRef.current,
+      () => aiSettingsRef.current?.localLlm?.decision?.enabled === true,
+    )
     agentLoopRef.current = new AgentLoop({
       transport: createElectronTransport(() => aiSettingsRef.current!),
       systemSuffix: aiLangDirective,
@@ -1792,10 +1825,11 @@ export function App({
               intent: instruction,
               context: { hasWorkbook: true },
               tool: decideToolRef.current,
+              shadow: aiSettingsRef.current?.localLlm?.decision?.shadow === true,
               ...(captureSnapshot ? { captureSnapshot } : {}),
             })
           : null,
-      skill: sheetsSkill,
+      skill: loopSkill,
       events: {
         onText: (text) => {
           if (text) runLastTextRef.current = text
@@ -2027,10 +2061,12 @@ export function App({
         const modelInstruction = await withSkillBodies(instruction, sentSkills)
         runStartingRef.current = false
         preRouteAllowedRef.current =
-          images.length === 0 &&
-          sentAttachments.length === 0 &&
-          sentSkills.length === 0 &&
-          aiSettingsRef.current?.localLlm?.decision?.enabled === true
+          preRouteAllowed({
+            enabled: aiSettingsRef.current?.localLlm?.decision?.enabled === true,
+            images: images.length,
+            attachments: sentAttachments.length,
+            skills: sentSkills.length,
+          })
         loop.run(modelInstruction, images)
       })
       .catch(async () => {
@@ -2429,7 +2465,11 @@ export function App({
   useEffect(() => {
     const loadSettings = () => void window.desktopApi.getAiSettings().then(setAiSettingsState)
     loadSettings()
-    return window.desktopApi.onAiSettingsChanged?.(loadSettings)
+    return window.desktopApi.onAiSettingsChanged?.(() => {
+      // A changed decision-model choice must not inherit an old timeout cooldown.
+      resetDecisionRouteState()
+      loadSettings()
+    })
   }, [])
 
   useEffect(() => {

@@ -1,20 +1,16 @@
 import type { AgentSkill } from '@easyoffice/agent-core'
 import { t } from '../i18n/locale'
 
-const SEARCH_SYSTEM_PROMPT = `## Web search
-- When you need up-to-date information, data, or facts beyond the document, use web_search; never fabricate numbers from memory.
-- When writing search results into the document, attribute the data source (a link or a source name).`
-
 /** Web-search AgentSkill (same main-process source as docs/sheets/slides web_search). */
 export function createSearchSkill(): AgentSkill {
   return {
     id: 'search',
-    systemPrompt: SEARCH_SYSTEM_PROMPT,
+    systemPrompt: '',
     tools: [
       {
         name: 'web_search',
         description:
-          'Search the web for textual information (references/data/facts). Use when you need up-to-date information or are unsure about a fact. Returns titles/links/snippets.',
+          'Search the web for textual information (references/data/facts). Use when you need up-to-date information or are unsure about a fact. Returns titles/links/snippets. Never fabricate numbers from memory; when writing search results into the document, attribute the data source (a link or a source name).',
         inputSchema: {
           type: 'object',
           properties: {

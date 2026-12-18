@@ -6,6 +6,7 @@ import { Markdown } from '@easyoffice/ui'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { DOC_NAV_SCHEME, navigateToBlock, parseDocNavHref } from '../src/renderer/ai/doc-nav'
 import { AGENT_SYSTEM_PROMPT } from '../src/renderer/ai/protocol'
+import { guideFor } from '../src/renderer/ai/prompt-packs'
 
 const editors = new Set<Editor>()
 afterEach(() => {
@@ -91,7 +92,8 @@ describe('system prompt', () => {
   })
 
   it('carries the template-filling workflow', () => {
-    expect(AGENT_SYSTEM_PROMPT).toContain('# Template filling')
-    expect(AGENT_SYSTEM_PROMPT).toContain('never invent facts to fill a field')
+    const templateGuide = guideFor('template')
+    expect(templateGuide).toContain('# Template filling')
+    expect(templateGuide).toContain('never invent facts to fill a field')
   })
 })

@@ -16,14 +16,18 @@ export type {
 } from './types'
 export { addTokenUsage } from './types'
 export { composeSkills, withExtraTool } from './skill'
+export { withDecideTool, type DecideToolLike } from './decide-tool'
+export { preRouteAllowed, type PreRouteEligibility } from './pre-route-eligibility'
 export { withAttachedSkills, type AttachedSkill } from './attached-skills'
-export { createKnowledgeBaseSkill, formatKbSize } from './knowledge-base-skill'
+export { createKnowledgeBaseSkill, formatKbSize, KB_GUIDE } from './knowledge-base-skill'
 export type { KnowledgeBaseDeps, KbFileInfo, KbSearchHit, KbReadPage } from './knowledge-base-skill'
 export {
   createAttachmentsSkill,
   ATTACHMENT_IMAGE_EXTS,
   ATTACHMENT_READ_CHUNK_CHARS,
   READ_ATTACHMENT_TOOL,
+  ATTACHMENTS_GUIDE,
+  ATTACHMENT_PATHS_GUIDE,
 } from './attachments-skill'
 export type { AttachmentInfo, AttachmentPage, AttachmentsSkillDeps } from './attachments-skill'
 export {
@@ -73,7 +77,14 @@ export type {
 export { createIpcTransport, IPC_STREAM_SILENCE_TIMEOUT_MS } from './electron-transport'
 export { streamText } from './stream-text'
 export type { StreamTextOptions, StreamTextOutcome } from './stream-text'
-export { decisionBridge, preRouteDecision, preRouteWithDecision } from './decision-route'
+export {
+  decisionBridge,
+  DECISION_ROUTE_COOLDOWN_MS,
+  DECISION_ROUTE_TIMEOUT_MS,
+  preRouteDecision,
+  preRouteWithDecision,
+  resetDecisionRouteState,
+} from './decision-route'
 export type {
   DecisionBridge,
   DecisionRouteResult,

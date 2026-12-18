@@ -189,7 +189,12 @@ import type {
   TemplateEntry,
   TemplatePreviewRect,
 } from '../shared/ipc'
-import { ATTACHMENT_IMAGE_EXTS, MARKDOWN_MEDIA_DIR_TOKEN, type MarkdownImage } from '../shared/ipc'
+import {
+  ATTACHMENT_IMAGE_EXTS,
+  MARKDOWN_MEDIA_DIR_TOKEN,
+  type ConvertImageDocumentResult,
+  type MarkdownImage,
+} from '../shared/ipc'
 import {
   COMMANDS,
   toCommandMenuState,
@@ -9765,6 +9770,60 @@ export function registerDocsIpc(): void {
     },
   )
 
+  // image attachment → new editable .docx: reuse the shell's local image→PDF→pdf2docx
+  // pipeline (platform OCR + layout analysis), write to the save folder and open a tab
+  ipcMain.handle(
+    'docs:convert-image-document',
+    async (event, payload: unknown): Promise<ConvertImageDocumentResult> => {
+      const request = (payload ?? {}) as { path?: unknown; title?: unknown; mode?: unknown }
+      const filePath = typeof request.path === 'string' ? request.path : ''
+      if (!filePath) return { ok: false, error: 'path is required' }
+      if (!canReadAttachment(event.sender.id, filePath))
+        return { ok: false, error: 'docs: path not granted to this view' }
+      const name = basename(filePath)
+      const ext = name.split('.').pop()?.toLowerCase() ?? ''
+      if (!ATTACHMENT_IMAGE_EXTS.has(ext))
+        return { ok: false, error: `${name}: not an image attachment` }
+      const convert = shellHooks?.convertImageToDocx
+      if (!convert)
+        return {
+          ok: false,
+          error: 'converting an image to a Word document needs the full EasyOffice app',
+        }
+      try {
+        const result = await convert(filePath)
+        if (request.mode === 'current') {
+          // the renderer parses these bytes and inserts the blocks into the open document
+          return {
+            ok: true,
+            bytes: result.bytes,
+            pages: result.pages,
+            warnings: result.warnings,
+            pageResults: result.pageResults,
+            scannedDocument: result.scannedDocument,
+          }
+        }
+        const title =
+          typeof request.title === 'string' && request.title.trim()
+            ? request.title.trim()
+            : name.replace(/\.[^.]+$/, '')
+        const outPath = uniquePathIn(defaultSaveDir(), `${sanitizeAiDocFileBase(title)}.docx`)
+        await atomicWriteFile(outPath, Buffer.from(result.bytes))
+        openGeneratedFile(outPath)
+        return {
+          ok: true,
+          path: outPath,
+          pages: result.pages,
+          warnings: result.warnings,
+          pageResults: result.pageResults,
+          scannedDocument: result.scannedDocument,
+        }
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
+    },
+  )
+
   // image attachments read raw bytes → base64; AiPanel puts them into the user message's images for multimodal
   ipcMain.handle('files:read-image', (event, filePath: string): AttachmentImageResult => {
     if (!canReadAttachment(event.sender.id, filePath))
@@ -10497,6 +10556,18 @@ interface DocsShellHooks {
   closeActiveTab(): void
   /** Shell router used to open exported PDFs in a new EasyOffice tab. */
   openGeneratedPath?(path: string): boolean
+  /**
+   * Turn an image file (scan/screenshot) into .docx bytes with the shell's
+   * local pdf2docx + platform OCR pipeline. Set only by the shell; standalone
+   * docs windows do not own that pipeline.
+   */
+  convertImageToDocx?(imagePath: string): Promise<{
+    bytes: Uint8Array
+    pages: number
+    warnings: string[]
+    pageResults: Array<{ page: number; status: string; confidence?: number }>
+    scannedDocument: boolean
+  }>
   /** the open document's file was renamed or moved: recents, tabs and the views follow it */
   fileMoved?(oldPath: string, newPath: string): void
 }
@@ -10570,9 +10641,48 @@ export async function createAiDocument(
   const title = sanitizeAiDocFileBase(request?.title)
   const content = String(request?.content ?? '')
   if (!content.trim()) return { ok: false, error: 'content must not be empty' }
+  const images = request?.images
+  const charts = request?.charts
+  if ((images !== undefined || charts !== undefined) && type !== 'docx')
+    return { ok: false, error: 'images and charts are only supported for docx create_document' }
+  if (images !== undefined && !Array.isArray(images))
+    return { ok: false, error: 'images must be an array' }
+  if (charts !== undefined && !Array.isArray(charts))
+    return { ok: false, error: 'charts must be an array' }
+  if ((images?.length ?? 0) > 20) return { ok: false, error: 'at most 20 images per document' }
+  if ((charts?.length ?? 0) > 10) return { ok: false, error: 'at most 10 charts per document' }
+  for (const img of images ?? []) {
+    if (
+      !img ||
+      typeof img.base64 !== 'string' ||
+      !img.base64 ||
+      typeof img.mime !== 'string' ||
+      !Number.isFinite(img.widthPx) ||
+      !Number.isFinite(img.heightPx) ||
+      img.widthPx < 1 ||
+      img.heightPx < 1
+    )
+      return { ok: false, error: 'invalid image entry' }
+  }
+  for (const chart of charts ?? []) {
+    if (
+      !chart ||
+      !['bar', 'line', 'pie'].includes(chart.kind) ||
+      !Array.isArray(chart.categories) ||
+      chart.categories.length === 0 ||
+      !Array.isArray(chart.series) ||
+      chart.series.length === 0
+    )
+      return { ok: false, error: 'invalid chart entry' }
+  }
   try {
     if (type === 'docx') {
-      const payload: AiDocContent = { title, html: content }
+      const payload: AiDocContent = {
+        title,
+        html: content,
+        ...(images && images.length > 0 ? { images } : {}),
+        ...(charts && charts.length > 0 ? { charts } : {}),
+      }
       if (shellHooks?.openAiDocTab) shellHooks.openAiDocTab(payload)
       else {
         const win = createDocsWindow(undefined)

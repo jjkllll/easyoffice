@@ -9,6 +9,10 @@ import dataAttributionGuide from './prompts/guides/data-attribution.md?raw'
 import tableGuide from './prompts/guides/table.md?raw'
 import pivotGuide from './prompts/guides/pivot.md?raw'
 import shapeImageGuide from './prompts/guides/shape-image.md?raw'
+import workflowGuide from './prompts/guides/workflow.md?raw'
+import operationsGuide from './prompts/guides/operations.md?raw'
+import outputGuide from './prompts/guides/output.md?raw'
+import disciplineGuide from './prompts/guides/discipline.md?raw'
 
 /**
  * On-demand prompt guides: the base system prompt stays small, the load_guide
@@ -76,6 +80,22 @@ export const GUIDE_CATALOG: Readonly<Record<string, GuideEntry>> = {
     description:
       'Shapes & images: add_shape shapes/text boxes, SPARKLINE in-cell mini charts, embedded IMAGE/HYPERLINK',
     content: shapeImageGuide,
+  },
+  workflow: {
+    description: 'Full workflow, read/size rules, batching and cross-cutting working discipline',
+    content: workflowGuide,
+  },
+  operations: {
+    description: 'Operations overview by class (content/formatting/layout/charts/table/pivot/data/structure) with guide pointers',
+    content: operationsGuide,
+  },
+  output: {
+    description: 'create_document (standalone files), print_document and find_replace rules',
+    content: outputGuide,
+  },
+  discipline: {
+    description: 'Full general working discipline: sources, no false claims, formula audit, bulk-job economy, counts, cell safety',
+    content: disciplineGuide,
   },
 }
 

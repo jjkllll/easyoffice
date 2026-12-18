@@ -297,13 +297,13 @@ describe('the prompt tells the model which placeholders exist', () => {
   }
 
   it('names every label in play, across sheets', () => {
-    const prompt = skillWith({ sh1: ['client phone'], sh2: ['order number'] }).systemPrompt
+    const prompt = skillWith({ sh1: ['client phone'], sh2: ['order number'] }).buildContext!()
     expect(prompt).toContain('- {{client phone}}')
     expect(prompt).toContain('- {{order number}}')
   })
 
   it('warns about the two ways a model could recover a withheld value', () => {
-    const prompt = skillWith({ sh1: ['client phone'] }).systemPrompt
+    const prompt = skillWith({ sh1: ['client phone'] }).buildContext!()
     // Adding the hidden numbers back into a total.
     expect(prompt).toContain('left out of every statistic')
     // Reading an empty search as "not in the workbook".
@@ -311,7 +311,8 @@ describe('the prompt tells the model which placeholders exist', () => {
   })
 
   it('says nothing about placeholders in a workbook that has none', () => {
-    const prompt = skillWith({}).systemPrompt
+    const prompt = skillWith({}).buildContext!()
+    expect(skillWith({}).systemPrompt).not.toContain('{{')
     expect(prompt).not.toContain('Private placeholders')
     expect(prompt).not.toContain('{{')
   })
@@ -321,9 +322,9 @@ describe('the prompt tells the model which placeholders exist', () => {
     // would still describe the workbook as it was when the panel opened.
     const marks: Record<string, string[]> = {}
     const skill = skillWith(marks)
-    expect(skill.systemPrompt).not.toContain('Private placeholders')
+    expect(skill.buildContext!()).not.toContain('Private placeholders')
     marks.sh1 = ['client phone']
-    expect(skill.systemPrompt).toContain('{{client phone}}')
+    expect(skill.buildContext!()).toContain('{{client phone}}')
   })
 })
 

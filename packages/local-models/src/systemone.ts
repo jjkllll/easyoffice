@@ -92,10 +92,11 @@ export function parseSystemOneResponse(raw: unknown): SystemOneResponse {
       ...(typeof entry.noul === 'number' ? { noul: entry.noul } : {}),
     }
   }
+  const rawUsage = (raw as { usage?: unknown }).usage
   return {
     answers: parsed,
-    ...(typeof (raw as { usage?: unknown }).usage === 'object' && (raw as { usage?: unknown }).usage
-      ? { usage: (raw as { usage: SystemOneResponse['usage'] }).usage }
+    ...(rawUsage && typeof rawUsage === 'object'
+      ? { usage: rawUsage as NonNullable<SystemOneResponse['usage']> }
       : {}),
   }
 }

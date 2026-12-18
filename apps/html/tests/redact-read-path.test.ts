@@ -128,18 +128,25 @@ describe('no read surface hands the model a withheld value', () => {
     expect(out).not.toContain(TEXT_SECRET)
   })
 
-  it('the system prompt names the placeholder and not the value', () => {
+  it('the context names the placeholder and not the value', () => {
     const { access } = fakeAccess(FIXTURE)
-    const prompt = createDocumentSkill(access).systemPrompt
-    for (const secret of SECRETS) expect(prompt, secret).not.toContain(secret)
-    expect(prompt).toContain(`{{${LABEL}}}`)
+    const skill = createDocumentSkill(access)
+    const prompt = skill.systemPrompt
+    const context = skill.buildContext!()
+    for (const secret of SECRETS) {
+      expect(prompt, secret).not.toContain(secret)
+      expect(context, secret).not.toContain(secret)
+    }
+    expect(prompt).not.toContain(`{{${LABEL}}}`)
+    expect(context).toContain(`{{${LABEL}}}`)
   })
 
   it('a page with nothing withheld costs nothing and says nothing', () => {
     const plain = '<html><body><p>Nothing secret here</p></body></html>'
     const { access } = fakeAccess(plain)
-    const prompt = createDocumentSkill(access).systemPrompt
-    expect(prompt).not.toContain('{{')
+    const skill = createDocumentSkill(access)
+    expect(skill.systemPrompt).not.toContain('{{')
+    expect(skill.buildContext!()).not.toContain('{{')
     expect(createHtmlSkillCore(access).buildContext()).not.toContain('{{')
   })
 })

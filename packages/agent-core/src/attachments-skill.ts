@@ -48,23 +48,23 @@ export interface AttachmentsSkillDeps {
   }
 }
 
-const ATTACHMENTS_SYSTEM_PROMPT = `## Attachments
+export const ATTACHMENTS_GUIDE = `## Attachments
 The user may attach local files to the conversation (see the "attachment list" in each turn's context).
 - When the user's request involves attachment content, read it with read_attachment first, then answer or write; do not guess content from file names.
 - Long files are read in pages: the result reports the total character count and the current range; to continue, set offset to the end position of the previous slice.
 - Image attachments (png/jpg/gif/webp) are already sent as images with the user message — just look at them; read_attachment is only for text-like attachments.
 - Do not call read_attachment when there are no attachments or they are unrelated to the request.`
 
-const PATHS_PROMPT = `
+export const ATTACHMENT_PATHS_GUIDE = `
 - Attachments are listed with their absolute paths: tools that take a file path (converting, building from a template) may use them directly, and a statement drawn from an attachment is cited with its cite link like a knowledge-base file.`
 
 export function createAttachmentsSkill(deps: AttachmentsSkillDeps): AgentSkill {
   const labels = deps.labels ?? {}
   return {
     id: 'files',
-    systemPrompt: deps.pathsInContext
-      ? ATTACHMENTS_SYSTEM_PROMPT + PATHS_PROMPT
-      : ATTACHMENTS_SYSTEM_PROMPT,
+    // The attachment guidance travels with the per-turn attachment list instead
+    // of the always-on system prompt, so its cost is paid only when files exist.
+    systemPrompt: '',
     tools: [
       {
         name: READ_ATTACHMENT_TOOL,
@@ -90,9 +90,12 @@ export function createAttachmentsSkill(deps: AttachmentsSkillDeps): AgentSkill {
         (a, i) => `${i} | ${a.name} | .${a.ext} | ${formatKbSize(a.sizeBytes)}`,
       )
       const head = `Attachment list (index | file name | type | size):\n${lines.join('\n')}`
-      if (!deps.pathsInContext) return head
+      const guide = deps.pathsInContext
+        ? ATTACHMENTS_GUIDE + ATTACHMENT_PATHS_GUIDE
+        : ATTACHMENTS_GUIDE
+      if (!deps.pathsInContext) return `${guide}\n\n${head}`
       const paths = list.map((a, i) => `${i} = ${a.path}\n    cite: ${kbCiteHref(a.path)}`)
-      return `${head}\n\nAbsolute paths and cite links:\n${paths.join('\n')}`
+      return `${guide}\n\n${head}\n\nAbsolute paths and cite links:\n${paths.join('\n')}`
     },
     executeTool: async (call) => {
       if (call.name !== READ_ATTACHMENT_TOOL) {

@@ -6,7 +6,14 @@ import type {
   VoiceStreamStopResult,
   VoiceTranscribeResult,
 } from '@easyoffice/ai-provider/browser'
-import { AgentLoop, createIpcTransport, preRouteWithDecision } from '@easyoffice/agent-core'
+import {
+  AgentLoop,
+  createIpcTransport,
+  preRouteWithDecision,
+  preRouteAllowed,
+  resetDecisionRouteState,
+  withDecideTool,
+} from '@easyoffice/agent-core'
 import type { AiSettings } from '@easyoffice/ai-provider'
 import '@easyoffice/ui/macro-bar.css'
 import { createImageSkill, type ImageSkillHost } from './ai-skill'
@@ -72,6 +79,16 @@ export function ImageAiPanel({
   }, [host])
 
   useEffect(() => {
+    const off = window.imageApi?.onAiSettingsChanged?.(() => {
+      resetDecisionRouteState()
+      void window.imageApi?.getAiSettings?.().then((next) => {
+        if (next) settingsRef.current = next as AiSettings
+      })
+    })
+    return off ?? undefined
+  }, [])
+
+  useEffect(() => {
     let cancelled = false
     const patch = (text: string) =>
       setMessages((list) =>
@@ -117,31 +134,42 @@ export function ImageAiPanel({
         layerCommand: (action, options) => hostRef.current.layerCommand(action, options),
         layerState: (options) => hostRef.current.layerState(options),
       })
-      const settingsNow = settingsRef.current ?? settings
       if (!decideToolRef.current) {
         decideToolRef.current = createImageDecideSkill({
           enabled: () => (settingsRef.current ?? settings)?.localLlm?.decision?.enabled === true,
-          route: (input) =>
-            (
-              globalThis as { localModels?: { route?(i: unknown): Promise<never> } }
-            ).localModels?.route?.(input) ??
-            Promise.resolve({
-              outcome: 'fallback',
-              reason: 'unreachable',
-              skill: null,
-              confidence: 0,
-              alternatives: [],
-              latencyMs: 0,
-            } as never),
+          decisionShadow: () => (settingsRef.current ?? settings)?.localLlm?.decision?.shadow === true,
+          route: async (input) => {
+            const bridge = (
+              globalThis as {
+                localModels?: {
+                  decisionReady?: () => Promise<boolean>
+                  route?(i: unknown): Promise<never>
+                }
+              }
+            ).localModels
+            if (!bridge?.route || (bridge.decisionReady && !(await bridge.decisionReady()))) {
+              return {
+                outcome: 'fallback',
+                reason: 'not ready',
+                skill: null,
+                confidence: 0,
+                alternatives: [],
+                latencyMs: 0,
+              } as never
+            }
+            return bridge.route(input) as never
+          },
           host: hostRef.current,
         })
       }
-      if (settingsNow.localLlm?.decision?.enabled === true) {
-        imageSkill.tools.push(decideToolRef.current as never)
-      }
+      const loopSkill = withDecideTool(
+        imageSkill,
+        () => decideToolRef.current,
+        () => (settingsRef.current ?? settings)?.localLlm?.decision?.enabled === true,
+      )
       loopRef.current = new AgentLoop({
         transport,
-        skill: imageSkill,
+        skill: loopSkill,
         preRoute: (instruction, _signal, captureSnapshot) =>
           preRouteAllowedRef.current
             ? preRouteWithDecision({
@@ -149,6 +177,7 @@ export function ImageAiPanel({
                 intent: instruction,
                 context: { hasImage: true },
                 tool: decideToolRef.current,
+                shadow: (settingsRef.current ?? settings)?.localLlm?.decision?.shadow === true,
                 ...(captureSnapshot ? { captureSnapshot } : {}),
               })
             : null,
@@ -205,7 +234,9 @@ export function ImageAiPanel({
         { id: crypto.randomUUID(), role: 'user', text },
         { id: assistantId, role: 'assistant', text: '' },
       ])
-      preRouteAllowedRef.current = settingsRef.current?.localLlm?.decision?.enabled === true
+      preRouteAllowedRef.current = preRouteAllowed({
+        enabled: settingsRef.current?.localLlm?.decision?.enabled === true,
+      })
       loop.run(text)
     },
     [draft],

@@ -66,7 +66,7 @@ export function formatKbSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)}MB`
 }
 
-const KB_SYSTEM_PROMPT = `## Knowledge base
+export const KB_GUIDE = `## Knowledge base
 The user's starred files form a knowledge base; each turn's context
 lists them (index | folder | file | type | size, with the absolute path).
 - Use it only when the request refers to those files or their contents; drafting,
@@ -137,11 +137,10 @@ export function createKnowledgeBaseSkill(deps: KnowledgeBaseDeps): AgentSkill {
   const empty = () => deps.listFiles().length === 0
   return {
     id: 'knowledge-base',
-    // nothing starred: no prompt section and no tools, so a model that searches
-    // on reflex (BYOK/local endpoints did, repeatedly) has nothing to call
-    get systemPrompt() {
-      return empty() ? '' : KB_SYSTEM_PROMPT
-    },
+    // The guidance rides with the per-turn list below when files exist; nothing
+    // in the always-on system prompt, and no tools when nothing is starred so a
+    // model that searches on reflex has nothing to call.
+    systemPrompt: '',
     get tools() {
       return empty() ? [] : [readTool, searchTool]
     },
@@ -159,7 +158,7 @@ export function createKnowledgeBaseSkill(deps: KnowledgeBaseDeps): AgentSkill {
         withPaths.length <= KB_CONTEXT_MAX_CHARS
           ? withPaths
           : `${plain.join('\n')}\n\n(The corpus is large; cite links come with search results.)`
-      return `Knowledge base — the user's starred files (index | folder | file | type | size):\n${body}`
+      return `${KB_GUIDE}\n\nKnowledge base — the user's starred files (index | folder | file | type | size):\n${body}`
     },
     executeTool: async (call) => {
       if (deps.listFiles().length === 0) {

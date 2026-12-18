@@ -2,11 +2,14 @@ import { placeholderInstruction } from './redact'
 import { redactLabelsOf } from './redact-view'
 import type { Editor } from '@tiptap/core'
 import type { AgentSkill } from '@easyoffice/agent-core'
+import { ATTACHMENT_IMAGE_EXTS, type AttachmentMeta } from '../../shared/ipc'
 import {
-  LOAD_CAPABILITIES_TOOL,
+  LOAD_GUIDE_TOOL,
+  ALL_PACKS,
+  guideFor,
   loadPack,
   packsFor,
-  promptFor,
+  pendingCapabilityGuides,
   toolsFor,
   type PromptPack,
 } from './prompt-packs'
@@ -66,6 +69,8 @@ export function createDocsSkill(
   getRunCommand?: () => ((id: string, payload?: string) => void) | undefined,
   /** the headless print job (print_document) */
   getPrint?: () => ((request: PrintJobRequest) => Promise<PrintOutcome>) | undefined,
+  /** the conversation's attachments (attachment list the image tools index into) */
+  getAttachments?: () => readonly AttachmentMeta[],
 ): AgentSkill {
   // Selection frozen per run: tools act on the range the prompt described,
   // not on wherever the user's live selection has wandered mid-run. The doc
@@ -89,58 +94,87 @@ export function createDocsSkill(
     const texts = hf
       ? [hf.header, hf.footer, hf.headerFirst, hf.footerFirst, hf.headerEven, hf.footerEven]
       : []
-    return packsFor({
+    const packs = packsFor({
       // an unresolved thread is the cheapest true signal there is
       hasComments: comments.some((thread) => thread.done !== true),
       // any variant with text means the user works with page furniture
       hasHeaderFooter: texts.some((text) => (text ?? '').trim().length > 0),
     })
+    // image attachments expose the image stage (attachment insert/crop/OCR tools)
+    if (getAttachments?.().some((a) => ATTACHMENT_IMAGE_EXTS.has(a.ext))) packs.add('media')
+    return packs
   }
   return {
     id: 'docx',
     // live: the predicate is re-read before every model request
     get systemPrompt() {
-      // only when the open document actually withholds something, so a
-      // document without spans pays nothing and the model is not told to
-      // look for markers that are not there
-      const editor = getEditor()
-      const labels = editor
-        ? redactLabelsOf(editor.getJSON() as unknown as Parameters<typeof redactLabelsOf>[0])
-        : []
-      const redact = labels.length > 0 ? `\n\n${placeholderInstruction(labels)}` : ''
-      // only the packs this turn needs; full = every pack = AGENT_SYSTEM_PROMPT
-      return promptFor(caps()) + mediaOffNote() + redact
+      // Always the compact core only: detailed rules live in stage guides
+      // (context or load_guide output), never in the system prompt.
+      return AGENT_SYSTEM_PROMPT
     },
     get tools() {
       const hidden = mediaToolsOff()
       const packs = caps()
       const available =
         hidden.size === 0 ? AGENT_TOOLS : AGENT_TOOLS.filter((t) => !hidden.has(t.name))
-      // load_capabilities rides along so a wrong signal costs one turn, not an ability
-      return [LOAD_CAPABILITIES_TOOL, ...toolsFor(available, packs)] as typeof AGENT_TOOLS
+      // load_guide rides along so a wrong signal costs one turn, not an ability
+      return [LOAD_GUIDE_TOOL, ...toolsFor(available, packs)] as typeof AGENT_TOOLS
     },
     buildContext: () => {
       const editor = getEditor()
       markDocSeen(editor) // the context the model receives is the freshness baseline for index-addressed writes
       frozen = { scope: getSelectionScope(editor), doc: editor.state.doc }
-      return buildDocContext(
-        editor,
-        frozen.scope,
-        getComments?.()?.list(),
-        getHf?.()?.read(),
-        getPageSetup?.()?.list(),
-      )
+      const labels = editor
+        ? redactLabelsOf(editor.getJSON() as unknown as Parameters<typeof redactLabelsOf>[0])
+        : []
+      const redact = labels.length > 0 ? placeholderInstruction(labels) : ''
+      return [
+        pendingCapabilityGuides(caps()),
+        mediaOffNote(),
+        buildDocContext(
+          editor,
+          frozen.scope,
+          getComments?.()?.list(),
+          getHf?.()?.read(),
+          getPageSetup?.()?.list(),
+        ),
+        redact,
+      ]
+        .filter(Boolean)
+        .join('\n\n')
     },
     executeTool: (call, signal) => {
-      if (call.name === LOAD_CAPABILITIES_TOOL.name) {
-        const pack = String((call.input as { pack?: unknown } | undefined)?.pack ?? '')
-        if (pack === '' || pack === 'core') {
-          return { output: 'core is always loaded', isError: true, summary: 'load_capabilities' }
+      if (call.name === LOAD_GUIDE_TOOL.name || call.name === 'load_capabilities') {
+        const legacyPack = (call.input as { pack?: unknown } | undefined)?.pack
+        const raw = Array.isArray((call.input as { guides?: unknown } | undefined)?.guides)
+          ? ((call.input as { guides: unknown[] }).guides).map((g) => String(g).trim())
+          : typeof legacyPack === 'string'
+            ? [legacyPack.trim()]
+            : []
+        if (raw.length === 0 || raw.includes('core')) {
+          return {
+            output: `core is always loaded. Stages: ${ALL_PACKS.filter((p) => p !== 'core').join(', ')}`,
+            isError: true,
+            summary: 'load_guide',
+          }
         }
-        loadPack(pack as PromptPack)
+        const bad = raw.find((pack) => !ALL_PACKS.includes(pack as PromptPack))
+        if (bad !== undefined)
+          return {
+            output: `unknown stage "${bad}". Stages: ${ALL_PACKS.filter((p) => p !== 'core').join(', ')}`,
+            isError: true,
+            summary: 'load_guide',
+          }
+        for (const pack of raw) loadPack(pack as PromptPack)
+        const sections = raw.map((pack) => {
+          const guide = guideFor(pack as PromptPack).trim()
+          return guide
+            ? `Loaded ${pack}. Its rules follow; its tools are available from your next call.\n\n${guide}`
+            : `Loaded ${pack}: its rules and tools are available from your next call.`
+        })
         return {
-          output: `Loaded ${pack}: its rules and tools are available from your next call.`,
-          summary: `load ${pack}`,
+          output: sections.join('\n\n---\n\n'),
+          summary: `load ${raw.join(', ')}`,
         }
       }
       return executeTool(
@@ -158,6 +192,7 @@ export function createDocsSkill(
         getNotes?.(),
         getRunCommand?.(),
         getPrint?.(),
+        getAttachments,
       )
     },
   }

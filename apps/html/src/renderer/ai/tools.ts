@@ -17,6 +17,7 @@ import {
 } from '../document/brief'
 import type { PageWriteResult, PageWriteSpec } from './page-writer'
 import type { BriefPlanResult, BriefPlanSpec } from './brief-writer'
+import { loadHtmlGuides, htmlGuideCatalogSummary } from './guides'
 
 export const CONTEXT_MAX_CHARS = 8000
 export const OUTLINE_MAX_LINES = 80
@@ -255,6 +256,23 @@ function numbered(text: string, fromLine: number): string {
 }
 
 export const AGENT_TOOLS: AgentToolDef[] = [
+  {
+    name: 'load_guide',
+    description:
+      'Load HTML operation guides into context (field rules, conventions, pitfalls). Call before complex operations; load several at once. ' +
+      `Available guides: ${htmlGuideCatalogSummary()}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        guides: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Guide names, e.g. ["editing","design"]',
+        },
+      },
+      required: ['guides'],
+    },
+  },
   {
     name: 'get_outline',
     description:
@@ -835,6 +853,16 @@ export function createHtmlSkillCore(access: HtmlDocAccess): {
       const text = access.getText()
       const map = access.getMap()
       switch (call.name) {
+        case 'load_guide': {
+          const raw = Array.isArray(call.input.guides)
+            ? call.input.guides.map((g) => String(g).trim())
+            : []
+          if (raw.length === 0 || raw.some((g) => !g))
+            return { output: 'guides must be a non-empty array of guide names', isError: true, summary: 'load guide' }
+          const loaded = loadHtmlGuides(raw)
+          if (!loaded.ok) return { output: loaded.error, isError: true, summary: 'load guide' }
+          return { output: loaded.content, summary: `load ${raw.join(', ')}` }
+        }
         case 'get_outline': {
           markSeen()
           const depth = Number.isInteger(call.input.depth) ? Number(call.input.depth) : 3
@@ -1146,13 +1174,14 @@ export function createHtmlSkill(
   systemPrompt: string | { readonly systemPrompt: string },
   /** live predicate (gsk login && cloud-tools toggle, or a BYOK media key); false hides generate_image */
   imageGenAvailable?: () => boolean,
+  /** optional per-turn dynamic context (e.g. redaction placeholder instruction) */
+  extraContext?: () => string,
 ): AgentSkill {
   const core = createHtmlSkillCore(access)
   return {
     id: 'html',
     get systemPrompt() {
-      const base = typeof systemPrompt === 'string' ? systemPrompt : systemPrompt.systemPrompt
-      return imageGenAvailable?.() === false ? `${base}${IMAGE_GEN_OFF_NOTE}` : base
+      return typeof systemPrompt === 'string' ? systemPrompt : systemPrompt.systemPrompt
     },
     // live like the prompt: the loop re-reads the tool list before every request
     get tools() {
@@ -1160,7 +1189,13 @@ export function createHtmlSkill(
         ? AGENT_TOOLS.filter((tl) => tl.name !== 'generate_image')
         : AGENT_TOOLS
     },
-    buildContext: () => core.buildContext(),
+    buildContext: () => {
+      const parts = [core.buildContext()]
+      if (imageGenAvailable?.() === false) parts.push(IMAGE_GEN_OFF_NOTE.trim())
+      const extra = extraContext?.()
+      if (extra) parts.push(extra)
+      return parts.filter(Boolean).join('\n\n')
+    },
     executeTool: (call, signal) => core.executeTool(call, signal),
   }
 }

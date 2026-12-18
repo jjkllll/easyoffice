@@ -6,18 +6,21 @@
  * library ships with the app for this.
  */
 import { fitLongEdge, type Size } from './document'
+import { buildImagePdf } from './pdf'
 
-export type ExportFormat = 'png' | 'jpeg' | 'webp'
+export type ExportFormat = 'png' | 'jpeg' | 'webp' | 'pdf'
 
-export const EXPORT_FORMATS: readonly ExportFormat[] = ['jpeg', 'png', 'webp']
+export const EXPORT_FORMATS: readonly ExportFormat[] = ['jpeg', 'png', 'webp', 'pdf']
 
 /** MIME type for a format; also what `toBlob` needs. */
 export function mimeFor(format: ExportFormat): string {
+  if (format === 'pdf') return 'application/pdf'
   return `image/${format === 'jpeg' ? 'jpeg' : format}`
 }
 
 /** File extension for a format (JPEG writes `.jpg`). */
 export function extensionFor(format: ExportFormat): string {
+  if (format === 'pdf') return 'pdf'
   return format === 'jpeg' ? 'jpg' : format
 }
 
@@ -73,6 +76,14 @@ export async function encodeCanvas(
     flattened = painted
   }
 
+  if (options.format === 'pdf') {
+    const jpeg = await new Promise<Blob | null>((resolve) =>
+      flattened.toBlob(resolve, 'image/jpeg', options.quality ?? 0.9),
+    )
+    if (!jpeg) throw new Error('the browser could not encode this image')
+    return buildImagePdf(new Uint8Array(await jpeg.arrayBuffer()), flattened.width, flattened.height)
+  }
+
   const blob = await new Promise<Blob | null>((resolve) =>
     flattened.toBlob(resolve, mimeFor(options.format), options.quality ?? 0.9),
   )
@@ -99,7 +110,7 @@ export async function encodeToTargetSize(
 ): Promise<TargetResult> {
   const low = 0.2
   const high = 0.98
-  if (options.format === 'png') {
+  if (!isLossy(options.format)) {
     // PNG ignores quality: the only lever is the size cap, so report it as-is.
     const blob = await encode(canvas, options)
     return { blob, quality: 1, overTarget: blob.size > targetBytes }

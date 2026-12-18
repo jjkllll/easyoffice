@@ -16,11 +16,13 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from 'react'
 import {
-  withExtraTool,
   AgentLoop,
   composeSkills,
   preRouteWithDecision,
+  preRouteAllowed,
   withAttachedSkills,
+  withDecideTool,
+  resetDecisionRouteState,
 } from '@easyoffice/agent-core'
 import type { AgentImage } from '@easyoffice/agent-core'
 import type { AiSettings } from '@easyoffice/ai-provider'
@@ -279,7 +281,11 @@ const DRAFT_PREVIEW_MS = 400
 const MODEL_BRIDGE: AiModelPickerBridge = {
   getSettings: () => window.htmlApi.getAiSettings(),
   setSettings: (settings) => window.htmlApi.setAiSettings(settings),
-  onSettingsChanged: (handler) => window.htmlApi.onAiSettingsChanged(handler),
+  onSettingsChanged: (handler) =>
+    window.htmlApi.onAiSettingsChanged(() => {
+      resetDecisionRouteState()
+      handler()
+    }),
   gskLoggedIn: () => window.htmlApi.aiGskStatus().then((s) => !!s?.loggedIn),
   openModelSettings: () => window.htmlApi.openAiModelSettings().catch(() => {}),
 }
@@ -733,25 +739,35 @@ export function AiPanel({
   if (!decideToolRef.current) {
     decideToolRef.current = createHtmlDecideSkill({
       enabled: () => settingsRef.current?.localLlm?.decision?.enabled === true,
-      route: (input) =>
-        (
-          globalThis as { localModels?: { route?(i: unknown): Promise<never> } }
-        ).localModels?.route?.(input) ??
-        Promise.resolve({
-          outcome: 'fallback',
-          reason: 'unreachable',
-          skill: null,
-          confidence: 0,
-          alternatives: [],
-          latencyMs: 0,
-        } as never),
+      decisionShadow: () => settingsRef.current?.localLlm?.decision?.shadow === true,
+      route: async (input) => {
+        const bridge = (
+          globalThis as {
+            localModels?: {
+              decisionReady?: () => Promise<boolean>
+              route?(i: unknown): Promise<never>
+            }
+          }
+        ).localModels
+        if (!bridge?.route || (bridge.decisionReady && !(await bridge.decisionReady()))) {
+          return {
+            outcome: 'fallback',
+            reason: 'not ready',
+            skill: null,
+            confidence: 0,
+            alternatives: [],
+            latencyMs: 0,
+          } as never
+        }
+        return bridge.route(input) as never
+      },
       deps: depsRef.current,
     })
   }
   if (!loopRef.current) {
     loopRef.current = new AgentLoop<DocSnapshot>({
       transport: transportRef.current,
-      skill: withExtraTool(
+      skill: withDecideTool(
         composeSkills('html+search', '', [
           createDocumentSkill(
             {
@@ -790,9 +806,8 @@ export function AiPanel({
           ),
         ]),
         () =>
-          settingsRef.current?.localLlm?.decision?.enabled === true
-            ? (decideToolRef.current as never)
-            : null,
+          decideToolRef.current,
+        () => settingsRef.current?.localLlm?.decision?.enabled === true,
       ),
       captureSnapshot: () => depsRef.current.getSnapshot(),
       preRoute: (instruction, _signal, captureSnapshot) =>
@@ -802,6 +817,7 @@ export function AiPanel({
               intent: instruction,
               context: {},
               tool: decideToolRef.current,
+              shadow: settingsRef.current?.localLlm?.decision?.shadow === true,
               ...(captureSnapshot ? { captureSnapshot } : {}),
             })
           : null,
@@ -1069,12 +1085,14 @@ export function AiPanel({
         const withSkills = await withSkillBodies(instruction, sentSkills)
         if (!mountedRef.current || seq !== sendSeqRef.current) return
         preRouteAllowedRef.current =
-          images.length === 0 &&
-          sentAtts.length === 0 &&
-          sentSkills.length === 0 &&
-          !queueRun &&
-          displayText === undefined &&
-          settingsRef.current?.localLlm?.decision?.enabled === true
+          preRouteAllowed({
+            enabled: settingsRef.current?.localLlm?.decision?.enabled === true,
+            images: images.length,
+            attachments: sentAtts.length,
+            skills: sentSkills.length,
+            internal: queueRun,
+            displayMatches: displayText === undefined,
+          })
         await loop.run(withSkills, images.length > 0 ? images : undefined)
       } catch (err) {
         // a send cancelled during its pre-run reads must not paint its error onto a later turn's bubble

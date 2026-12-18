@@ -120,4 +120,14 @@ describe('createCliSkill', () => {
     ).toBeNull()
     expect(skill.verifyResponse?.('The file was created in 2019.', [])).toBeNull()
   })
+
+  it('loads the CLI workflow guide locally without spawning the CLI', async () => {
+    const deps = makeDeps()
+    const skill = createCliSkill(deps)
+    const res = await skill.executeTool(call(LOAD_GUIDE_TOOL, { domain: 'cli' }))
+    expect(res.isError).toBeFalsy()
+    expect(res.output).toContain('slides check')
+    expect(res.output).toContain('output directory')
+    expect(deps.runs).toEqual([])
+  })
 })

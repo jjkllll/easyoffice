@@ -853,10 +853,22 @@ function execOp(exec: Exec, op: MdOp): OpResult {
           if (op.type === 'blockquote' && editor.isActive('blockquote')) return true
           liftFromList(exec)
           if (op.type === 'paragraph') liftFromQuote(exec)
-          const c = chain(exec)
-          return (op.type === 'blockquote' ? c.setParagraph() : c)
-            .command(({ commands }) => convert(commands))
-            .run()
+          // Run the conversion command directly: nesting a command inside
+          // `.command()` can apply the change while reporting false to the chain.
+          switch (op.type) {
+            case 'paragraph':
+              return chain(exec).setParagraph().run()
+            case 'blockquote':
+              return chain(exec).setBlockquote().run()
+            case 'heading':
+              return chain(exec)
+                .setHeading({ level: op.level as 1 | 2 | 3 | 4 | 5 | 6 })
+                .run()
+            case 'codeBlock':
+              return chain(exec)
+                .setCodeBlock(op.language ? { language: op.language } : undefined)
+                .run()
+          }
         })
         return { ok: true, message: `Set ${label} to ${name}.` }
       }

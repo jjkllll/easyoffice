@@ -22,10 +22,29 @@ export interface DecisionBridge {
     app: string
     intent: string
     context?: Record<string, boolean>
+    shadow?: boolean
+    /** identifies this request so a timed-out renderer can cancel the main-process fetch */
+    requestId?: string
   }): Promise<DecisionRouteResult>
+  /** abort an in-flight route in the main process (best effort) */
+  cancelRoute?(requestId: string): void
 }
 
 import type { PreRouteExecution } from './types'
+
+/** An automatic pre-route waits this long for the local decision model, then hands the turn to the main LLM. */
+export const DECISION_ROUTE_TIMEOUT_MS = 1_000
+/** After a timeout the local route is skipped for this long so slow hardware does not add the wait to every turn. */
+export const DECISION_ROUTE_COOLDOWN_MS = 60_000
+
+let routeCooldownUntil = 0
+let shadowInFlight = false
+
+/** Test hook: forget a timeout cooldown (also useful after the user changes the decision model). */
+export function resetDecisionRouteState(): void {
+  routeCooldownUntil = 0
+  shadowInFlight = false
+}
 
 export function decisionBridge(): DecisionBridge | undefined {
   return (globalThis as { localModels?: DecisionBridge }).localModels
@@ -52,17 +71,68 @@ export async function preRouteDecision(input: {
   app: string
   intent: string
   context?: Record<string, boolean>
+  /** record the route without letting it execute or replace the LLM path */
+  shadow?: boolean
+  /** how long to wait for ready + route before falling back */
+  timeoutMs?: number
+  /** optional bridge, for embedders/tests that cannot set globalThis.localModels */
+  bridge?: DecisionBridge
 }): Promise<DecisionRouteResult | null> {
-  const bridge = decisionBridge()
+  const bridge = input.bridge ?? decisionBridge()
   if (!bridge?.decisionReady || !bridge.route) return null
-  try {
-    if (!(await bridge.decisionReady())) return null
-    const routed = await bridge.route(input)
-    if (routed.outcome !== 'skill' || !routed.skill) return null
-    return routed
-  } catch {
+  const requestId =
+    typeof bridge.cancelRoute === 'function' ? newRequestId() : undefined
+  const routeInput = {
+    app: input.app,
+    intent: input.intent,
+    ...(input.context ? { context: input.context } : {}),
+    ...(requestId ? { requestId } : {}),
+  }
+  if (input.shadow) {
+    // Shadow mode only records the route; it never blocks or executes.
+    if (shadowInFlight || Date.now() < routeCooldownUntil) return null
+    shadowInFlight = true
+    void (async () => {
+      try {
+        if (await bridge.decisionReady!()) await bridge.route!({ ...routeInput, shadow: true })
+      } catch {
+        /* diagnostics only */
+      } finally {
+        shadowInFlight = false
+      }
+    })()
     return null
   }
+  if (Date.now() < routeCooldownUntil) return null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let timedOut = false
+  const routed = await Promise.race([
+    (async () => {
+      if (!(await bridge.decisionReady!())) return null
+      return bridge.route!(routeInput)
+    })().catch(() => null),
+    new Promise<null>((resolve) => {
+      timer = setTimeout(() => {
+        timedOut = true
+        resolve(null)
+      }, input.timeoutMs ?? DECISION_ROUTE_TIMEOUT_MS)
+    }),
+  ])
+  if (timer !== undefined) clearTimeout(timer)
+  if (timedOut) {
+    if (requestId) bridge.cancelRoute?.(requestId)
+    routeCooldownUntil = Date.now() + DECISION_ROUTE_COOLDOWN_MS
+    return null
+  }
+  if (!routed || routed.outcome !== 'skill' || !routed.skill) return null
+  return routed
+}
+
+function newRequestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
 
 /**
@@ -75,6 +145,9 @@ export async function preRouteWithDecision(input: {
   intent: string
   context?: Record<string, boolean>
   tool?: DecisionSkillTool | null
+  shadow?: boolean
+  timeoutMs?: number
+  bridge?: DecisionBridge
   /** called only after the route succeeds, right before execution */
   captureSnapshot?: () => unknown
 }): Promise<PreRouteExecution | null> {
@@ -83,6 +156,9 @@ export async function preRouteWithDecision(input: {
     app: input.app,
     intent: input.intent,
     ...(input.context ? { context: input.context } : {}),
+    ...(input.shadow ? { shadow: true } : {}),
+    ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+    ...(input.bridge ? { bridge: input.bridge } : {}),
   })
   if (!routed) return null
   try {

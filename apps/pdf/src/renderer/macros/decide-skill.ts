@@ -1,9 +1,16 @@
 import { runPdfMacro, validatePdfMacro } from './host'
 import { getPdfMacroRuntime } from './registry'
-import { resolvePdfSkill } from './skill-params'
+import { resolvePdfSkill, type PdfSkillId } from './skill-params'
 import type { MacroDoc } from '../../../../../packages/macros/src'
+import type { AgentToolCall } from '@easyoffice/agent-core'
+import { DECISION_ROUTE_TIMEOUT_MS } from '@easyoffice/agent-core'
 
-/** The `decide` tool for pdf: rotate (and later the rest) without the model. */
+/**
+ * The `decide` tool for PDF: the local decision model chooses a simple
+ * deterministic page skill, the host resolves parameters and runs the same
+ * apply_ops path the ribbon and macros use. Everything else falls back to the
+ * main LLM.
+ */
 
 export interface PdfRouteResult {
   outcome: 'skill' | 'ask' | 'fallback'
@@ -16,11 +23,16 @@ export interface PdfRouteResult {
 
 export interface PdfDecideDeps {
   enabled(): boolean
+  decisionShadow?: () => boolean
+  currentPage?: () => number
+  pageCount?: () => number
   route(input: {
     app: string
     intent: string
     context?: Record<string, boolean>
+    shadow?: boolean
   }): Promise<PdfRouteResult>
+  routeTimeoutMs?: number
 }
 
 export interface PdfDecideExecution {
@@ -31,6 +43,14 @@ export interface PdfDecideExecution {
   handled?: boolean
 }
 
+const WIRED = new Set<string>(['pdf.rotate-all', 'pdf.rotate-pages', 'pdf.delete-pages'])
+
+const fallback = (output: string, summary = 'fallback'): PdfDecideExecution => ({
+  output,
+  summary,
+  handled: false,
+})
+
 async function executeIntent(
   deps: PdfDecideDeps,
   rawIntent: string,
@@ -38,10 +58,36 @@ async function executeIntent(
 ): Promise<PdfDecideExecution> {
   const intent = rawIntent.trim()
   if (!intent) return { output: 'intent 不能为空' }
-  if (!deps.enabled()) {
-    return { output: '本地决策模型未启用或未就绪：请按常规方式自己选择工具完成。' }
+  if (deps.decisionShadow?.() === true) {
+    if (deps.enabled()) {
+      void deps
+        .route({
+          app: 'pdf',
+          intent,
+          context: { hasPdf: true },
+          shadow: true,
+        })
+        .catch(() => {})
+    }
+    return fallback('当前为本地决策模型影子模式：只记录路由，不执行操作；请按常规方式完成。', 'shadow')
   }
-  const routed = routedIn ?? (await deps.route({ app: 'pdf', intent, context: { hasPdf: true } }))
+  if (!deps.enabled()) {
+    return fallback('本地决策模型未启用或未就绪：请按常规方式自己选择工具完成。')
+  }
+  let routed: PdfRouteResult | null = routedIn ?? null
+  if (!routed) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    routed = await Promise.race([
+      deps.route({ app: 'pdf', intent, context: { hasPdf: true } }).catch(() => null),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), deps.routeTimeoutMs ?? DECISION_ROUTE_TIMEOUT_MS)
+      }),
+    ])
+    if (timer !== undefined) clearTimeout(timer)
+  }
+  if (!routed) {
+    return fallback('本地决策模型 1 秒内没有返回路由：请按常规方式自己选择工具完成。')
+  }
   if (routed.outcome === 'ask' && routed.alternatives.length > 0) {
     const options = routed.alternatives
       .map((alt) => `${alt.label}（${Math.round(alt.probability * 100)}%）`)
@@ -49,22 +95,28 @@ async function executeIntent(
     return { output: `决策模型不确定：${options}。请向用户确认。`, summary: 'ask user' }
   }
   if (routed.outcome !== 'skill' || !routed.skill) {
-    return { output: `决策路由未接管（${routed.reason}）：请按常规方式自己完成。` }
+    return fallback(`决策路由未接管（${routed.reason}）：请按常规方式自己完成。`)
   }
-  if (routed.skill.id !== 'pdf.rotate-all') {
-    return { output: `识别为「${routed.skill.label}」，执行尚未接入。`, summary: 'not wired' }
+  if (!WIRED.has(routed.skill.id)) {
+    return fallback(
+      `识别为「${routed.skill.label}」，该请求需要主模型按常规工具/生成流程处理：请按常规方式完成，或向用户确认。`,
+    )
   }
-  const resolved = resolvePdfSkill(intent)
+  const pageCount = deps.pageCount?.()
+  const resolved = resolvePdfSkill(routed.skill.id as PdfSkillId, intent, {
+    ...(deps.currentPage ? { currentPage: deps.currentPage() } : {}),
+    ...(pageCount !== undefined ? { pageCount } : {}),
+  })
   if (resolved.ops.length === 0) {
     return {
-      output: `还缺参数：${resolved.needsInput?.[0]?.options.join(' / ') ?? '旋转方向'}`,
+      output: `还缺参数：${resolved.needsInput?.[0]?.options.join(' / ') ?? resolved.needsInput?.[0]?.label ?? '参数'}`,
       summary: 'needs input',
     }
   }
   const runtime = getPdfMacroRuntime()
   if (!runtime) return { output: '没有打开的 PDF', summary: 'no pdf' }
   const macro = {
-    id: 'skill.pdf.rotate',
+    id: `skill.${routed.skill.id}`,
     app: 'pdf',
     name: resolved.explanation,
     version: 1,
@@ -90,16 +142,14 @@ export function createPdfDecideSkill(deps: PdfDecideDeps): {
   name: string
   description: string
   inputSchema: Record<string, unknown>
-  executeTool: (call: {
-    name: string
-    args: Record<string, unknown>
-  }) => Promise<PdfDecideExecution>
+  executeTool: (call: AgentToolCall) => Promise<PdfDecideExecution & { summary: string }>
   executeIntent: (intent: string, routed?: PdfRouteResult) => Promise<PdfDecideExecution>
 } {
   return {
     name: 'decide',
     description:
-      '把用户对 PDF 的操作要求交给本地决策模型，由它挑选技能并执行。参数传用户原话（intent）。',
+      '把用户的操作要求交给本地决策模型，路由并执行简单确定的页面操作（旋转所有/指定页、删除明确页号）。' +
+      'intent 传用户原话，逐字照抄，不要自己拟参数。返回 fallback/ask/未接入/超时/影子模式时，请改用常规工具或向用户确认，不要循环重试。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -108,7 +158,14 @@ export function createPdfDecideSkill(deps: PdfDecideDeps): {
       required: ['intent'],
     },
     executeIntent: (intent, routed) => executeIntent(deps, intent, routed),
-    executeTool: (call) =>
-      executeIntent(deps, typeof call.args.intent === 'string' ? call.args.intent : ''),
+    executeTool: async (call: AgentToolCall) => {
+      const result = await executeIntent(
+        deps,
+        typeof (call.input as { intent?: unknown } | undefined)?.intent === 'string'
+          ? String((call.input as { intent: string }).intent)
+          : '',
+      )
+      return { ...result, summary: result.summary ?? 'decide' }
+    },
   }
 }

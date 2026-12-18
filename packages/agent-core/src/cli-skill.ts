@@ -58,7 +58,8 @@ export interface CliSkill extends AgentSkill {
 
 const MAX_OUTPUT_CHARS = 24_000
 
-const CLI_SYSTEM_PROMPT = `## Building documents with easyoffice
+/** Detailed CLI workflow guide, loaded on demand through load_guide(domain:"cli"). */
+export const CLI_GUIDE = `## Building documents with easyoffice
 run_easyoffice runs the bundled easyoffice command line (always with --json) and
 returns its JSON result. Use it whenever the user wants a real file built from
 their material: a Word report with headings and tables, a workbook with live
@@ -97,6 +98,12 @@ sources, or a .xlsx / .pptx result goes through run_easyoffice.
 - Report the result briefly and link each finished file as
   [file name](cite link), copying the cite link the tool returned exactly.
   Only claim a file was created when run_easyoffice returned status "ok".`
+
+/** Compact always-on core; the detailed workflow rides in CLI_GUIDE on demand. */
+const CLI_SYSTEM_PROMPT = `## Building documents with easyoffice
+run_easyoffice runs the bundled easyoffice CLI (JSON output) to build real files from the user's material: structured Word reports/tables, workbooks with formulas/charts, slide decks. Plain prose the user only wants saved can go through create_document; anything with structure, formulas, several files as sources, or a .xlsx/.pptx result goes through run_easyoffice.
+- Before the first build call load_guide(domain:"cli") once for directories, staging, command recipes and render/check steps; call load_guide(domain:"docs"|"sheets"|"slides") before writing ops or a deck spec.
+- Only claim a file was created when run_easyoffice returned status "ok"; link each finished file as [file name](cite link), copying the cite link exactly.`
 
 // save-only phrasing, as in create-document-skill: "created"/"generated" also describe corpus facts
 const CLAIMS_BUILT =
@@ -184,12 +191,13 @@ export function createCliSkill(deps: CliSkillDeps): CliSkill {
   const guideTool: AgentToolDef = {
     name: LOAD_GUIDE_TOOL,
     description:
-      'The op reference and design guides for one domain (what "easyoffice guide" prints). ' +
-      'Call it before writing ops or a deck spec; topic narrows it to a group, one op, "design" or "spec" (slides).',
+      'Load a workflow or op/design guide. domain "cli" returns the CLI build workflow (paths, staging, command recipes, checks); ' +
+      'docs/sheets/slides return the op reference and design guides (what "easyoffice guide" prints). ' +
+      'Call it before the first build or before writing ops/a deck spec; topic narrows op groups, one op, "design" or "spec" (slides).',
     inputSchema: {
       type: 'object',
       properties: {
-        domain: { type: 'string', enum: [...GUIDE_DOMAINS] },
+        domain: { type: 'string', enum: [...GUIDE_DOMAINS, 'cli'] },
         topic: {
           type: 'string',
           description: 'optional: a group name, an op name, or for slides "design" / "spec"',
@@ -237,6 +245,13 @@ export function createCliSkill(deps: CliSkillDeps): CliSkill {
     executeTool: async (call) => {
       if (call.name === LOAD_GUIDE_TOOL) {
         const domain = call.input.domain
+        if (domain === 'cli') {
+          return {
+            output: CLI_GUIDE,
+            mutated: false,
+            summary: 'guide cli',
+          }
+        }
         if (typeof domain !== 'string' || !(GUIDE_DOMAINS as readonly string[]).includes(domain)) {
           return {
             output: `domain must be one of ${GUIDE_DOMAINS.join(', ')}`,

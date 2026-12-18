@@ -14,6 +14,12 @@
 - **Flow/relationship diagrams**: combine `rect`/`roundRect` + `rightArrow`, staggering anchorCells for layout.
 - **Emphasis blocks**: a `roundRect` with a translucent fill framing a group of key metrics.
 
+## Inserting searched or generated images (add_image, supported)
+
+- `{op:"add_image", sheetId, path:"<https url>", anchorCell}` places an image from `image_search` (real web images, returns direct imageUrl entries) or `generate_image` (AI illustration when no suitable real image exists or the user explicitly wants generated art).
+- The image anchors at that cell and is written into the file on save (imported xlsx only). Field details for `add_image` are above in the charts guide; placement uses this same op.
+- Only insert images the user asked for; data correctness always outranks decoration.
+
 ## In-cell sparklines (SPARKLINE, supported)
 
 No chart object needed — draw a mini trend chart inside a cell with a formula:
