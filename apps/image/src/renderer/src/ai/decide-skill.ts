@@ -1,6 +1,4 @@
-import { runImageMacro, validateImageMacro } from './host'
 import type { ImageSkillHost } from '../ai-skill'
-import type { MacroDoc } from '../../../../../../packages/macros/src'
 import type { AgentToolCall } from '@easyoffice/agent-core'
 import { DECISION_ROUTE_TIMEOUT_MS } from '@easyoffice/agent-core'
 
@@ -62,10 +60,12 @@ async function executeIntent(
         .route({ app: 'image', intent, context: { hasImage: true }, shadow: true })
         .catch(() => {})
     }
-    return fallback('当前为本地决策模型影子模式：只记录路由，不执行操作；请按常规方式完成。', 'shadow')
+    return fallback(
+      '当前为本地决策模型影子模式：只记录路由，不执行操作；请按常规方式完成。',
+      'shadow',
+    )
   }
-  if (!deps.enabled())
-    return fallback('本地决策模型未启用或未就绪：请按常规方式自己选择工具完成。')
+  if (!deps.enabled()) return fallback('本地决策模型未启用或未就绪：请按常规方式自己选择工具完成。')
   let routed: ImageRouteResult | null = routedIn ?? null
   if (!routed) {
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -101,26 +101,13 @@ async function executeIntent(
     return { output: '还缺参数：要顺时针 90°、逆时针 90°，还是 180°？', summary: 'needs input' }
   }
   const enhance = /增强|提亮|画质|清楚/.test(intent)
-  const ops: Array<Record<string, unknown>> = [{ op: 'rotate', degrees }]
-  if (enhance) ops.push({ op: 'autoEnhance' })
-  const macro = {
-    id: 'skill.image.rotate-enhance',
-    app: 'image',
-    name: enhance ? '旋转并自动增强' : '旋转图片',
-    version: 1,
-    scope: 'image',
-    steps: [{ kind: 'imageOps', ops }],
-    origin: 'model',
-  } as unknown as MacroDoc
-  const issues = validateImageMacro(macro)
-  if (issues.length > 0) return { output: `校验失败：${issues.join('；')}`, summary: 'invalid' }
-  const report = await runImageMacro(macro, { host: deps.host })
-  if (!report.ok)
-    return { output: `执行失败：${report.stop?.message ?? '未知错误'}`, summary: 'failed' }
+  const rotateResult = await deps.host.rotate(degrees)
+  const enhanceResult = enhance ? await deps.host.autoEnhance() : ''
+  const detail = [rotateResult, enhanceResult].filter(Boolean).join('；')
   return {
-    output: `已执行：旋转 ${degrees}°${enhance ? ' 并自动增强' : ''}（改动 ${report.changed} 处，可一次撤销）。`,
+    output: `已执行：${detail}（可一次撤销）。`,
     summary: routed.skill.label,
-    mutated: report.changed > 0,
+    mutated: true,
     handled: true,
   }
 }

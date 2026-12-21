@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { DECISION_CATALOG, overallBudget } from '../../../../../packages/local-models/src'
+import type { ModelSpec } from '../../../../../packages/local-models/src'
 import type { AiLocalDecisionSettings, AiLocalRoute } from '@easyoffice/ai-provider/browser'
 import { DownloadAlert, useDownloadAlert } from './local-models-alert'
 import { localModelsApi } from './local-models-api'
@@ -33,6 +34,7 @@ export function LocalDecisionPane(): React.JSX.Element {
     Array<{ id: string; label: string; sizeGB: number; decisionCapable?: boolean }>
   >([])
   const [running, setRunning] = useState(false)
+  const [decisionCatalog, setDecisionCatalog] = useState<readonly ModelSpec[]>(DECISION_CATALOG)
   const [port, setPort] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -74,6 +76,17 @@ export function LocalDecisionPane(): React.JSX.Element {
   const [machine, setMachine] = useState<Awaited<
     ReturnType<NonNullable<ReturnType<typeof localModelsApi>>['machine']>
   > | null>(null)
+
+  useEffect(() => {
+    const bridge = localModelsApi()
+    if (!bridge?.catalog) return
+    void bridge
+      .catalog()
+      .then((catalog) => setDecisionCatalog(catalog.decision))
+      .catch(() => {
+        // the built-in catalogue stays when the local cache is unreadable
+      })
+  }, [])
 
   const load = useCallback(async (): Promise<void> => {
     const office = window.aiOffice
@@ -474,11 +487,11 @@ export function LocalDecisionPane(): React.JSX.Element {
         <div className="set-llm-card-head">
           <h3>{labels.decisionCatalog}</h3>
         </div>
-        {DECISION_CATALOG.length === 0 ? (
+        {decisionCatalog.length === 0 ? (
           <p className="set-llm-note">{labels.decisionCatalogHint}</p>
         ) : (
           <ul className="set-llm-rows">
-            {DECISION_CATALOG.map((spec) => {
+            {decisionCatalog.map((spec) => {
               const ready = installed.some((entry) => entry.id === spec.id)
               return (
                 <li key={spec.id} className="set-llm-rowitem">

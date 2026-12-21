@@ -13,11 +13,12 @@ import { createRequire } from 'node:module'
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  findVoiceModel,
   voiceModelSetupFor,
   type AiSettings,
+  type VoiceModelMeta,
   type VoiceRecognizerSetup,
 } from '@easyoffice/ai-provider'
+import { activeVoiceCatalog } from './local-models/cloud-catalog'
 
 // ponytail: dropping the cache frees nothing until the addon's own GC runs;
 // call recognizer.free() here once the package exposes one.
@@ -204,7 +205,7 @@ function runOffline(
 }
 
 export interface LocalModelHandle {
-  model: ReturnType<typeof findVoiceModel> & object
+  model: VoiceModelMeta
   dir: string
   setup: VoiceRecognizerSetup
   threads: number
@@ -214,7 +215,7 @@ export interface LocalModelHandle {
 export function resolveLocalModel(settings: AiSettings, modelsRoot: string): LocalModelHandle {
   const voice = settings.voice
   if (!voice) throw new VoiceEngineError('not-configured', 'speech settings are missing')
-  const model = findVoiceModel(voice.local.modelId)
+  const model = activeVoiceCatalog().find((entry) => entry.id === voice.local.modelId) ?? null
   if (!model) throw new VoiceEngineError('not-configured', 'no local model selected')
   if (model.runtime !== 'builtin') {
     throw new VoiceEngineError('not-configured', 'this model needs the external FunASR service')

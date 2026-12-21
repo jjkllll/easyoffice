@@ -53,3 +53,19 @@ checks at all.
 
 The updater caches downloads under %LOCALAPPDATA%/@easyofficeshell-updater.
 Changing the package name changes that path; keep it stable once shipped.
+
+## 更新策略（服务端下发）与强制兜底
+
+- 服务端接口：`GET /api/updates/policy`（公开只读，60 秒内存缓存，`ETag = updatedAt`）；`POST /api/updates/publish`（CI 调用，请求头 `X-Release-Token` 对齐环境变量 `RELEASE_TOKEN`）。策略存在现有 `eo_settings` 单文档 `update_policy` 里，**不新增表、不新增索引**。
+- 客户端打包期注入服务地址，通过 electron-builder `extraMetadata.easyofficeService` 写入安装包：
+  - `EASYOFFICE_SERVICE_URL` → API 基址（如临时 `https://api.jjkllll.top`），策略拉取用；
+  - `EASYOFFICE_SITE_URL` → 官网基址（如临时 `https://eo.jjkllll.top`），手动下载页兜底用。
+  - 未注入的旧构建不会拉策略，行为与原来完全一致。
+- 客户端行为：启动后第一次后台检查 / 之后按策略间隔 / 手动检查前拉取策略。`push.enabled=false` 停用后台检查（手动检查仍可触发）；`checkIntervalHours` 驱动定时；用户未显式设置时 `autoCheckDefault / silentInstallDefault` 作为默认值；命中强制（当前版本 < 生效 `minVersion` 或命中 `blockedVersions`）时后台静默下载、退出时自动安装，不弹阻断窗口；`skippedUpdateVersion` 存入 `app-settings.json`，手动检查会清空；策略拉取失败回退到最近一次缓存，没有缓存则按原 feed 检查（不触发强更）。
+
+## 临时域名与正式切换（jjkllll.top → easyoffice.top）
+
+- 临时环境：官网 `eo.jjkllll.top`、API `api.jjkllll.top`、下载 `dl.jjkllll.top/easyoffice/`。`www.jjkllll.top` 属于同一台服务器上的 jjk-image 项目，EasyOffice 不改它的 nginx server 块与 `/opt/jjk-image` 代码。
+- 正式域名备案通过后，只改 GitHub 仓库变量：`EASYOFFICE_UPDATE_URL=https://dl.easyoffice.top/easyoffice/`、`EASYOFFICE_SERVICE_URL=https://api.easyoffice.top`、`EASYOFFICE_SITE_URL=https://eo.easyoffice.top`（或最终官网域名）、`DL_PATH`；服务端改 `server/.env` 的 `PUBLIC_*` 与 `CORS_ORIGINS`，nginx/证书按 `server/deploy/nginx.conf.example` 替换。
+- CI 发布 Secrets（未配置时跳过对应步骤，不影响构建与 GitHub Release）：`DL_SSH_HOST`、`DL_SSH_USER`、`DL_SSH_KEY`（scp 到 `/var/www/easyoffice-dl/easyoffice`，先二进制后 yml，预发布版本上传为 `beta.yml`）、`RELEASE_TOKEN`（调用发布接口更新 `latestVersion/notes/publishedAt`）。
+

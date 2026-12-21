@@ -1,4 +1,8 @@
-import type { MachineProfile, SourceProbe } from '../../../../../packages/local-models/src'
+import type {
+  MachineProfile,
+  ModelSpec,
+  SourceProbe,
+} from '../../../../../packages/local-models/src'
 
 /** Structural bridge to the shell main process (`window.localModels`). */
 export interface LocalModelsApi {
@@ -28,6 +32,10 @@ export interface LocalModelsApi {
   }>
   active(): Promise<string>
   setActive(modelId: string): Promise<string>
+  autoStart(): Promise<boolean>
+  setAutoStart(enabled: boolean): Promise<boolean>
+  parallel(): Promise<number>
+  setParallel(slots: number): Promise<number>
   onProgress(handler: (event: DownloadProgressEvent) => void): () => void
   runtimeStatus(): Promise<RuntimeStatus>
   /** the context window each catalog model will start at on this machine */
@@ -62,6 +70,191 @@ export interface LocalModelsApi {
     stages: Array<{ stage: 'runtime' | 'connect' | 'chat'; ok: boolean; detail: string }>
   }>
   openModels(): Promise<void>
+  modelsDir(): Promise<string>
+  pickModelsDir(): Promise<{ ok: boolean; dir?: string; oldModels?: number; oldRoot?: string }>
+  downloadState(): Promise<{
+    modelId: string
+    phase: string
+    received: number
+    total: number
+  } | null>
+  modelCatalog(): Promise<AgentModelCatalog>
+  imageDownloadState(): Promise<(ImageModelProgress & { active: boolean; error?: string }) | null>
+  imageRuntimeStatus(): Promise<ImageRuntimeStatus>
+  imageRuntimeProbe(): Promise<ImageRuntimeStatus>
+  startImageRuntime(modelId?: string): Promise<ImageRuntimeStatus>
+  stopImageRuntime(): Promise<ImageRuntimeStatus>
+  fetchImageRuntime(): Promise<ImageRuntimeStatus>
+  onImageRuntimeChanged(handler: () => void): () => void
+  onImageRuntimeProgress(handler: (event: RuntimeFetchProgress) => void): () => void
+  imageModels(): Promise<ImageModelState[]>
+  imageActiveConfig(): Promise<ImageActiveConfig>
+  setImageDefaultModel(modelId: string): Promise<string>
+  setImageAutoStart(enabled: boolean): Promise<boolean>
+  lanState(): Promise<LanShareState>
+  setLanSetting(key: keyof LanShareConfig, value: boolean): Promise<LanShareState>
+  onLanChanged(handler: (state: LanShareState) => void): () => void
+  downloadImageModel(modelId: string): Promise<ImageModelState[]>
+  cancelImageModel(modelId: string): Promise<void>
+  removeImageModel(modelId: string): Promise<ImageModelState[]>
+  importImageModel(): Promise<ImageModelState[]>
+  catalog(): Promise<{
+    updatedAt: string
+    llm: ModelSpec[]
+    decision: ModelSpec[]
+  }>
+  refreshCatalog(): Promise<{
+    updatedAt: string
+    counts: { llm: number; decision: number; voice: number; image: number }
+    llm: ModelSpec[]
+    decision: ModelSpec[]
+  }>
+  onImageModelProgress(handler: (event: ImageModelProgress) => void): () => void
+}
+
+export interface RuntimeFetchProgress {
+  phase: 'downloading' | 'verifying' | 'extracting' | 'done' | 'error'
+  received: number
+  total: number
+  error?: string
+}
+
+export interface AgentModelUrls {
+  cn1: string
+  cn2: string
+  intl1: string
+  intl2: string
+}
+
+export interface AgentFlatCatalogModel {
+  id: string
+  name: string
+  sizeGB: number
+  description: string
+  urls: AgentModelUrls
+  paramsB?: number
+  quantization?: string
+  contextTokens?: number
+  toolCalling?: boolean
+  license?: string
+  role?: string
+  api?: string
+  structuredOutput?: boolean
+  installable?: boolean
+  note?: string
+  languages?: string[]
+  streaming?: boolean
+  family?: string
+  runtime?: string
+  archiveBytes?: number | null
+}
+
+export interface AgentImageCatalogFile {
+  path: string
+  role: string
+  sizeBytes: number
+  sizeGB: number
+  sha256: string
+  urls: AgentModelUrls
+}
+
+export interface AgentImageCatalogModel {
+  id: string
+  name: string
+  sizeGB: number
+  description: string
+  files: AgentImageCatalogFile[]
+}
+
+export interface AgentModelCatalog {
+  source: 'cloud-cache' | 'builtin'
+  updatedAt: string
+  llm: AgentFlatCatalogModel[]
+  decision: AgentFlatCatalogModel[]
+  voice: AgentFlatCatalogModel[]
+  image: AgentImageCatalogModel[]
+}
+
+export interface LanShareConfig {
+  llmShare: boolean
+  llmDiscover: boolean
+  imageShare: boolean
+  imageDiscover: boolean
+}
+
+export interface LanDiscoveredLlm {
+  id: string
+  name: string
+  host: string
+  ip: string
+  port: number
+  modelId: string
+  alias: string
+  apiKey: string
+  context?: number
+}
+
+export interface LanDiscoveredImage {
+  id: string
+  name: string
+  host: string
+  ip: string
+  port: number
+  modelId: string
+  label: string
+}
+
+export interface LanShareState {
+  config: LanShareConfig
+  discovered: { llm: LanDiscoveredLlm[]; image: LanDiscoveredImage[] }
+  addresses: string[]
+  own: {
+    llm: { port: number; modelId: string; alias: string } | null
+    image: { port: number; modelId: string } | null
+  }
+}
+
+export interface ImageActiveConfig {
+  modelId: string
+  autoStart: boolean
+}
+
+export interface ImageModelState {
+  id: string
+  label: string
+  note: string
+  installed: boolean
+  sizeBytes: number
+  filesDone: number
+  filesTotal: number
+  imported?: boolean
+}
+
+export interface ImageModelProgress {
+  modelId: string
+  phase: 'download' | 'verifying' | 'done' | 'error' | 'cancelled'
+  received: number
+  total: number
+  file?: string
+  error?: string
+}
+
+export interface ImageRuntimeStatus {
+  available: boolean
+  path: string
+  source: 'bundled' | 'user' | 'missing'
+  version: string
+  /** backend that will be used when starting (or is running) */
+  backend: 'vulkan' | 'cpu'
+  devices: Array<{ kind: string; description: string }>
+  gpuDevice: string | null
+  running: boolean
+  port: number
+  logTail: string[]
+  modelsDir: string
+  /** loaded model id, null when started bare */
+  modelId: string | null
+  canDownload: boolean
 }
 
 export interface RuntimeStatus {

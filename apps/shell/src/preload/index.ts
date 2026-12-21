@@ -15,6 +15,24 @@ import {
 import type { AiSettings, CodexModelCatalog } from '@easyoffice/ai-provider/browser'
 import { installDropOpenBridge } from '@easyoffice/electron-utils/drop-open'
 import type { UpdateUiState } from '../shared/update-api'
+import { FREE_TOKEN_CHANNELS } from '../shared/free-tokens-api'
+import { SERVICE_FILE_CHANNELS } from '../shared/service-files-api'
+import { FILE_TRANSFER_CHANNELS } from '../shared/file-transfer-api'
+import type { TransferSnapshot } from '../shared/file-transfer-api'
+import { SERVICE_AUTH_CHANNELS } from '../shared/service-auth-api'
+import type { ServiceAuthResult, ServiceAuthSnapshot } from '../shared/service-auth-api'
+import type {
+  ServiceFileActionResult,
+  ServiceFilesSnapshot,
+  ServiceFileUploadResult,
+} from '../shared/service-files-api'
+import type {
+  FreeTokenActionResult,
+  FreeTokenCatalogSnapshot,
+  FreeTokenLinkKind,
+  FreeTokenPoolStatus,
+  FreeTokenReachabilityMap,
+} from '../shared/free-tokens-api'
 import { normalizeAiPanelPrefs } from '@easyoffice/ui/ai-panel-prefs'
 import type {
   AccountLoginEvent,
@@ -377,6 +395,16 @@ const homeApi: HomeApi = {
     if (typeof on !== 'boolean') throw new Error('Invalid silent install setting.')
     await ipcRenderer.invoke(HOME_CHANNELS.setSilentInstallUpdate, on)
   },
+  async getSkippedUpdateVersion() {
+    const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.getSkippedUpdateVersion)
+    return typeof result === 'string' && result ? result : null
+  },
+  async setSkippedUpdateVersion(version) {
+    if (version !== null && (typeof version !== 'string' || !version.trim())) {
+      throw new Error('Invalid skipped update version.')
+    }
+    await ipcRenderer.invoke(HOME_CHANNELS.setSkippedUpdateVersion, version)
+  },
   async accountStatus() {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.accountStatus)
     return (result ?? { loggedIn: false }) as AccountStatus
@@ -737,6 +765,117 @@ const homeApi: HomeApi = {
   async setAiSettings(settings) {
     await ipcRenderer.invoke('ai:set-settings', settings)
   },
+  async getFreeTokenCatalog(refresh = false) {
+    const result: unknown = await ipcRenderer.invoke(
+      FREE_TOKEN_CHANNELS.getCatalog,
+      refresh === true,
+    )
+    return (result ?? {
+      catalog: null,
+      fetchedAt: null,
+      source: 'none',
+    }) as FreeTokenCatalogSnapshot
+  },
+  async getFreeTokenStatus() {
+    return (await ipcRenderer.invoke(FREE_TOKEN_CHANNELS.getStatus)) as FreeTokenPoolStatus
+  },
+  async saveFreeTokenKey(providerId, apiKey) {
+    if (typeof providerId !== 'string' || !providerId || typeof apiKey !== 'string') {
+      throw new Error('Invalid free token key input.')
+    }
+    return (await ipcRenderer.invoke(
+      FREE_TOKEN_CHANNELS.saveKey,
+      providerId,
+      apiKey,
+    )) as FreeTokenActionResult
+  },
+  async removeFreeTokenKey(providerId) {
+    if (typeof providerId !== 'string' || !providerId)
+      throw new Error('Invalid free token provider.')
+    return (await ipcRenderer.invoke(
+      FREE_TOKEN_CHANNELS.removeKey,
+      providerId,
+    )) as FreeTokenActionResult
+  },
+  async openFreeTokenLink(providerId: string, kind: FreeTokenLinkKind) {
+    if (typeof providerId !== 'string' || !providerId)
+      throw new Error('Invalid free token provider.')
+    if (kind !== 'claim' && kind !== 'website' && kind !== 'login')
+      throw new Error('Invalid link kind.')
+    return (await ipcRenderer.invoke(FREE_TOKEN_CHANNELS.openLink, providerId, kind)) === true
+  },
+  async activateFreeTokenEndpoint() {
+    return (await ipcRenderer.invoke(FREE_TOKEN_CHANNELS.activate)) as FreeTokenActionResult
+  },
+  async probeFreeTokenProviders(force = false) {
+    return (await ipcRenderer.invoke(
+      FREE_TOKEN_CHANNELS.probe,
+      force === true,
+    )) as FreeTokenReachabilityMap
+  },
+  async getServiceFiles() {
+    return (await ipcRenderer.invoke(SERVICE_FILE_CHANNELS.getSnapshot)) as ServiceFilesSnapshot
+  },
+  async uploadServiceFile() {
+    return (await ipcRenderer.invoke(SERVICE_FILE_CHANNELS.upload)) as ServiceFileUploadResult
+  },
+  async downloadServiceFile(fileId: string) {
+    return (await ipcRenderer.invoke(
+      SERVICE_FILE_CHANNELS.download,
+      fileId,
+    )) as ServiceFileActionResult
+  },
+  async removeServiceFile(fileId: string) {
+    return (await ipcRenderer.invoke(
+      SERVICE_FILE_CHANNELS.remove,
+      fileId,
+    )) as ServiceFileActionResult
+  },
+  async startFileTransfer() {
+    return (await ipcRenderer.invoke(FILE_TRANSFER_CHANNELS.start)) as TransferSnapshot
+  },
+  async stopFileTransfer() {
+    return (await ipcRenderer.invoke(FILE_TRANSFER_CHANNELS.stop)) as TransferSnapshot
+  },
+  async getFileTransferState() {
+    return (await ipcRenderer.invoke(FILE_TRANSFER_CHANNELS.state)) as TransferSnapshot
+  },
+  async pickFileTransferFiles() {
+    return (await ipcRenderer.invoke(FILE_TRANSFER_CHANNELS.pickFiles)) as TransferSnapshot
+  },
+  async addFileTransferPaths(paths: string[]) {
+    const list = Array.isArray(paths) ? paths.filter((p) => typeof p === 'string') : []
+    return (await ipcRenderer.invoke(FILE_TRANSFER_CHANNELS.addPaths, list)) as TransferSnapshot
+  },
+  async removeFileTransferOutbox(id: string) {
+    return (await ipcRenderer.invoke(FILE_TRANSFER_CHANNELS.removeOutbox, id)) as TransferSnapshot
+  },
+  async openFileTransferDir() {
+    return (await ipcRenderer.invoke(FILE_TRANSFER_CHANNELS.openDir)) === true
+  },
+  async revealFileTransferReceived(id: string) {
+    await ipcRenderer.invoke(FILE_TRANSFER_CHANNELS.revealReceived, id)
+  },
+  async getServiceAuthStatus() {
+    return (await ipcRenderer.invoke(SERVICE_AUTH_CHANNELS.getStatus)) as ServiceAuthSnapshot
+  },
+  async serviceLogin(email: string, password: string) {
+    return (await ipcRenderer.invoke(
+      SERVICE_AUTH_CHANNELS.login,
+      email,
+      password,
+    )) as ServiceAuthResult
+  },
+  async serviceRegister(email: string, password: string) {
+    return (await ipcRenderer.invoke(
+      SERVICE_AUTH_CHANNELS.register,
+      email,
+      password,
+    )) as ServiceAuthResult
+  },
+  async serviceLogout() {
+    return (await ipcRenderer.invoke(SERVICE_AUTH_CHANNELS.logout)) as ServiceAuthResult
+  },
   getAiProviders() {
     return AI_PROVIDERS.map((meta) => {
       let defaultBaseUrl = ''
@@ -846,6 +985,8 @@ contextBridge.exposeInMainWorld('localModels', {
   setActive: (modelId: string) => ipcRenderer.invoke('local-models:set-active', modelId),
   setAutoStart: (enabled: boolean) => ipcRenderer.invoke('local-models:set-auto-start', enabled),
   autoStart: () => ipcRenderer.invoke('local-models:auto-start'),
+  parallel: () => ipcRenderer.invoke('local-models:parallel'),
+  setParallel: (slots: number) => ipcRenderer.invoke('local-models:set-parallel', slots),
   decisionAutoStart: () => ipcRenderer.invoke('local-models:decision-auto-start-on'),
   setDecisionAutoStart: (enabled: boolean) =>
     ipcRenderer.invoke('local-models:decision-auto-start', enabled),
@@ -856,9 +997,51 @@ contextBridge.exposeInMainWorld('localModels', {
   windows: () => ipcRenderer.invoke('local-models:windows'),
   endpoint: () => ipcRenderer.invoke('local-models:endpoint'),
   openModels: () => ipcRenderer.invoke('local-models:open-models'),
+  modelCatalog: () => ipcRenderer.invoke('local-models:model-catalog'),
   modelsDir: () => ipcRenderer.invoke('local-models:models-dir'),
   pickModelsDir: () => ipcRenderer.invoke('local-models:pick-models-dir'),
   downloadState: () => ipcRenderer.invoke('local-models:download-state'),
+  imageRuntimeStatus: () => ipcRenderer.invoke('local-image:status'),
+  imageRuntimeProbe: () => ipcRenderer.invoke('local-image:probe'),
+  startImageRuntime: (modelId?: string) => ipcRenderer.invoke('local-image:start', modelId),
+  stopImageRuntime: () => ipcRenderer.invoke('local-image:stop'),
+  fetchImageRuntime: () => ipcRenderer.invoke('local-image:fetch-runtime'),
+  onImageRuntimeChanged: (handler: () => void) => {
+    const listener = (): void => handler()
+    ipcRenderer.on('local-image:changed', listener)
+    return () => ipcRenderer.removeListener('local-image:changed', listener)
+  },
+  onImageRuntimeProgress: (handler: (event: unknown) => void) => {
+    const listener = (_event: unknown, payload: unknown): void => handler(payload)
+    ipcRenderer.on('local-image:runtime-progress', listener)
+    return () => ipcRenderer.removeListener('local-image:runtime-progress', listener)
+  },
+  imageModels: () => ipcRenderer.invoke('local-image:models'),
+  imageDownloadState: () => ipcRenderer.invoke('local-image:download-state'),
+  imageActiveConfig: () => ipcRenderer.invoke('local-image:active-config'),
+  setImageDefaultModel: (modelId: string) =>
+    ipcRenderer.invoke('local-image:set-default-model', modelId),
+  setImageAutoStart: (enabled: boolean) =>
+    ipcRenderer.invoke('local-image:set-auto-start', enabled),
+  lanState: () => ipcRenderer.invoke('lan-models:get'),
+  setLanSetting: (key: string, value: boolean) => ipcRenderer.invoke('lan-models:set', key, value),
+  onLanChanged: (handler: (state: unknown) => void) => {
+    const listener = (_event: unknown, state: unknown): void => handler(state)
+    ipcRenderer.on('lan-models:changed', listener)
+    return () => ipcRenderer.removeListener('lan-models:changed', listener)
+  },
+  downloadImageModel: (modelId: string) =>
+    ipcRenderer.invoke('local-image:model-download', modelId),
+  cancelImageModel: (modelId: string) => ipcRenderer.invoke('local-image:model-cancel', modelId),
+  removeImageModel: (modelId: string) => ipcRenderer.invoke('local-image:model-remove', modelId),
+  importImageModel: () => ipcRenderer.invoke('local-image:model-import'),
+  catalog: () => ipcRenderer.invoke('local-models:catalog'),
+  refreshCatalog: () => ipcRenderer.invoke('local-models:catalog-refresh'),
+  onImageModelProgress: (handler: (event: unknown) => void) => {
+    const listener = (_event: unknown, payload: unknown): void => handler(payload)
+    ipcRenderer.on('local-image:model-progress', listener)
+    return () => ipcRenderer.removeListener('local-image:model-progress', listener)
+  },
   mattingList: () => ipcRenderer.invoke('local-models:matting-list'),
   mattingRemove: (modelId: string) => ipcRenderer.invoke('local-models:matting-remove', modelId),
   /** the image module owns matting weights; these two channels reach it */

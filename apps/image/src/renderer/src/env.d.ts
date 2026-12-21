@@ -1,5 +1,13 @@
-import type { AiModelProgress, AiModelStatus, OpenedImage } from '../../preload'
-import type { MacroBridge } from '../../../../../packages/macros/src'
+import type {
+  AiModelProgress,
+  AiModelStatus,
+  LocalImageGenerateRequest,
+  LanImagePeer,
+  LocalImageGenerateResult,
+  LocalImageModelState,
+  LocalImageRuntimeStatus,
+  OpenedImage,
+} from '../../preload'
 
 declare global {
   interface Window {
@@ -56,7 +64,23 @@ declare global {
       pathForFile: (file: File) => string
       onOpenPath: (listener: (path: string) => void) => () => void
       getAiSettings: () => Promise<unknown>
+      setAiSettings: (settings: unknown) => Promise<void>
       onAiSettingsChanged: (handler: () => void) => () => void
+      openAiModelSettings: () => Promise<void>
+      openSkillsSettings: () => Promise<void>
+      skillsList: () => Promise<Array<{ name: string; description: string }>>
+      skillText: (name: string) => Promise<string>
+      gskStatus: () => Promise<{ loggedIn?: boolean } | null>
+      getAiPanelPrefs: () => Promise<unknown>
+      setAiPanelPrefs: (patch: Record<string, unknown>) => Promise<unknown>
+      onAiPanelPrefsChanged: (handler: (prefs: unknown) => void) => () => void
+      localImageRuntimeStatus: () => Promise<LocalImageRuntimeStatus>
+      localImageModels: () => Promise<LocalImageModelState[]>
+      localImageActiveConfig: () => Promise<{ modelId: string; autoStart: boolean }>
+      localImageLanModels: () => Promise<LanImagePeer[]>
+      onLocalImageLanChanged: (handler: (models: LanImagePeer[]) => void) => () => void
+      localImageGenerate: (request: LocalImageGenerateRequest) => Promise<LocalImageGenerateResult>
+      localImageCancelGenerate: () => Promise<void>
       /** one recorded take through the configured speech engine */
       voiceTranscribe: (audio: unknown) => Promise<unknown>
       voiceStreamStart: (settings?: unknown) => Promise<unknown>
@@ -71,8 +95,26 @@ declare global {
       aiStreamCancel: (requestId: string) => Promise<void>
       onAiStream: (listener: (chunk: unknown) => void) => () => void
     }
-    /** absent outside the desktop shell */
-    macroApi?: MacroBridge
+    /** chat history store registered by the shell */
+    projectApi?: {
+      resolveChat: (args: {
+        filePath: string | null
+        tempChatId?: string
+      }) => Promise<{ projectId: string; chatId: string }>
+      appendChat: (args: unknown) => Promise<void>
+      loadChat: (args: { projectId: string; chatId: string; limit?: number }) => Promise<
+        Array<{
+          role: 'user' | 'assistant'
+          text: string
+          tools?: Array<{
+            name: string
+            summary: string
+            isError?: boolean
+            output?: string
+          }>
+        }>
+      >
+    }
   }
 }
 

@@ -43,9 +43,11 @@ jobs:
       - name: Package the Windows installer (unsigned)
         run: npm run dist:win -w @easyoffice/shell
         env:
-          # An unset feed URL keeps electron-builder from baking app-update.yml,
-          # so the shipped build has auto-update disabled.
-          EASYOFFICE_UPDATE_URL: ''
+          # Temporary jjkllll.top subdomains until easyoffice.top is filed.
+          # Switch to the final domains by setting repository variables only.
+          EASYOFFICE_UPDATE_URL: ${{ vars.EASYOFFICE_UPDATE_URL || 'https://dl.jjkllll.top/easyoffice/' }}
+          EASYOFFICE_SERVICE_URL: ${{ vars.EASYOFFICE_SERVICE_URL || 'https://api.jjkllll.top' }}
+          EASYOFFICE_SITE_URL: ${{ vars.EASYOFFICE_SITE_URL || 'https://eo.jjkllll.top' }}
 
       - name: Record checksums
         shell: pwsh
@@ -120,3 +122,67 @@ jobs:
           } else {
             gh release create $tag $files --title "EasyOffice $tag" --generate-notes
           }
+
+      # ---- update feed (dl.jjkllll.top → later dl.easyoffice.top) ----
+      # Optional until the download host and secrets are configured: without
+      # them the steps below are skipped so a release still succeeds.
+      - name: Upload update feed to download host
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          DL_SSH_HOST: ${{ secrets.DL_SSH_HOST }}
+          DL_SSH_USER: ${{ secrets.DL_SSH_USER }}
+          DL_SSH_KEY: ${{ secrets.DL_SSH_KEY }}
+          DL_PATH: ${{ vars.DL_PATH || '/var/www/easyoffice-dl/easyoffice' }}
+        run: |
+          if (-not $env:DL_SSH_HOST -or -not $env:DL_SSH_USER -or -not $env:DL_SSH_KEY) {
+            Write-Host 'DL_SSH_* secrets are not configured; skipping update feed upload.'
+            exit 0
+          }
+          $version = (Get-Content 'apps/shell/package.json' -Raw | ConvertFrom-Json).version
+          $channel = if ($version -match '-') { 'beta' } else { 'stable' }
+          $yml = Join-Path 'apps/shell/release' 'latest.yml'
+          if (-not (Test-Path $yml)) { throw 'electron-builder did not produce latest.yml' }
+          $ymlText = Get-Content $yml -Raw
+          if ($ymlText -notmatch ('version:\s*' + [regex]::Escape($version))) {
+            throw "latest.yml version does not match package version $version"
+          }
+          $keyPath = Join-Path $env:RUNNER_TEMP 'dl_key'
+          Set-Content -Path $keyPath -Value $env:DL_SSH_KEY -Encoding ascii
+          $sshArgs = @('-i', $keyPath, '-o', 'StrictHostKeyChecking=accept-new', '-o', "UserKnownHostsFile=$env:RUNNER_TEMP/known_hosts")
+          $target = "$($env:DL_SSH_USER)@$($env:DL_SSH_HOST)"
+          & ssh @sshArgs $target "mkdir -p '$env:DL_PATH'"
+          if ($LASTEXITCODE -ne 0) { throw 'ssh mkdir failed' }
+          # binaries first, manifest last: a client must never see a yml whose files are missing
+          $binaries = Get-ChildItem 'apps/shell/release' -File | Where-Object { $_.Extension -in '.exe', '.blockmap' }
+          if ($binaries.Count -eq 0) { throw 'No installer found in apps/shell/release' }
+          foreach ($file in $binaries) {
+            & scp @sshArgs $file.FullName "${target}:$env:DL_PATH/"
+            if ($LASTEXITCODE -ne 0) { throw "scp failed: $($file.Name)" }
+          }
+          $remoteYml = if ($channel -eq 'beta') { 'beta.yml' } else { 'latest.yml' }
+          & scp @sshArgs $yml "${target}:$env:DL_PATH/$remoteYml"
+          if ($LASTEXITCODE -ne 0) { throw "scp failed: $remoteYml" }
+          Write-Host "Uploaded $($binaries.Count) files + $remoteYml to $env:DL_PATH"
+
+      - name: Publish release to update policy
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          SERVICE_URL: ${{ vars.EASYOFFICE_SERVICE_URL || 'https://api.jjkllll.top' }}
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          DL_SSH_HOST: ${{ secrets.DL_SSH_HOST }}
+        run: |
+          if (-not $env:RELEASE_TOKEN -or -not $env:DL_SSH_HOST) {
+            Write-Host 'RELEASE_TOKEN or DL_SSH_HOST is not configured; skipping update policy publish.'
+            exit 0
+          }
+          $version = (Get-Content 'apps/shell/package.json' -Raw | ConvertFrom-Json).version
+          $channel = if ($version -match '-') { 'beta' } else { 'stable' }
+          $notes = (git tag -l --format='%(contents)' $env:GITHUB_REF_NAME) -join "`n"
+          if ($notes.Length -gt 4000) { $notes = $notes.Substring(0, 4000) }
+          $body = @{ channel = $channel; version = $version }
+          if ($notes.Trim()) { $body.notes = $notes }
+          $payload = $body | ConvertTo-Json
+          $response = Invoke-RestMethod -Method Post -Uri "$($env:SERVICE_URL)/api/updates/publish" -Headers @{ 'X-Release-Token' = $env:RELEASE_TOKEN } -ContentType 'application/json' -Body $payload
+          Write-Host "Published $($response.channel) $($response.latestVersion)"

@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { useI18n } from './locale'
 import { VoiceModelTable } from './VoiceModelTable'
 import { ModelRowList } from './LlmModelList'
+import { ImageModelManager } from './ImageModelManager'
 import { DECISION_CATALOG, LLM_CATALOG } from '../../../../../packages/local-models/src'
+import type { ModelSpec } from '../../../../../packages/local-models/src'
 import { localModelsApi } from './local-models-api'
 import { llmLabels } from './llm-labels'
 
@@ -146,10 +148,61 @@ export function LocalModelsSection(): React.JSX.Element {
   const [installed, setInstalled] = useState<Array<{ id: string; label: string; sizeGB: number }>>(
     [],
   )
+  const [llmCatalog, setLlmCatalog] = useState<readonly ModelSpec[]>(LLM_CATALOG)
+  const [decisionCatalog, setDecisionCatalog] = useState<readonly ModelSpec[]>(DECISION_CATALOG)
+  /** bumped after a cloud catalogue refresh so the voice list re-reads its items */
+  const [voiceVersion, setVoiceVersion] = useState(0)
+  /** bumped by the bottom "模型列表更新" button: remounts every list to rescan disk + imports */
+  const [listVersion, setListVersion] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  const reloadCatalog = async (): Promise<void> => {
+    const bridge = localModelsApi()
+    if (!bridge?.catalog) return
+    try {
+      const catalog = await bridge.catalog()
+      setLlmCatalog(catalog.llm)
+      setDecisionCatalog(catalog.decision)
+      setVoiceVersion((v) => v + 1)
+    } catch {
+      // the built-in lists stay when the local catalog cannot be read
+    }
+  }
+
+  /** Bottom button: refresh downloaded/imported models and pull the cloud catalogue. */
+  const refreshAllLists = async (): Promise<void> => {
+    const bridge = localModelsApi()
+    setRefreshing(true)
+    setNotice(null)
+    let cloudMessage = ''
+    try {
+      if (bridge?.refreshCatalog) {
+        const result = await bridge.refreshCatalog()
+        setLlmCatalog(result.llm)
+        setDecisionCatalog(result.decision)
+        cloudMessage = `云端列表已更新：${result.counts.llm} 语言 · ${result.counts.decision} 决策 · ${result.counts.voice} 语音 · ${result.counts.image} 生图（${result.updatedAt}）`
+      }
+    } catch (error) {
+      cloudMessage = `云端列表更新失败：${error instanceof Error ? error.message : String(error)}`
+    }
+    // rescan installed + imported models by remounting every list
+    setVoiceVersion((v) => v + 1)
+    setListVersion((v) => v + 1)
+    await localModelsApi()
+      ?.installed()
+      .then(setInstalled)
+      .catch(() => {
+        // keep the previous totals when the scan fails
+      })
+    setNotice(`已刷新本地模型：${cloudMessage}`)
+    setRefreshing(false)
+  }
 
   useEffect(() => {
     // only the footer needs the totals; each kind's list loads its own state
     void localModelsApi()?.installed().then(setInstalled)
+    void reloadCatalog()
   }, [])
 
   /** A row for a kind that has no installer yet: same shape, honest state. */
@@ -179,19 +232,19 @@ export function LocalModelsSection(): React.JSX.Element {
       <p className="set-hint">{t('lmIntro')}</p>
 
       <h4 className="set-voice-head">{t('lmKindLanguage' as never)}</h4>
-      <ModelRowList catalog={LLM_CATALOG} role="chat" scrollable />
-
-      <h4 className="set-voice-head">{t('lmKindDecision' as never)}</h4>
-      <ModelRowList catalog={DECISION_CATALOG} role="decision" />
-
-      <h4 className="set-voice-head">{t('lmKindSpeech')}</h4>
-      <VoiceModelTable />
-
-      <h4 className="set-voice-head">{t('lmKindCutout' as never)}</h4>
-      <MattingList />
+      <ModelRowList key={`llm-${listVersion}`} catalog={llmCatalog} role="chat" scrollable />
 
       <h4 className="set-voice-head">{t('lmKindImage' as never)}</h4>
-      {placeholder('—', '—')}
+      <ImageModelManager key={`image-${listVersion}`} t={t} />
+
+      <h4 className="set-voice-head">{t('lmKindDecision' as never)}</h4>
+      <ModelRowList key={`decision-${listVersion}`} catalog={decisionCatalog} role="decision" />
+
+      <h4 className="set-voice-head">{t('lmKindSpeech')}</h4>
+      <VoiceModelTable key={`voice-${voiceVersion}-${listVersion}`} />
+
+      <h4 className="set-voice-head">{t('lmKindCutout' as never)}</h4>
+      <MattingList key={`cutout-${listVersion}`} />
 
       <h4 className="set-voice-head">{t('lmKindVideo' as never)}</h4>
       {placeholder('—', '—')}
@@ -203,6 +256,19 @@ export function LocalModelsSection(): React.JSX.Element {
           {installed.reduce((sum, item) => sum + item.sizeGB, 0).toFixed(1)} GB
         </span>
       </section>
+
+      {/* bottom of the local-model page: refresh the downloaded, imported and cloud lists */}
+      <div className="set-voice-actions" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
+        <button
+          type="button"
+          className="set-btn"
+          disabled={refreshing}
+          onClick={() => void refreshAllLists()}
+        >
+          {refreshing ? labels.probing : t('imageModelCatalogRefresh')}
+        </button>
+      </div>
+      {notice && <p className="set-llm-warn">{notice}</p>}
     </div>
   )
 }

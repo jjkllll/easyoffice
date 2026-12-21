@@ -3,8 +3,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import { LLM_CATALOG } from '../../../../../packages/local-models/src'
+import { activeLlmCatalog } from './cloud-catalog'
 import { activeConfigPath, llmModelsRoot, modelWeightFile } from './download'
+import { readLanConfig, type LanLlmService } from './lan-config'
 
 /**
  * llama.cpp server lifecycle. The weights are already on disk; this module
@@ -14,6 +15,9 @@ import { activeConfigPath, llmModelsRoot, modelWeightFile } from './download'
  */
 
 const HOST = '127.0.0.1'
+/** Llama-server slots for the chat role (1 = serial; 2+ = concurrent requests). */
+export const DEFAULT_PARALLEL_SLOTS = 2
+export const MAX_PARALLEL_SLOTS = 8
 /** Reserved band. LLM slots avoid 18322–18324 (speech / cutout / image). */
 const ROLE_PORTS: Record<'chat' | 'decision', number[]> = {
   chat: [18321, 18326, 18327],
@@ -51,6 +55,9 @@ interface Running {
   modelAlias: string
   /** the context window this server runs with */
   context: number
+  /** kept so a LAN-share rebind can restart the same configuration */
+  threads: number
+  gpuLayers: number | 'auto'
   /** chat and decision are separate slots */
   role: 'chat' | 'decision'
   /** started by auto-start or a lazy router warm-up, so a manual start may evict it */
@@ -281,24 +288,33 @@ export function serverArgs(options: {
   context: number
   threads: number
   gpuLayers: number | 'auto'
+  /** 0.0.0.0 when LAN sharing is on; loopback otherwise */
+  host?: string
+  /** llama-server parallel slots; each slot gets options.context tokens and KV grows with it */
+  parallel?: number
 }): string[] {
+  const parallel =
+    typeof options.parallel === 'number' && Number.isFinite(options.parallel)
+      ? Math.min(MAX_PARALLEL_SLOTS, Math.max(1, Math.round(options.parallel)))
+      : 1
   const args = [
     '-m',
     options.modelFile,
     '--host',
-    HOST,
+    options.host ?? HOST,
     '--port',
     String(options.port),
     '--api-key',
     options.apiKey,
     '-c',
-    String(options.context),
+    String(options.context * parallel),
     '-a',
     options.alias,
     '--jinja',
     '-t',
     String(options.threads),
   ]
+  if (parallel > 1) args.push('--parallel', String(parallel))
   if (options.gpuLayers !== 'auto') args.push('-ngl', String(options.gpuLayers))
   else args.push('-ngl', '99')
   // the quantized KV cache above requires flash attention, and this llama.cpp
@@ -357,13 +373,9 @@ export function setStartMemoryGuard(
 }
 
 /** Set by the IPC layer to turn gpuLayers:'auto' into a safe decision from the machine profile. */
-let autoGpuLayers:
-  | ((modelId: string) => Promise<number> | number)
-  | null = null
+let autoGpuLayers: ((modelId: string) => Promise<number> | number) | null = null
 
-export function setAutoGpuLayers(
-  fn: ((modelId: string) => Promise<number> | number) | null,
-): void {
+export function setAutoGpuLayers(fn: ((modelId: string) => Promise<number> | number) | null): void {
   autoGpuLayers = fn
 }
 
@@ -397,20 +409,23 @@ export async function startRuntime(options: StartOptions): Promise<{
   if (!exe) throw new Error('no llama.cpp runtime found; set its path or install the bundled build')
   const modelFile = installedModelFile(options.modelId)
   if (!modelFile) throw new Error(`model ${options.modelId} is not installed`)
+  // The chat role can serve several requests at once; the decision slot stays serial.
+  const parallel = role === 'chat' ? concurrencySlots() : 1
+  const totalContext = options.context * parallel
   let evicted: 'chat' | 'decision' | undefined
   if (startMemoryGuard) {
-    let problem = await startMemoryGuard(options.modelId, options.context)
+    let problem = await startMemoryGuard(options.modelId, totalContext)
     if (problem) {
       const other = [...slots.values()].find((slot) => slot.role !== role)
       if (other?.autoStarted) {
         stopRole(other.role)
         evicted = other.role
-        problem = await startMemoryGuard(options.modelId, options.context)
+        problem = await startMemoryGuard(options.modelId, totalContext)
       }
     }
     if (problem) throw new Error(problem)
   }
-  const spec = LLM_CATALOG.find((entry) => entry.id === options.modelId)
+  const spec = activeLlmCatalog().find((entry) => entry.id === options.modelId)
   const alias = spec?.id ?? options.modelId
   const port = options.port ?? (await pickPort(role))
   const key = apiKey()
@@ -427,6 +442,8 @@ export async function startRuntime(options: StartOptions): Promise<{
     context: options.context,
     threads: options.threads,
     gpuLayers,
+    host: role === 'chat' && readLanConfig().llmShare ? '0.0.0.0' : HOST,
+    parallel,
   })
 
   mkdirSync(llmModelsRoot(), { recursive: true })
@@ -465,6 +482,8 @@ export async function startRuntime(options: StartOptions): Promise<{
     modelId: options.modelId,
     modelAlias: alias,
     context: options.context,
+    threads: options.threads,
+    gpuLayers,
     role,
     autoStarted: options.autoStarted === true,
     logTail,
@@ -627,6 +646,14 @@ export interface ActiveModelConfig {
   autoStart: boolean
   /** start the decision model too, when one is configured */
   decisionAutoStart?: boolean
+  /** llama-server parallel slots for chat; absent means DEFAULT_PARALLEL_SLOTS */
+  parallel?: number
+}
+
+function normalizeParallel(raw: unknown): number {
+  const numeric = typeof raw === 'number' && Number.isFinite(raw) ? raw : NaN
+  if (!Number.isFinite(numeric)) return DEFAULT_PARALLEL_SLOTS
+  return Math.min(MAX_PARALLEL_SLOTS, Math.max(1, Math.round(numeric)))
 }
 
 export function readActiveConfig(): ActiveModelConfig {
@@ -635,19 +662,35 @@ export function readActiveConfig(): ActiveModelConfig {
       modelId?: unknown
       autoStart?: unknown
       decisionAutoStart?: unknown
+      parallel?: unknown
     }
     return {
       modelId: typeof raw.modelId === 'string' ? raw.modelId : '',
       autoStart: raw.autoStart === true,
       decisionAutoStart: raw.decisionAutoStart === true,
+      parallel: normalizeParallel(raw.parallel),
     }
   } catch {
-    return { modelId: '', autoStart: false }
+    return { modelId: '', autoStart: false, parallel: DEFAULT_PARALLEL_SLOTS }
   }
 }
 
 export function readActiveModel(): string {
   return readActiveConfig().modelId
+}
+
+/** How many llama-server slots the chat runtime should expose. */
+export function concurrencySlots(): number {
+  return normalizeParallel(readActiveConfig().parallel)
+}
+
+/** Persist the chat concurrency slot count; returns the clamped value. */
+export function setParallelSlots(slots: number): number {
+  const value = normalizeParallel(slots)
+  const current = readActiveConfig()
+  mkdirSync(join(app.getPath('userData'), 'models', 'llm'), { recursive: true })
+  writeFileSync(activePath(), JSON.stringify({ ...current, parallel: value }, null, 2), 'utf8')
+  return value
 }
 
 /** The decision slot's own autostart switch. */
@@ -708,6 +751,40 @@ export function recordMeasured(modelId: string, tokPerSec: number): void {
   const next = { ...readMeasured(), [modelId]: Math.round(tokPerSec) }
   mkdirSync(join(app.getPath('userData'), 'models', 'llm'), { recursive: true })
   writeFileSync(measuredPath(), JSON.stringify(next, null, 2), 'utf8')
+}
+
+/** What this machine advertises for LAN sharing of the running chat model. */
+export function chatServiceInfo(): LanLlmService | null {
+  const slot = slots.get('chat')
+  if (!slot) return null
+  return {
+    port: slot.port,
+    apiKey: slot.apiKey,
+    modelId: slot.modelId,
+    alias: slot.modelAlias,
+    context: slot.context,
+  }
+}
+
+/** Restart the chat slot with its current model after the LAN bind setting changes. */
+export async function restartChatRuntime(overrides?: { context?: number }): Promise<{
+  baseUrl: string
+  apiKey: string
+  alias: string
+  context: number
+} | null> {
+  const slot = slots.get('chat')
+  if (!slot) return null
+  const previous = {
+    modelId: slot.modelId,
+    context: overrides?.context ?? slot.context,
+    threads: slot.threads,
+    gpuLayers: slot.gpuLayers,
+    role: 'chat' as const,
+    autoStarted: slot.autoStarted,
+  }
+  stopRole('chat')
+  return startRuntime(previous)
 }
 
 export function runtimeLogTail(): string[] {

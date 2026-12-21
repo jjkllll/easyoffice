@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EasyOffice — 本地优先的 AI 办公套件</title>
+    <meta
+      name="description"
+      content="EasyOffice 是一款开源的 AI 原生桌面办公套件，文档、表格、演示、PDF、Markdown、HTML 和图片编辑统一在一个多标签页应用中，文件始终留在你的电脑上。"
+    />
+    <link rel="stylesheet" href="/home/style.css" />
+  </head>
+  <body>
+    <header class="nav">
+      <div class="nav-inner">
+        <a class="brand" href="/">
+          <span class="brand-mark" aria-hidden="true">EO</span>
+          <span id="brand-name">EasyOffice</span>
+        </a>
+        <nav class="nav-links" aria-label="主导航">
+          <a href="#features">功能</a>
+          <a href="#apps">应用</a>
+          <a href="#version">版本</a>
+          <a href="#video">视频</a>
+        </nav>
+        <div class="nav-actions">
+          <a class="link-subtle" href="/login/">登录 / 注册</a>
+          <a class="link-subtle" href="/admin/">管理后台</a>
+          <a class="btn primary small" id="nav-download" href="#version">下载</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-inner">
+          <span class="pill">开源 · 本地优先 · AI 原生</span>
+          <h1 id="hero-title">EasyOffice</h1>
+          <p class="hero-tagline">本地优先的 AI 办公套件</p>
+          <p class="hero-desc" id="hero-desc">
+            文档、表格、演示、PDF、Markdown、HTML 和图片编辑统一在一个多标签页应用中，
+            每个编辑器旁都有一个可审阅的 AI 助手。打开并保存真正的 Office
+            格式，文件始终留在你的电脑上。
+          </p>
+          <div class="hero-cta">
+            <a class="btn primary" id="hero-download" href="#version">下载 EasyOffice</a>
+            <a class="btn secondary" href="#features">了解功能</a>
+          </div>
+          <div class="hero-stats">
+            <div><strong>8+</strong><span>内置编辑器</span></div>
+            <div><strong>3</strong><span>桌面平台</span></div>
+            <div><strong>本地</strong><span>文件不出设备</span></div>
+            <div><strong>BYOK</strong><span>自带 AI 密钥</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="features" class="section">
+        <div class="section-head">
+          <h2>核心能力</h2>
+          <p class="muted">从 Office 文档到图片编辑，从本地模型到命令行，一套应用全部覆盖。</p>
+        </div>
+        <div class="grid feature-grid">
+          <article class="card feature">
+            <div class="icon" aria-hidden="true">W</div>
+            <h3>真 Office 格式编辑</h3>
+            <p>
+              支持 <code>.docx</code>、<code>.xlsx</code>、<code>.pptx</code> 及 ODT/ODP/ODS
+              导入，只重写被修改的部分，未触及内容按字节保留。
+            </p>
+          </article>
+          <article class="card feature">
+            <div class="icon" aria-hidden="true">AI</div>
+            <h3>每个编辑器内置 AI 助手</h3>
+            <p>
+              通过工具调用读取当前文件并经同一套命令管道修改，展示具体改动，支持修订、快照与一键回退。
+            </p>
+          </article>
+          <article class="card feature">
+            <div class="icon" aria-hidden="true">PDF</div>
+            <h3>PDF / Markdown / HTML / 图片</h3>
+            <p>
+              页内 PDF 文字编辑与本地格式转换；Markdown、HTML
+              编辑器；基于图层的图片编辑器与本地抠图。
+            </p>
+          </article>
+          <article class="card feature">
+            <div class="icon" aria-hidden="true">LM</div>
+            <h3>本地模型与决策路由</h3>
+            <p>
+              浏览并断点续传 GGUF
+              模型，硬件感知运行时自动选择上下文窗口，本地决策模型负责技能与工具路由。
+            </p>
+          </article>
+          <article class="card feature">
+            <div class="icon" aria-hidden="true">CLI</div>
+            <h3>技能、命令行与 MCP</h3>
+            <p>
+              <code>SKILL.md</code> 技能、无界面的 <code>easyoffice</code> 命令行与 MCP
+              服务，把文档引擎开放给编码智能体。
+            </p>
+          </article>
+          <article class="card feature">
+            <div class="icon" aria-hidden="true">安全</div>
+            <h3>主题、多语言与安全基线</h3>
+            <p>浅色 / 深色 / 跟随系统主题，多语言界面，以及 Electron 沙箱与 IPC 校验等安全基线。</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="apps" class="section alt">
+        <div class="section-head">
+          <h2>应用组成</h2>
+          <p class="muted">一个多标签窗口，覆盖日常办公的全部文件类型。</p>
+        </div>
+        <div class="grid app-grid">
+          <article class="card app">
+            <h3>Docs</h3>
+            <p>
+              Word 文档（<code>.docx</code>、ODT 与旧版导入），排版、样式、表格、邮件合并、修订和 AI
+              面板。
+            </p>
+          </article>
+          <article class="card app">
+            <h3>Sheets</h3>
+            <p>
+              Excel 工作簿（<code>.xlsx</code>、ODS 与旧版导入），实时公式、图表、透视表、条件格式和
+              AI 面板。
+            </p>
+          </article>
+          <article class="card app">
+            <h3>Slides</h3>
+            <p>
+              PowerPoint 演示（<code>.pptx</code>、ODP 与旧版导入），画布编辑、提示词生成和 AI
+              面板。
+            </p>
+          </article>
+          <article class="card app">
+            <h3>PDF</h3>
+            <p>页内文字编辑、批注、本地转换为 Word / Excel / PowerPoint、打印与导出。</p>
+          </article>
+          <article class="card app">
+            <h3>Markdown</h3>
+            <p>基于块编辑器的 <code>.md</code> 编辑器，支持预览、导出与问答。</p>
+          </article>
+          <article class="card app">
+            <h3>HTML</h3>
+            <p>实时页面 / UI 编辑器与生成器，支持预览、改版和导出 Word。</p>
+          </article>
+          <article class="card app">
+            <h3>Image</h3>
+            <p>基于图层的图片编辑器，支持调整、标记、抠图、批量转换和 AI 工具。</p>
+          </article>
+          <article class="card app">
+            <h3>Shell</h3>
+            <p>多标签窗口、主页、搜索、收藏问答、设置、本地模型面板和集成设置。</p>
+          </article>
+          <article class="card app">
+            <h3>CLI / MCP</h3>
+            <p>无界面 <code>easyoffice</code> 命令行、智能体技能与 stdio / HTTP MCP 服务。</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="version" class="section">
+        <div class="section-head">
+          <h2>版本与下载</h2>
+          <p class="muted">桌面端支持 Windows、macOS 和 Linux。</p>
+        </div>
+        <div class="card version-card">
+          <div class="version-main">
+            <div class="version-label">当前版本</div>
+            <div class="version-number" id="site-version">—</div>
+            <p class="muted" id="version-note">
+              登录或注册账号后可在应用内使用云端服务；桌面端也可完全离线使用本地文件。
+            </p>
+            <div class="hero-cta">
+              <a class="btn primary" id="download-btn" href="#" rel="noopener">前往下载</a>
+              <a class="btn secondary" href="/admin/">管理后台</a>
+            </div>
+          </div>
+          <ul class="version-points">
+            <li>原生、尽量字节保持的 Office 编辑</li>
+            <li>仅 BYOK 的 AI，可接任意 OpenAI 兼容接口</li>
+            <li>自动更新内置于程序，按发布配置启用</li>
+            <li>本地文件优先，不强制上传云端</li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="video" class="section alt">
+        <div class="section-head">
+          <h2>使用简介视频</h2>
+          <p class="muted">快速了解 EasyOffice 的主要功能与使用方式。</p>
+        </div>
+        <div class="card video-card" id="video-card">
+          <div id="video-placeholder" class="video-placeholder">
+            <div class="play-mark" aria-hidden="true">▶</div>
+            <p>使用简介视频即将上线</p>
+            <p class="muted small">配置 B 站视频 BV 号后，这里会嵌入视频播放器。</p>
+          </div>
+          <div id="video-embed" class="video-embed hidden"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        <div>
+          <strong>EasyOffice</strong>
+          <p class="muted">本地优先的 AI 办公套件</p>
+        </div>
+        <p class="muted small footer-note">
+          EasyOffice 是基于 GenOffice（Apache-2.0）的衍生版本，与 Mainfunc, Inc. 或 Genspark
+          无隶属或背书关系。
+        </p>
+      </div>
+    </footer>
+
+    <script src="/home/app.js" type="module"></script>
+  </body>
+</html>

@@ -28,14 +28,9 @@ export const IMAGE_COMMANDS: Record<string, ImageCommandDef> = {
   'layer-merge-visible': { description: '合并可见图层', run: (c) => c.layer('mergeVisible') },
   'layer-flatten': { description: '拼合图像', run: (c) => c.layer('flatten') },
   'layer-mask-toggle': { description: '添加/删除蒙版', run: (c) => c.layer('maskToggle') },
-  /**
-   * Reserved: draw a box and generate a picture inside it with a local model.
-   * The command exists so the wiring point is fixed; it reports why it cannot run
-   * yet instead of pretending a model is installed.
-   */
-  'region-generate': {
-    description: '框选区域内用本地模型生成图片（尚未接入模型）',
-    run: (c) => c.regionGenerate(),
+  'generate-image': {
+    description: '用本地生图模型生成图片（本地生图对话框，可设置大小）',
+    run: (c) => c.generateImage(),
   },
   undo: { description: '撤销', run: (c) => c.undo() },
   redo: { description: '重做', run: (c) => c.redo() },
@@ -47,9 +42,15 @@ export const IMAGE_COMMANDS: Record<string, ImageCommandDef> = {
   'panel-adjust': { description: '打开调整面板', run: (c) => c.adjust() },
   'panel-filters': { description: '打开滤镜面板', run: (c) => c.showFilters() },
   'panel-mark': { description: '打开操作面板（标记 / 文字 / 贴纸）', run: (c) => c.showMark() },
-  'panel-image': { description: '打开图像面板（画布 / 角度 / 去背景）', run: (c) => c.showImagePanel() },
+  'panel-image': {
+    description: '打开图像面板（画布 / 角度 / 去背景）',
+    run: (c) => c.showImagePanel(),
+  },
   signature: { description: '签名板', run: (c) => c.signature() },
-  'image-size': { description: '图片大小对话框（像素 / 百分比）', run: (c) => c.imageSize() },
+  'image-size': {
+    description: '打开操作面板的图片尺寸（宽高 / 缩放 / 格式 / 拉伸 / 旋转）',
+    run: (c) => c.imageSize(),
+  },
   'crop-frame': { description: '进入裁剪框', run: (c) => c.crop() },
   'rotate-left': { description: '向左旋转 90°', run: (c) => c.rotate(3) },
   'rotate-right': { description: '向右旋转 90°', run: (c) => c.rotate(1) },

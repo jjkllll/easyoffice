@@ -680,6 +680,8 @@ html.easyoffice-popover-open .ribbon-tabs {
 .ribbon-tabs > button.ribbon-tab-file {
   position: relative;
   border: none;
+  /* match the docs file pill: the transparent bottom border keeps the tab-row height */
+  border-bottom: 2.5px solid transparent;
   border-radius: 4px;
   padding: 6px 16px;
   margin-right: 6px;

@@ -7,6 +7,10 @@ release/
 .refs/
 .env
 .env.*
+# 后端明文机密文件：仅本地/服务器保存，严禁上传 GitHub
+server/secrets.env
+# 仅允许提交变量清单示例
+!server/.env.example
 electron-builder.env
 ~$*
 
@@ -49,6 +53,11 @@ _scratch-*
 
 # local LLM runtime fetched by tools/fetch-llama-runtime.mjs (large binaries)
 apps/shell/build/llama/
+
+# Local build / staging output (never source)
+/apps/shell/build/sd/
+/apps/shell/release-next/
+/build/
 
 # Shell build scratch (packaging/verification leftovers; not source)
 /apps/shell/build/app.asar.bak

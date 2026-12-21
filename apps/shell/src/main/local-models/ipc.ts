@@ -9,11 +9,10 @@ import {
   type ModelSpec,
 } from '../../../../../packages/local-models/src'
 import {
+  CONTEXT_STEPS,
   budgetFor,
   contextWindowFor,
-  DECISION_CATALOG,
   estimateKvGB,
-  LLM_CATALOG,
   setLocalReadinessProbe,
   type DownloadSource,
 } from '../../../../../packages/local-models/src'
@@ -30,6 +29,7 @@ import {
   type DownloadProgressEvent,
 } from './download'
 import {
+  chatServiceInfo,
   localApiKey,
   openModelsFolder,
   runningInfo,
@@ -46,8 +46,11 @@ import {
   stopRole,
   readMeasured,
   recordMeasured,
+  concurrencySlots,
   readActiveConfig,
   readActiveModel,
+  restartChatRuntime,
+  setParallelSlots,
   setDecisionAutoStart,
   runtimeExeName,
   setActiveModel,
@@ -64,6 +67,13 @@ import {
 } from './endpoint'
 import { importGguf, isDecisionCapableModel } from './import'
 import { decisionReady, recentRoutes, routeSkill } from './router'
+import { agentModelCatalog } from './agent-catalog'
+import {
+  activeDecisionCatalog,
+  activeLlmCatalog,
+  cachedCloudLocalCatalog,
+  fetchCloudLocalCatalog,
+} from './cloud-catalog'
 
 /**
  * Machine profile and weight downloads for the local-model pages. Probing is
@@ -134,7 +144,9 @@ function gpuLayersForSpec(spec: { weightGB: number } | undefined, machine: Machi
 
 /** Catalog metadata, or the manifest metadata of an imported GGUF. */
 function modelSpecFor(modelId: string): ModelSpec | null {
-  const known = [...LLM_CATALOG, ...DECISION_CATALOG].find((entry) => entry.id === modelId)
+  const known = [...activeLlmCatalog(), ...activeDecisionCatalog()].find(
+    (entry) => entry.id === modelId,
+  )
   if (known) return known
   const manifest = readModelManifest(modelId)
   if (!manifest || manifest.imported !== true) return null
@@ -158,14 +170,20 @@ function modelSpecFor(modelId: string): ModelSpec | null {
 }
 
 /** The window to start one catalog or imported model at, on this machine. */
-async function fittedContext(modelId: string): Promise<number> {
+async function fittedContext(modelId: string, parallel = concurrencySlots()): Promise<number> {
   const spec = modelSpecFor(modelId)
   if (!spec) return 16_384
   const machine = cached ?? (await probeThisMachine())
-  const fitted = contextWindowFor(
-    { contextTokens: spec.contextTokens, weightGB: spec.weightGB, paramsB: spec.paramsB },
-    machine,
-  )
+  const budget = budgetFor(machine)
+  const ceiling = Math.min(spec.contextTokens, CONTEXT_STEPS[CONTEXT_STEPS.length - 1] ?? 32_768)
+  let chosen = CONTEXT_STEPS[0] ?? 8_192
+  for (const step of CONTEXT_STEPS) {
+    if (step > ceiling) break
+    // every parallel slot needs its own KV cache; keep the total inside the budget
+    const needs = spec.weightGB + estimateKvGB(spec.paramsB, step) * parallel + 0.8
+    if (needs <= budget.availableGB) chosen = step
+  }
+  const fitted = Math.min(chosen, ceiling)
   // CPU inference needs more RAM headroom than the recommendation budget assumes.
   return gpuLayersForSpec(spec, machine) === 0 ? Math.min(fitted, 8_192) : fitted
 }
@@ -277,8 +295,46 @@ function localModelReady(): boolean {
   return installedModels().some((id) => !isDecisionCapableModel(id))
 }
 
+/** Rebind the running chat runtime after the LAN-share switch changes. */
+export async function restartChatForRuntimeSettings(): Promise<void> {
+  try {
+    const current = chatServiceInfo()
+    if (!current) return
+    // recompute the per-slot context for the current concurrency/memory budget
+    const started = await restartChatRuntime({ context: await fittedContext(current.modelId) })
+    if (!started) return
+    syncLocalRoleEndpoint(
+      {
+        baseUrl: started.baseUrl,
+        apiKey: started.apiKey,
+        model: started.alias,
+        contextWindow: started.context,
+      },
+      'chat',
+    )
+  } catch (error) {
+    removeLocalRoleEndpoint('chat')
+    throw error
+  }
+}
+
 export function registerLocalModelIpc(): void {
   setLocalReadinessProbe(localModelReady)
+  ipcMain.handle('local-models:catalog', () => ({
+    updatedAt: cachedCloudLocalCatalog()?.updatedAt ?? '',
+    llm: activeLlmCatalog(),
+    decision: activeDecisionCatalog(),
+  }))
+  ipcMain.handle('local-models:model-catalog', () => agentModelCatalog())
+  ipcMain.handle('local-models:catalog-refresh', async () => {
+    const info = await fetchCloudLocalCatalog()
+    return {
+      updatedAt: info.updatedAt,
+      counts: info.counts,
+      llm: activeLlmCatalog(),
+      decision: activeDecisionCatalog(),
+    }
+  })
   // a build before this one wrote the decision model into the chat picker; drop
   // that entry once so it disappears from every model list without a manual fix
   removeLocalRoleEndpoint('decision')
@@ -338,14 +394,17 @@ export function registerLocalModelIpc(): void {
 
   ipcMain.handle('local-models:probe-sources', async (_event, modelId: unknown) => {
     const spec =
-      [...LLM_CATALOG, ...DECISION_CATALOG].find((entry) => entry.id === modelId) ?? LLM_CATALOG[0]
+      [...activeLlmCatalog(), ...activeDecisionCatalog()].find((entry) => entry.id === modelId) ??
+      activeLlmCatalog()[0]
     return probeSources(spec)
   })
 
   ipcMain.handle(
     'local-models:download',
     async (_event, modelId: unknown, source: unknown, mirrorBase: unknown) => {
-      const spec = [...LLM_CATALOG, ...DECISION_CATALOG].find((entry) => entry.id === modelId)
+      const spec = [...activeLlmCatalog(), ...activeDecisionCatalog()].find(
+        (entry) => entry.id === modelId,
+      )
       if (!spec) throw new Error(`unknown model: ${modelId}`)
       if (active) throw new Error(`already downloading ${active.modelId}`)
       const controller = new AbortController()
@@ -433,6 +492,12 @@ export function registerLocalModelIpc(): void {
   ipcMain.handle('local-models:set-active', (_event, modelId: unknown) =>
     setActiveModel(typeof modelId === 'string' ? modelId : ''),
   )
+  ipcMain.handle('local-models:parallel', () => concurrencySlots())
+  ipcMain.handle('local-models:set-parallel', async (_event, slots: unknown) => {
+    const saved = setParallelSlots(Number(slots))
+    await restartChatForRuntimeSettings()
+    return saved
+  })
 
   // ── runtime ────────────────────────────────────────────────────────
   ipcMain.handle('local-models:runtime-status', async () => {
@@ -444,7 +509,7 @@ export function registerLocalModelIpc(): void {
   ipcMain.handle('local-models:windows', async () => {
     const machine = cached ?? (await probeThisMachine())
     const out: Record<string, number> = {}
-    for (const spec of LLM_CATALOG) {
+    for (const spec of activeLlmCatalog()) {
       out[spec.id] = contextWindowFor(
         { contextTokens: spec.contextTokens, weightGB: spec.weightGB, paramsB: spec.paramsB },
         machine,
@@ -495,14 +560,17 @@ export function registerLocalModelIpc(): void {
     }
     if (
       !installedModels().includes(modelId) &&
-      ![...LLM_CATALOG, ...DECISION_CATALOG].some((e) => e.id === modelId)
+      ![...activeLlmCatalog(), ...activeDecisionCatalog()].some((e) => e.id === modelId)
     ) {
       throw new Error('unknown model')
     }
     const started = await startRuntime({
       modelId,
       role,
-      context: typeof raw.context === 'number' ? raw.context : await fittedContext(modelId),
+      context:
+        typeof raw.context === 'number'
+          ? raw.context
+          : await fittedContext(modelId, role === 'chat' ? concurrencySlots() : 1),
       threads: typeof raw.threads === 'number' ? raw.threads : 0,
       gpuLayers: typeof raw.gpuLayers === 'number' ? raw.gpuLayers : 'auto',
     })
@@ -690,7 +758,9 @@ export function registerLocalModelIpc(): void {
     const requestId =
       typeof raw === 'string'
         ? raw
-        : raw && typeof raw === 'object' && typeof (raw as { requestId?: unknown }).requestId === 'string'
+        : raw &&
+            typeof raw === 'object' &&
+            typeof (raw as { requestId?: unknown }).requestId === 'string'
           ? String((raw as { requestId: string }).requestId)
           : null
     if (!requestId) return false

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { LocalModelsSection } from './LocalModelsSection'
+import { LanModelsControl } from './LanModelsControls'
 import { VoiceSettingsPane } from './VoiceSettingsPane'
+import { AiImageSection } from './AiImagePane'
 import {
   AI_CUSTOM_FONT_MAX_PX,
   AI_CUSTOM_FONT_MIN_PX,
@@ -53,17 +55,13 @@ import type {
 } from '@easyoffice/ai-provider'
 import { useI18n } from './locale'
 import type { StringKey, TFunc } from './locale'
-import type {
-  AccountStatus,
-  AiCatalogEntry,
-  AuthorNameSetting,
-  DocTheme,
-  UiTheme,
-} from '../../shared/home-api'
+import type { ServiceAccount } from '../../shared/service-auth-api'
+import type { ServiceFileItem, ServiceFilesSnapshot } from '../../shared/service-files-api'
+import type { AiCatalogEntry, AuthorNameSetting, DocTheme, UiTheme } from '../../shared/home-api'
 import { ProviderLogo } from './provider-logos'
 import { IntegrationsPane, skillUpdateDue } from './IntegrationsPane'
 import { FoundSkills } from './FoundSkills'
-import { CountUp, useSlidingIndicator } from './settings-fx'
+import { useSlidingIndicator } from './settings-fx'
 import {
   MEASUREMENT_UNITS,
   isMeasurementUnit,
@@ -207,6 +205,7 @@ function CustomFontSizeInput({
 export type SectionId =
   | 'account'
   | 'aiModel'
+  | 'aiImage'
   | 'aiMedia'
   | 'voice'
   | 'localModels'
@@ -220,6 +219,7 @@ const SECTIONS: readonly { id: SectionId; labelKey: StringKey }[] = [
   // backend with EASYOFFICE_AUTH_BASE_URL (see packages/ai-search/src/easyoffice-auth.ts).
   { id: 'account', labelKey: 'setSecAccount' },
   { id: 'aiModel', labelKey: 'setSecAiModel' },
+  { id: 'aiImage', labelKey: 'setSecAiImage' },
   { id: 'aiMedia', labelKey: 'setSecAiMedia' },
   { id: 'voice', labelKey: 'setSecVoice' },
   { id: 'localModels', labelKey: 'setSecLocalModels' },
@@ -288,6 +288,20 @@ function SectionIcon({ id }: { id: SectionId }) {
           stroke="currentColor"
           strokeWidth="1.3"
           strokeLinecap="round"
+        />
+      </svg>
+    )
+  }
+  if (id === 'aiImage') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <rect x="2" y="3" width="12" height="10" rx="1.5" stroke="currentColor" strokeWidth="1.3" />
+        <circle cx="5.6" cy="6.3" r="1.1" fill="currentColor" />
+        <path
+          d="M3 11.4 6.3 8.2l2.3 2.2 1.8-1.6L13 12.2"
+          stroke="currentColor"
+          strokeWidth="1.3"
+          strokeLinejoin="round"
         />
       </svg>
     )
@@ -1262,6 +1276,9 @@ function AiModelPane({ t }: { t: TFunc }) {
           }}
         />
       </div>
+      <section className="set-llm-card">
+        <LanModelsControl kind="llm" mode="discover" />
+      </section>
     </>
   )
 }
@@ -1444,7 +1461,6 @@ function AiMediaPane({
                 : (search.providers[search.provider]?.apiKey ?? ''),
           }) ?? Promise.resolve(fallback),
       ],
-      ['image', () => vendorCheck(media.imageProvider)],
       ['analysis', () => vendorCheck(media.analysisProvider)],
       ['video', () => vendorCheck(media.videoAnalysisProvider)],
     ]
@@ -1865,7 +1881,6 @@ function AiMediaPane({
           )}
         </section>
       )}
-      {mediaBlock('image')}
       {mediaBlock('analysis')}
       {mediaBlock('video')}
     </>
@@ -1925,24 +1940,411 @@ function AiStatusPill({ status }: { status: AiStatus | null }) {
   )
 }
 
+const fmtAccountTime = (value: string | undefined): string => {
+  if (!value) return '—'
+  const d = new Date(value)
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('zh-CN')
+}
+
+const fmtAccountDuration = (sec: number | undefined): string => {
+  const s = Math.max(0, Math.floor(Number(sec ?? 0)))
+  if (s < 60) return `${s} 秒`
+  if (s < 3600) return `${Math.floor(s / 60)} 分钟`
+  return `${(s / 3600).toFixed(1)} 小时`
+}
+
+const fmtFileSize = (value: number | undefined): string => {
+  const bytes = Number(value ?? 0)
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(2)} MB`
+  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`
+}
+
+const fmtFileTime = (value: string | undefined): string => {
+  if (!value) return '—'
+  const d = new Date(value)
+  return Number.isNaN(d.getTime())
+    ? '—'
+    : d.toLocaleString('zh-CN', {
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+}
+
+/** 设置 → 账户：EasyOffice 账号的登录 / 注册 / 登出（内嵌在设置面板里，不关闭设置） */
+function ServiceAccountPane({
+  onAccountChange,
+}: {
+  onAccountChange?: (account: ServiceAccount | null) => void
+}) {
+  const [account, setAccount] = useState<ServiceAccount | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [mode, setMode] = useState<'login' | 'register'>('login')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [password2, setPassword2] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null)
+  const [files, setFiles] = useState<ServiceFilesSnapshot | null>(null)
+  const [filesBusy, setFilesBusy] = useState(false)
+  const [filesMessage, setFilesMessage] = useState<{ text: string; error: boolean } | null>(null)
+
+  const loadFiles = useCallback(async () => {
+    try {
+      setFiles(await window.aiOffice.getServiceFiles())
+    } catch (err) {
+      setFilesMessage({
+        text: `读取云文件失败：${String((err as Error)?.message ?? err)}`,
+        error: true,
+      })
+    }
+  }, [])
+
+  const uploadFile = async () => {
+    setFilesBusy(true)
+    setFilesMessage(null)
+    try {
+      const result = await window.aiOffice.uploadServiceFile()
+      if (result.snapshot) setFiles(result.snapshot)
+      if (result.message) setFilesMessage({ text: result.message, error: !result.ok })
+    } catch (err) {
+      setFilesMessage({ text: `上传失败：${String((err as Error)?.message ?? err)}`, error: true })
+    } finally {
+      setFilesBusy(false)
+    }
+  }
+
+  const downloadFile = async (file: ServiceFileItem) => {
+    try {
+      const result = await window.aiOffice.downloadServiceFile(file._id)
+      setFilesMessage({ text: result.message, error: !result.ok })
+    } catch (err) {
+      setFilesMessage({ text: `下载失败：${String((err as Error)?.message ?? err)}`, error: true })
+    }
+  }
+
+  const removeFile = async (file: ServiceFileItem) => {
+    if (!window.confirm(`确定删除云存储中的「${file.name}」？`)) return
+    setFilesBusy(true)
+    try {
+      const result = await window.aiOffice.removeServiceFile(file._id)
+      if (result.snapshot) setFiles(result.snapshot)
+      setFilesMessage({ text: result.message, error: !result.ok })
+    } catch (err) {
+      setFilesMessage({ text: `删除失败：${String((err as Error)?.message ?? err)}`, error: true })
+    } finally {
+      setFilesBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    let alive = true
+    void window.aiOffice
+      .getServiceAuthStatus?.()
+      .then((snap) => {
+        if (!alive) return
+        const user = snap?.loggedIn ? (snap.user ?? null) : null
+        setAccount(user)
+        onAccountChange?.(user)
+        void loadFiles()
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (alive) setLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [onAccountChange, loadFiles])
+
+  const submit = async () => {
+    const trimmed = email.trim()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setMessage({ text: '请输入正确的邮箱地址', error: true })
+      return
+    }
+    if (password.length < 6 || password.length > 128 || /\s/.test(password)) {
+      setMessage({ text: '密码需为 6~128 位且不能包含空格', error: true })
+      return
+    }
+    if (mode === 'register' && password !== password2) {
+      setMessage({ text: '两次输入的密码不一致', error: true })
+      return
+    }
+    setBusy(true)
+    setMessage(null)
+    try {
+      const result =
+        mode === 'register'
+          ? await window.aiOffice.serviceRegister(trimmed, password)
+          : await window.aiOffice.serviceLogin(trimmed, password)
+      if (!result.ok) {
+        setMessage({ text: result.message, error: true })
+        return
+      }
+      setPassword('')
+      setPassword2('')
+      const user = result.user ?? null
+      setAccount(user)
+      onAccountChange?.(user)
+      setMessage({ text: result.message, error: false })
+      setFilesMessage(null)
+      void loadFiles()
+    } catch (err) {
+      setMessage({ text: `请求失败：${String((err as Error)?.message ?? err)}`, error: true })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const logout = async () => {
+    setBusy(true)
+    try {
+      await window.aiOffice.serviceLogout()
+      setAccount(null)
+      onAccountChange?.(null)
+      setFiles(null)
+      setFilesMessage(null)
+      setMessage({ text: '已退出登录', error: false })
+    } catch (err) {
+      setMessage({ text: `退出失败：${String((err as Error)?.message ?? err)}`, error: true })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="set-acct-state">
+        <div className="set-acct-lead">正在读取账号状态…</div>
+      </div>
+    )
+  }
+
+  if (account) {
+    const storage = files?.storage ?? null
+    const usedPercent =
+      storage && storage.freeStorageBytes > 0
+        ? Math.min(100, Math.round((storage.usedBytes / storage.freeStorageBytes) * 100))
+        : 0
+    return (
+      <>
+        <Field label="邮箱" value={account.email} />
+        {account.seq !== undefined && <Field label="账号序号" value={String(account.seq)} />}
+        <Field label="注册时间" value={fmtAccountTime(account.createdAt)} />
+        <Field label="登录次数" value={String(account.loginCount ?? 0)} />
+        <Field label="使用次数" value={String(account.usageCount ?? 0)} />
+        <Field label="使用时长" value={fmtAccountDuration(account.usageSec)} />
+        <Field
+          label="登录状态"
+          value="永不过期（主动退出后失效）"
+          action={
+            <button className="set-btn danger" disabled={busy} onClick={() => void logout()}>
+              {busy ? '正在退出…' : '退出登录'}
+            </button>
+          }
+        />
+        {message && (
+          <p className={message.error ? 'set-auth-message err' : 'set-auth-message'} role="status">
+            {message.text}
+          </p>
+        )}
+        <div className="set-cloud-files">
+          <h4 className="set-cloud-files-title">云文件</h4>
+          {storage ? (
+            <div className="cloud-files-usage">
+              <div className="cloud-files-usage-line">
+                <span>
+                  已用 {fmtFileSize(storage.usedBytes)} / 免费容量{' '}
+                  {fmtFileSize(storage.freeStorageBytes)}
+                </span>
+                <span>
+                  单次上传上限 {fmtFileSize(storage.uploadMaxBytes)} · 存储地址：
+                  {storage.storageLabel ?? '云存储'}
+                </span>
+              </div>
+              <div className="cloud-files-track">
+                <div className="cloud-files-bar" style={{ width: `${usedPercent}%` }} />
+              </div>
+              {!storage.cosConfigured ? (
+                <p className="cloud-files-hint error">云存储尚未在服务端配置，暂时无法上传。</p>
+              ) : null}
+            </div>
+          ) : null}
+          <div className="set-cloud-files-actions">
+            <button
+              type="button"
+              className="cloud-files-btn primary"
+              disabled={filesBusy}
+              onClick={() => void uploadFile()}
+            >
+              {filesBusy ? '处理中…' : '上传文件'}
+            </button>
+            <button
+              type="button"
+              className="cloud-files-btn"
+              disabled={filesBusy}
+              onClick={() => void loadFiles()}
+            >
+              刷新
+            </button>
+            <span className="cloud-files-hint">存储地址：云存储（腾讯云 COS 私有桶）</span>
+          </div>
+          {filesMessage && (
+            <p className={`cloud-files-message${filesMessage.error ? ' error' : ''}`} role="status">
+              {filesMessage.text}
+            </p>
+          )}
+          {files && files.files.length > 0 ? (
+            <table className="cloud-files-table">
+              <thead>
+                <tr>
+                  <th>文件名</th>
+                  <th>大小</th>
+                  <th>上传时间</th>
+                  <th>存储地址</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {files.files.map((file) => (
+                  <tr key={file._id}>
+                    <td className="cloud-files-name" title={file.name}>
+                      {file.name}
+                    </td>
+                    <td>{fmtFileSize(file.size)}</td>
+                    <td>{fmtFileTime(file.createdAt)}</td>
+                    <td>
+                      <span className="cloud-files-badge">云存储</span>
+                    </td>
+                    <td className="cloud-files-actions">
+                      <button
+                        type="button"
+                        className="cloud-files-link"
+                        onClick={() => void downloadFile(file)}
+                      >
+                        下载
+                      </button>
+                      <button
+                        type="button"
+                        className="cloud-files-link danger"
+                        disabled={filesBusy}
+                        onClick={() => void removeFile(file)}
+                      >
+                        删除
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="cloud-files-hint">还没有上传文件。</p>
+          )}
+        </div>
+      </>
+    )
+  }
+
+  return (
+    <div className="set-acct-state">
+      <div className="set-acct-lead">
+        登录或注册 EasyOffice
+        账号；登录后云文件等功能会使用该账号，登录状态不会自动过期，除非你主动退出。
+      </div>
+      <div className="set-auth-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'login'}
+          className={mode === 'login' ? 'set-auth-tab active' : 'set-auth-tab'}
+          onClick={() => {
+            setMode('login')
+            setMessage(null)
+          }}
+        >
+          登录
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'register'}
+          className={mode === 'register' ? 'set-auth-tab active' : 'set-auth-tab'}
+          onClick={() => {
+            setMode('register')
+            setMessage(null)
+          }}
+        >
+          注册
+        </button>
+      </div>
+      <label className="set-auth-field">
+        邮箱
+        <input
+          className="set-input"
+          type="email"
+          value={email}
+          placeholder="you@example.com"
+          autoComplete="email"
+          disabled={busy}
+          onChange={(event) => setEmail(event.target.value)}
+        />
+      </label>
+      <label className="set-auth-field">
+        密码
+        <input
+          className="set-input"
+          type="password"
+          value={password}
+          placeholder="至少 6 位，不含空格"
+          autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+          disabled={busy}
+          onChange={(event) => setPassword(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') void submit()
+          }}
+        />
+      </label>
+      {mode === 'register' && (
+        <label className="set-auth-field">
+          确认密码
+          <input
+            className="set-input"
+            type="password"
+            value={password2}
+            placeholder="再输入一次密码"
+            autoComplete="new-password"
+            disabled={busy}
+            onChange={(event) => setPassword2(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') void submit()
+            }}
+          />
+        </label>
+      )}
+      <div className="set-acct-actions">
+        <button className="set-btn primary" disabled={busy} onClick={() => void submit()}>
+          {busy ? '请稍候…' : mode === 'register' ? '注册并登录' : '登录'}
+        </button>
+      </div>
+      {message && (
+        <p className={message.error ? 'set-auth-message err' : 'set-auth-message'} role="status">
+          {message.text}
+        </p>
+      )}
+      <div className="set-field-desc">邮箱验证码登录待邮件服务开通后再提供。</div>
+    </div>
+  )
+}
+
 export interface SettingsModalProps {
-  status: AccountStatus | null
-  loggingOut: boolean
-  /** browser sign-in in progress (spinner shows on the account entry) */
-  loginWaiting: boolean
-  /** device auth URL while waiting — rescue actions when the browser did not auto-open */
-  loginUrl: string | null
-  urlCopied: boolean
-  /** why the last sign-in did not finish (timeout, network…), shown on the account page */
-  loginErrorText?: string | null
-  onOpenLoginUrl: () => void
-  onCopyLoginUrl: () => void
   onClose: () => void
   /** the decision-model search settings were saved; the home search re-judges or drops its current order */
   onFileSearchChange?: () => void
-  /** closes the modal and launches the Genspark login flow (progress shows on the account entry) */
-  onLogin: () => void
-  onLogout: () => void
   /** an installed skill is older than the bundled one: dot on the Integrations entry */
   skillUpdateDue?: boolean
   onSkillUpdateDue?: (due: boolean) => void
@@ -1951,24 +2353,15 @@ export interface SettingsModalProps {
 }
 
 export function SettingsModal({
-  status,
-  loggingOut,
-  loginWaiting,
-  loginUrl,
-  urlCopied,
-  loginErrorText = null,
-  onOpenLoginUrl,
-  onCopyLoginUrl,
   onClose,
   onFileSearchChange,
-  onLogin,
-  onLogout,
   skillUpdateDue: updateDue = false,
   onSkillUpdateDue,
   target,
 }: SettingsModalProps) {
   const { lang, setLang, t } = useI18n()
   const [section, setSection] = useState<SectionId>(target?.section ?? 'account')
+  const [serviceAccount, setServiceAccount] = useState<ServiceAccount | null>(null)
   const navRef = useRef<HTMLElement | null>(null)
   const navPill = useSlidingIndicator(navRef, '.set-nav-item.active', section)
   useEffect(() => {
@@ -2171,9 +2564,6 @@ export function SettingsModal({
     return t('setDefaultAppDesc')
   })()
 
-  const loggedIn = status?.loggedIn ?? false
-  const email = status?.email ?? ''
-
   return (
     <div
       className="set-overlay"
@@ -2217,23 +2607,17 @@ export function SettingsModal({
             ))}
             <button type="button" className="set-nav-account" onClick={() => setSection('account')}>
               <span className="set-nav-avatar" aria-hidden="true">
-                {loggedIn ? (
-                  (authorName.value || authorName.fallback || email || '?')
-                    .slice(0, 1)
-                    .toUpperCase()
+                {serviceAccount ? (
+                  serviceAccount.email.slice(0, 1).toUpperCase()
                 ) : (
                   <PersonIcon className="set-nav-avatar-person" />
                 )}
               </span>
               <span className="set-nav-account-text">
                 <span className="set-nav-account-name">
-                  {loggedIn
-                    ? authorName.value || authorName.fallback || t('setSecAccount')
-                    : loginWaiting
-                      ? t('waitingShort')
-                      : t('login')}
+                  {serviceAccount ? serviceAccount.email : t('setSecAccount')}
                 </span>
-                {loggedIn && <span className="set-nav-account-email">{email}</span>}
+                {serviceAccount && <span className="set-nav-account-email">已登录</span>}
               </span>
             </button>
           </nav>
@@ -2245,82 +2629,11 @@ export function SettingsModal({
             {section === 'account' && (
               <>
                 <h3 className="set-pane-title">{t('setSecAccount')}</h3>
-                {/* one row per sign-in state: a status line left, its actions right.
-                    The email / credits fields only appear once there is an account. */}
-                {loggedIn ? (
-                  <Field
-                    label={t('setEmail')}
-                    value={email}
-                    action={
-                      <button className="set-btn danger" disabled={loggingOut} onClick={onLogout}>
-                        {loggingOut ? t('loggingOut') : t('logout')}
-                      </button>
-                    }
-                  />
-                ) : (
-                  <div className="set-field set-acct-state">
-                    <div
-                      className={`set-acct-lead${!loginWaiting && loginErrorText ? ' err' : ''}`}
-                      role="status"
-                    >
-                      {loginWaiting ? (
-                        <>
-                          <span className="set-ai-spin" aria-hidden="true" />
-                          {t('accountWaitingLead')}
-                        </>
-                      ) : (
-                        (loginErrorText ?? t('accountSignInLead'))
-                      )}
-                    </div>
-                    <div className="set-acct-actions">
-                      {loginWaiting ? (
-                        <>
-                          {loginUrl && (
-                            <button className="set-btn" onClick={onCopyLoginUrl}>
-                              {urlCopied ? t('loginCopied') : t('loginCopyUrl')}
-                            </button>
-                          )}
-                          {/* the page's URL is known: open it again; not yet: relaunch the
-                              sign-in — and say so, since that closes Settings and restarts it */}
-                          <button className="set-btn" onClick={loginUrl ? onOpenLoginUrl : onLogin}>
-                            {loginUrl ? t('loginReopenPage') : t('loginRetry')}
-                          </button>
-                        </>
-                      ) : (
-                        <button className="set-btn primary" onClick={onLogin}>
-                          {loginErrorText ? t('loginRetry') : t('login')}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-                {loggedIn && (
-                  <Field
-                    label={t('credits')}
-                    value={
-                      status?.creditBalance === undefined ? (
-                        '—'
-                      ) : (
-                        <CountUp
-                          value={status.creditBalance}
-                          format={(n) => Math.floor(n).toLocaleString('en-US')}
-                        />
-                      )
-                    }
-                    action={
-                      <button
-                        className="set-btn"
-                        data-tip={t('creditsTip')}
-                        onClick={() => void window.aiOffice.openCreditUsage?.()}
-                      >
-                        {t('setViewUsage')}
-                      </button>
-                    }
-                  />
-                )}
+                <ServiceAccountPane onAccountChange={setServiceAccount} />
               </>
             )}
             {section === 'aiModel' && <AiModelSection t={t} />}
+            {section === 'aiImage' && <AiImageSection t={t} />}
             {section === 'aiMedia' && (
               <AiMediaPane
                 t={t}

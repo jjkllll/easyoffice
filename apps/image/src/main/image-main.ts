@@ -42,6 +42,11 @@ export function configureImageRuntime(paths: ImageRuntimePaths): void {
   runtime = paths
 }
 
+/** Whether this webContents belongs to an image editor tab (used to gate local generation). */
+export function isImageView(webContentsId: number): boolean {
+  return allowedByWc.has(webContentsId)
+}
+
 const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'avif']
 /** Accepts anything Chromium can decode; the editor re-encodes to the chosen format. */
 const MAX_INPUT_BYTES = 128 * 1024 * 1024

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { VOICE_MODEL_CATALOG, voiceModelSelectable } from '@easyoffice/ai-provider/browser'
+import { voiceModelSelectable } from '@easyoffice/ai-provider/browser'
 import type { AiSettings, VoiceDownloadSource } from '@easyoffice/ai-provider/browser'
 import type { VoiceCatalogSnapshot, VoiceModelState, VoiceProgress } from '../../shared/home-api'
 import { useI18n } from './locale'
@@ -107,12 +107,13 @@ export function VoiceModelTable({
     })
   }
 
-  const installed = VOICE_MODEL_CATALOG.filter((model) => stateOf(model.id)?.installed)
+  const items = catalog?.items ?? []
+  const installed = items.filter((model) => stateOf(model.id)?.installed)
 
   return (
     <div className="set-voice-models">
       <div className="set-voice-list">
-        {VOICE_MODEL_CATALOG.map((model) => {
+        {items.map((model) => {
           const state = stateOf(model.id)
           const active = progress[model.id]
           const busy =

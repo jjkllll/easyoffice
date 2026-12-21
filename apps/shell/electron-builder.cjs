@@ -46,7 +46,12 @@ function normalizeHttpsBaseUrl(name, value) {
   }
 }
 
-const updateUrl = process.env.EASYOFFICE_UPDATE_URL
+const updateUrl = normalizeHttpsBaseUrl('EASYOFFICE_UPDATE_URL', process.env.EASYOFFICE_UPDATE_URL)
+const serviceUrl = normalizeHttpsBaseUrl(
+  'EASYOFFICE_SERVICE_URL',
+  process.env.EASYOFFICE_SERVICE_URL,
+)
+const siteUrl = normalizeHttpsBaseUrl('EASYOFFICE_SITE_URL', process.env.EASYOFFICE_SITE_URL)
 const ga4MeasurementId = process.env.EASYOFFICE_GA4_MEASUREMENT_ID
 const ga4ApiSecret = process.env.EASYOFFICE_GA4_API_SECRET
 const fontCdnUrl = normalizeHttpsBaseUrl(
@@ -799,6 +804,16 @@ const config = {
           },
         ]
       : []),
+    // Local image-generation runtime (tools/sd-runtime.json): the Vulkan
+    // build ships the CPU backend too, ~92 MB unpacked. Optional, like llama.
+    ...(existsSync('build/sd')
+      ? [
+          {
+            from: 'build/sd',
+            to: 'sd',
+          },
+        ]
+      : []),
     {
       from: '../../node_modules/electron/dist/LICENSES.chromium.html',
       to: 'LICENSES.chromium.html',
@@ -1158,7 +1173,7 @@ if (updateUrl) {
   config.publish = [
     {
       provider: 'generic',
-      url: updateUrl.replace(/\/+$/, ''),
+      url: updateUrl,
       channel: 'latest',
     },
   ]
@@ -1174,6 +1189,12 @@ if (ga4MeasurementId && ga4ApiSecret) {
   }
 }
 if (fontCdnUrl) extraMetadata.easyofficeFontCdn = { baseUrl: fontCdnUrl }
+if (serviceUrl || siteUrl) {
+  extraMetadata.easyofficeService = {
+    ...(serviceUrl ? { baseUrl: serviceUrl } : {}),
+    ...(siteUrl ? { siteUrl } : {}),
+  }
+}
 if (Object.keys(extraMetadata).length) config.extraMetadata = extraMetadata
 
 module.exports = config

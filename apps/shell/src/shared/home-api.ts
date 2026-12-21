@@ -14,10 +14,25 @@ import type {
   VoiceStreamPushResult,
   VoiceStreamStartResult,
   VoiceStreamStopResult,
+  VoiceModelMeta,
   VoiceTranscribeAudio,
   VoiceTranscribeResult,
 } from '@easyoffice/ai-provider'
 import type { UpdateChannel, UpdateUiState } from './update-api'
+import type {
+  FreeTokenActionResult,
+  FreeTokenCatalogSnapshot,
+  FreeTokenLinkKind,
+  FreeTokenPoolStatus,
+  FreeTokenReachabilityMap,
+} from './free-tokens-api'
+import type {
+  ServiceFileActionResult,
+  ServiceFilesSnapshot,
+  ServiceFileUploadResult,
+} from './service-files-api'
+import type { ServiceAuthResult, ServiceAuthSnapshot } from './service-auth-api'
+import type { TransferSnapshot } from './file-transfer-api'
 import type {
   AttachmentInfo,
   CliContext,
@@ -295,6 +310,8 @@ export interface VoiceCatalogSnapshot {
   /** available bytes on the model volume; 0 when the platform cannot report it */
   freeBytes: number
   models: VoiceModelState[]
+  /** the active model catalogue (cloud list when cached, else built-in) */
+  items: VoiceModelMeta[]
   /** route the last probe picked, null while nothing has been downloaded yet */
   downloadRoute: 'github' | 'cn' | null
 }
@@ -449,6 +466,10 @@ export interface HomeApi {
   /** background checks download quietly and install on quit instead of showing the card (default off) */
   getSilentInstallUpdate(): Promise<boolean>
   setSilentInstallUpdate(on: boolean): Promise<void>
+  /** version the user asked to skip (persisted in app-settings.json; exact version only) */
+  getSkippedUpdateVersion(): Promise<string | null>
+  /** persist (or clear with null) the skipped update version */
+  setSkippedUpdateVersion(version: string | null): Promise<void>
   /** Genspark account status (gsk login state; to be upgraded to a signup/account system later) */
   accountStatus(): Promise<AccountStatus>
   /** start Genspark login (opens the browser; accountStatus flips to logged-in on completion); returns whether the launch succeeded */
@@ -571,6 +592,49 @@ export interface HomeApi {
   setAiSettings(settings: AiSettings): Promise<void>
   /** ai-settings.json was rewritten by any renderer (composer model chip, another window) */
   onAiSettingsChanged(handler: () => void): () => void
+  /** 免费 Token 目录（官网数据，启动/打开页面/刷新时拉取，缓存离线兜底） */
+  getFreeTokenCatalog(refresh?: boolean): Promise<FreeTokenCatalogSnapshot>
+  /** 本机免费池已接入的提供方（只返回脱敏提示，不返回密钥） */
+  getFreeTokenStatus(): Promise<FreeTokenPoolStatus>
+  /** 验证并接入一个提供方的密钥（验证通过才落盘，密钥加密保存、不上传） */
+  saveFreeTokenKey(providerId: string, apiKey: string): Promise<FreeTokenActionResult>
+  /** 从本机免费池移除一个提供方的密钥 */
+  removeFreeTokenKey(providerId: string): Promise<FreeTokenActionResult>
+  /** 打开目录里该提供方的领取页/官网/登录页（只允许 https 链接） */
+  openFreeTokenLink(providerId: string, kind: FreeTokenLinkKind): Promise<boolean>
+  /** 把「免费模型（自动）」设为当前对话/编辑器使用的模型（用户主动点击） */
+  activateFreeTokenEndpoint(): Promise<FreeTokenActionResult>
+  /** 探测各提供方基址在当前网络是否可达（主进程发请求，短超时，缓存 5 分钟） */
+  probeFreeTokenProviders(force?: boolean): Promise<FreeTokenReachabilityMap>
+  /** 注册用户的云文件：容量、文件列表（存储地址显示为云存储，实际在腾讯云 COS 私有桶） */
+  getServiceFiles(): Promise<ServiceFilesSnapshot>
+  /** 选择本地文件并上传到云存储（服务端校验单次上限与免费容量） */
+  uploadServiceFile(): Promise<ServiceFileUploadResult>
+  /** 获取私有桶短期签名地址并在系统浏览器打开 */
+  downloadServiceFile(fileId: string): Promise<ServiceFileActionResult>
+  /** 从云存储删除文件记录与对象 */
+  removeServiceFile(fileId: string): Promise<ServiceFileActionResult>
+  /** 官网服务账号登录态（永不过期，除非主动退出） */
+  getServiceAuthStatus(): Promise<ServiceAuthSnapshot>
+  /** 邮箱 + 密码登录（首次使用请先注册） */
+  serviceLogin(email: string, password: string): Promise<ServiceAuthResult>
+  /** 邮箱 + 密码注册并自动登录 */
+  serviceRegister(email: string, password: string): Promise<ServiceAuthResult>
+  /** 退出登录并删除本机会话 */
+  serviceLogout(): Promise<ServiceAuthResult>
+  /** 局域网文件传输：打开/关闭本机 HTTP 服务（仅传输面板打开期间运行） */
+  startFileTransfer(): Promise<TransferSnapshot>
+  stopFileTransfer(): Promise<TransferSnapshot>
+  getFileTransferState(): Promise<TransferSnapshot>
+  /** 选择本机文件加入“发送到手机”列表 */
+  pickFileTransferFiles(): Promise<TransferSnapshot>
+  /** 把拖入面板的本机文件路径加入“发送到手机”列表 */
+  addFileTransferPaths(paths: string[]): Promise<TransferSnapshot>
+  removeFileTransferOutbox(id: string): Promise<TransferSnapshot>
+  /** 在文件管理器中打开接收文件夹 */
+  openFileTransferDir(): Promise<boolean>
+  /** 在文件管理器中显示某个接收到的文件 */
+  revealFileTransferReceived(id: string): Promise<void>
   /** provider catalog with each fixed endpoint's default base URL (empty for genspark/custom) */
   getAiProviders(): AiCatalogEntry[]
   /** live Codex model catalog discovered through the current or overridden app-server */
@@ -800,6 +864,8 @@ export const HOME_CHANNELS = {
   setAutoUpdateCheck: 'home:set-auto-update-check',
   getSilentInstallUpdate: 'home:get-silent-install-update',
   setSilentInstallUpdate: 'home:set-silent-install-update',
+  getSkippedUpdateVersion: 'home:get-skipped-update-version',
+  setSkippedUpdateVersion: 'home:set-skipped-update-version',
   accountStatus: 'home:account-status',
   accountLogin: 'home:account-login',
   accountLoginEvent: 'home:account-login-event',

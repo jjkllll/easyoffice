@@ -7,6 +7,7 @@ import {
   type DownloadSource,
   type MachineProfile,
   type ModelAssessment,
+  type ModelSpec,
   type Recommendation,
   type SourceProbe,
 } from '../../../../../packages/local-models/src'
@@ -15,6 +16,7 @@ import type { AiLocalPriority } from '@easyoffice/ai-provider/browser'
 import { DownloadAlert, useDownloadAlert } from './local-models-alert'
 import { llmFill, llmLabels } from './llm-labels'
 import { ModelRowList } from './LlmModelList'
+import { LanModelsControl } from './LanModelsControls'
 
 type LocalPriority = AiLocalPriority
 
@@ -35,6 +37,7 @@ interface ProgressEvent {
 interface LocalModelsApi {
   machine(): Promise<MachineProfile>
   reprobe(): Promise<MachineProfile>
+  catalog?(): Promise<{ llm: ModelSpec[]; decision: ModelSpec[] }>
   installed(): Promise<
     Array<{ id: string; label: string; sizeGB: number; decisionCapable?: boolean }>
   >
@@ -64,6 +67,8 @@ interface LocalModelsApi {
   pickRuntime(): Promise<{ ok: boolean; path: string }>
   autoStart(): Promise<boolean>
   setAutoStart(enabled: boolean): Promise<boolean>
+  parallel(): Promise<number>
+  setParallel(slots: number): Promise<number>
   onRuntimeProgress(
     handler: (event: { phase: string; received: number; total: number; error?: string }) => void,
   ): () => void
@@ -105,6 +110,7 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
   const [platform, setPlatform] = useState<string>('')
   const [runtimeInfo, setRuntimeInfo] = useState<{ available: boolean } | null>(null)
   const [machine, setMachine] = useState<MachineProfile | null>(null)
+  const [llmCatalog, setLlmCatalog] = useState<readonly ModelSpec[]>(LLM_CATALOG)
   const [probing, setProbing] = useState(false)
   const [installed, setInstalled] = useState<
     Array<{ id: string; label: string; sizeGB: number; decisionCapable?: boolean }>
@@ -128,6 +134,8 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
   const [measured, setMeasured] = useState<Record<string, number>>({})
   const [execPath, setExecPath] = useState('')
   const [autoStart, setAutoStartEnabled] = useState(false)
+  const [parallel, setParallelState] = useState(2)
+  const [parallelBusy, setParallelBusy] = useState(false)
   const [testingRuntime, setTestingRuntime] = useState(false)
   const [fetching, setFetching] = useState<{
     received: number
@@ -157,6 +165,7 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
       setRuntime(await bridge.runtimeStatus())
       setRuntimeInfo(await bridge.runtimeInfo())
       setMeasured(await bridge.measured())
+      setParallelState(await bridge.parallel())
     } finally {
       setProbing(false)
     }
@@ -225,6 +234,26 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
     })
   }, [load, failure])
 
+  const changeParallel = async (value: number): Promise<void> => {
+    const bridge = api()
+    if (!bridge) return
+    setParallelBusy(true)
+    setNotice(null)
+    try {
+      setParallelState(await bridge.setParallel(value))
+      await load()
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : String(error))
+      try {
+        setParallelState(await bridge.parallel())
+      } catch {
+        // keep the last shown value
+      }
+    } finally {
+      setParallelBusy(false)
+    }
+  }
+
   const touch = (): void => {
     setDirty(true)
     setSaved(false)
@@ -267,9 +296,20 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
     }
   }
 
+  useEffect(() => {
+    const bridge = api()
+    if (!bridge?.catalog) return
+    void bridge
+      .catalog()
+      .then((catalog) => setLlmCatalog(catalog.llm))
+      .catch(() => {
+        // the built-in catalogue stays when the local cache is unreadable
+      })
+  }, [])
+
   const rec: Recommendation | null = useMemo(
-    () => (machine ? recommend(machine, LLM_CATALOG, measured) : null),
-    [machine, measured],
+    () => (machine ? recommend(machine, llmCatalog, measured) : null),
+    [machine, llmCatalog, measured],
   )
   const budget = useMemo(() => (machine ? budgetFor(machine) : null), [machine])
   const installedChatModels = useMemo(
@@ -702,6 +742,29 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
         </label>
         <p className="set-llm-note">{labels.autoStartHint}</p>
 
+        <LanModelsControl kind="llm" mode="share" />
+
+        <div className="set-llm-row">
+          <span className="set-llm-rowname" style={{ minWidth: 128 }}>
+            {labels.parallelSlots}
+          </span>
+          <select
+            className="set-llm-select"
+            style={{ flex: 1, minWidth: 0 }}
+            aria-label={labels.parallelSlots}
+            value={parallel}
+            disabled={parallelBusy || starting || stopping}
+            onChange={(event) => void changeParallel(Number(event.target.value))}
+          >
+            {[1, 2, 3, 4, 6, 8].map((n) => (
+              <option key={n} value={n}>
+                {n === 1 ? labels.parallelSerial : llmFill(labels.parallelWays, { n })}
+              </option>
+            ))}
+          </select>
+        </div>
+        <p className="set-llm-note">{labels.parallelHint}</p>
+
         <div className="set-llm-row">
           <select
             className="set-llm-select"
@@ -784,7 +847,7 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
         <div className="set-llm-card-head">
           <h3>{labels.installedModels}</h3>
         </div>
-        <ModelRowList catalog={LLM_CATALOG} role="chat" scrollable />
+        <ModelRowList catalog={llmCatalog} role="chat" scrollable />
       </section>
 
       <section className="set-llm-card">

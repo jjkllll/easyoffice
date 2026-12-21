@@ -82,6 +82,10 @@ export interface LlmLabels {
   extracting: string
   chooseFile: string
   autoStart: string
+  parallelSlots: string
+  parallelHint: string
+  parallelSerial: string
+  parallelWays: string
   decisionTitle: string
   decisionCatalog: string
   modelsFolderChange: string
@@ -145,6 +149,24 @@ export interface LlmLabels {
   windowTight: string
   installedModels: string
   noInstalled: string
+  imageDefaultModel: string
+  imageDefaultModelHint: string
+  imageDefaultModelNone: string
+  imageDefaultModelNoModels: string
+  imageAutoStart: string
+  imageAutoStartHint: string
+  imageAutoStartNoModel: string
+  llmLanShare: string
+  llmLanShareHint: string
+  imageLanShare: string
+  imageLanShareHint: string
+  lanDiscover: string
+  lanDiscoverLlmHint: string
+  lanDiscoverImageHint: string
+  lanDiscoveredLlm: string
+  lanDiscoveredImage: string
+  lanDiscoveredNone: string
+  lanAddress: string
   installedHint: string
   setActiveHint: string
   priorityCloudOnly: string
@@ -255,6 +277,11 @@ const en: LlmLabels = {
   extracting: 'Unpacking',
   chooseFile: 'Choose file…',
   autoStart: 'Start the managed model when the app starts',
+  parallelSlots: 'Concurrency (parallel slots)',
+  parallelHint:
+    'How many requests the model may handle at once. Above 1 enables llama-server parallel slots; each slot needs its own KV context, so lower it when VRAM or memory is tight. Takes effect after restarting the model.',
+  parallelSerial: '1 (serial)',
+  parallelWays: '{n} concurrent',
   decisionTitle: 'Local decision model',
   decisionCatalog: 'Decision catalogue',
   modelsFolderChange: 'Change model folder…',
@@ -324,6 +351,30 @@ const en: LlmLabels = {
   autoStartHint:
     'When on, the app starts that model as soon as it opens, and its endpoint is written into every model picker — no manual step.',
   notInstalled: 'not installed',
+  imageDefaultModel: 'Default model',
+  imageDefaultModelHint:
+    'Pick a downloaded or imported local image model; generation and auto-start use it by default.',
+  imageDefaultModelNone: 'Choose a model',
+  imageDefaultModelNoModels: 'Nothing installed yet — download or import a model below.',
+  imageAutoStart: 'Auto-start on launch',
+  imageAutoStartHint:
+    'When checked, EasyOffice starts the selected default image model automatically on launch.',
+  imageAutoStartNoModel: 'Choose a default model first.',
+  llmLanShare: 'Language model: accessible on LAN',
+  llmLanShareHint:
+    'When checked, the running language model listens on the LAN so other EasyOffice machines can discover and use it.',
+  imageLanShare: 'Image model: accessible on LAN',
+  imageLanShareHint:
+    'When checked, the running local image runtime listens on the LAN so other EasyOffice machines can discover and use it.',
+  lanDiscover: 'Auto-detect models available on the LAN',
+  lanDiscoverLlmHint:
+    'When checked, language models shared by other machines on the LAN are discovered and added to the model picker.',
+  lanDiscoverImageHint:
+    'When checked, image models shared by other machines on the LAN are discovered and listed in the image generation dialog.',
+  lanDiscoveredLlm: 'LAN language models found',
+  lanDiscoveredImage: 'LAN image models found',
+  lanDiscoveredNone: 'No shared models found on the LAN yet.',
+  lanAddress: 'LAN address: {address}',
   toolCalling: 'tools',
   currentModel: 'current',
   contextShort: 'context',
@@ -430,6 +481,11 @@ const zh: LlmLabels = {
   extracting: '解压中',
   chooseFile: '选择文件…',
   autoStart: '应用启动时自动启动管理的模型',
+  parallelSlots: '并发数（并行槽位）',
+  parallelHint:
+    '同一模型可同时处理的请求数；大于 1 时启用 llama-server 并行槽位。每个槽位都需要一份上下文缓存，显存或内存不足时请调低；修改后会重启已运行的模型。',
+  parallelSerial: '1 路（串行）',
+  parallelWays: '{n} 路',
   decisionTitle: '本地决策模型',
   decisionCatalog: '决策模型目录',
   modelsFolderChange: '更改模型目录…',
@@ -491,6 +547,27 @@ const zh: LlmLabels = {
   importing: '导入中…',
   autoStartHint: '开启后，应用打开即启动该模型，并把它的端点写入所有模型选择框——不需要再手动设置。',
   notInstalled: '未安装',
+  imageDefaultModel: '默认使用模型',
+  imageDefaultModelHint: '选择已下载或导入的本地生图模型，生成图片和自动启动默认使用它。',
+  imageDefaultModelNone: '请选择模型',
+  imageDefaultModelNoModels: '还没有已下载或导入的生图模型，请在下方下载或导入。',
+  imageAutoStart: '项目开启自动启动',
+  imageAutoStartHint: '勾选后，启动 EasyOffice 时自动运行上面选择的默认模型。',
+  imageAutoStartNoModel: '请先选择默认使用模型。',
+  llmLanShare: '语言模型局域网可访问',
+  llmLanShareHint:
+    '勾选后，本机正在运行的语言模型会对局域网开放，其他机器开启「自动检测局域网中可用模型」后即可发现并使用。',
+  imageLanShare: '生图模型局域网可访问',
+  imageLanShareHint:
+    '勾选后，本机本地生图运行时会监听局域网；其他机器开启「自动检测局域网中可用模型」后即可使用该生图模型。',
+  lanDiscover: '自动检测局域网中可用模型',
+  lanDiscoverLlmHint: '勾选后自动发现局域网中其他机器共享的语言模型，并加入模型选择列表。',
+  lanDiscoverImageHint:
+    '勾选后自动发现局域网中其他机器共享的生图模型，可在图片界面的生图对话框中选择使用。',
+  lanDiscoveredLlm: '已发现的语言模型',
+  lanDiscoveredImage: '已发现的生图模型',
+  lanDiscoveredNone: '暂未发现局域网中的可用模型。',
+  lanAddress: '局域网地址：{address}',
   toolCalling: '支持工具',
   currentModel: '当前',
   contextShort: '上下文',

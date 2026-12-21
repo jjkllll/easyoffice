@@ -1,9 +1,6 @@
 /**
- * The two panel additions of this round:
- *
- *  - 图片大小 works by percentage (a slider drives the width/height boxes), and
- *  - 去背景 can pick the colour to remove with an eyedropper instead of guessing
- *    it from the picture's border.
+ * The 操作 panel's 图片尺寸 section (percentage slider drives the width/height
+ * boxes) and 去背景's colour picker, both in the panel now rather than in dialogs.
  */
 import { test, expect, type Page } from '@playwright/test'
 import { mkdtempSync, writeFileSync } from 'node:fs'
@@ -44,7 +41,7 @@ const transparent = (page: Page): Promise<number> =>
     return count
   })
 
-test('the size dialog takes a percentage and the eyedropper removes a picked colour', async () => {
+test('the 图片尺寸 section takes a percentage and the eyedropper removes a picked colour', async () => {
   test.setTimeout(180_000)
   const dir = mkdtempSync(join(tmpdir(), 'image-pick-'))
   const source = makeSource(dir)
@@ -55,24 +52,42 @@ test('the size dialog takes a percentage and the eyedropper removes a picked col
     await page.locator('.image-canvas').waitFor({ timeout: 30_000 })
     await expect.poll(() => status(page), { timeout: 15_000 }).toContain('400 × 300')
 
-    // 1. 图片大小: the percentage slider sets both sides
-    await page.locator('.ribbon-tab', { hasText: '图像' }).click()
-    await page.getByRole('button', { name: '图片大小…' }).click()
-    const dialog = page.getByRole('dialog', { name: '图片大小' })
-    await dialog.waitFor({ timeout: 10_000 })
-    await dialog.locator('input[type="range"]').fill('50')
-    await expect(dialog.locator('input[aria-label="宽度"]')).toHaveValue('200')
-    await expect(dialog.locator('input[aria-label="高度"]')).toHaveValue('150')
-    await dialog.getByRole('button', { name: '确定' }).click()
+    // 1. 操作 → 图片尺寸: everything applies live to the whole canvas, no apply/save
+    await page.locator('.image-side-tab', { hasText: '操作' }).click()
+    const sections = page.locator('.image-panel-section')
+    const sizeSection = sections.filter({ hasText: '图片尺寸' }).first()
+    await sizeSection.locator('.image-panel-section-toggle').click()
+    await expect(sizeSection.getByRole('button', { name: '应用到文档' })).toHaveCount(0)
+    await expect(sizeSection.getByRole('button', { name: '保存…' })).toHaveCount(0)
+    // typed dimensions resize the picture live, with the aspect locked
+    const widthInput = sizeSection.locator('input[aria-label="宽度"]')
+    await widthInput.fill('800')
+    await expect.poll(() => status(page), { timeout: 15_000 }).toContain('800 × 600')
+    await expect(sizeSection.locator('input[aria-label="高度"]')).toHaveValue('600')
+    await widthInput.blur()
+    await page.locator('.qa-btn[aria-label="撤销"]').click()
+    await expect.poll(() => status(page), { timeout: 15_000 }).toContain('400 × 300')
+    await expect(widthInput).toHaveValue('400')
+    // the percentage slider resizes live too
+    await sizeSection.locator('input[aria-label="缩放百分比"]').fill('50')
     await expect.poll(() => status(page), { timeout: 15_000 }).toContain('200 × 150')
+    await expect(widthInput).toHaveValue('200')
+    await expect(sizeSection.locator('input[aria-label="高度"]')).toHaveValue('150')
+    // rotation is an immediate whole-canvas turn (each is undoable)
+    await sizeSection.getByRole('button', { name: '顺时针 90°' }).click()
+    await expect.poll(() => status(page), { timeout: 15_000 }).toContain('150 × 200')
+    // no dialog was opened on the way
+    await expect(page.locator('.image-dialog')).toHaveCount(0)
 
     // back to full size for the cutout, so the numbers below stay round
     await page.locator('.qa-btn[aria-label="撤销"]').click()
+    await expect.poll(() => status(page), { timeout: 15_000 }).toContain('200 × 150')
+    await page.locator('.qa-btn[aria-label="撤销"]').click()
     await expect.poll(() => status(page), { timeout: 15_000 }).toContain('400 × 300')
 
-    // 2. 容差抠图: the colour box starts empty, 取色 arms the eyedropper, the
-    //    click fills the box, 抠图 applies it at the current tolerance
-    await page.getByRole('button', { name: '画布大小…' }).click()
+    // 2. 容差抠图 lives in the 去背景 section of the same page: the colour box
+    //    starts empty, 取色 arms the eyedropper, the click fills the box
+    await sections.filter({ hasText: '去背景' }).first().locator('.image-panel-section-toggle').click()
     const before = await transparent(page)
     const swatch = page.locator('.image-cutout-colour')
     await expect(swatch).toHaveClass(/empty/)

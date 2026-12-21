@@ -411,6 +411,14 @@ export const strings = {
     llmTabApi: 'API 服务商',
     llmTabLocal: '本地模型',
     llmTabDecision: '本地决策模型',
+    setSecAiImage: '图片模型',
+    imageTabLocal: '本地图片模型',
+    imageLocalHint:
+      '本地生图运行时与量化模型将在后续版本接入；接入后在这里管理下载、运行状态与默认参数。',
+    imageRuntimeHint: '本地生图运行时随应用附带，无需下载；模型将在后续版本接入。',
+    imageModelLoad: '加载模型',
+    imageModelCatalogRefresh: '模型列表更新',
+    imageRuntimeDownload: '下载 sd-server 运行时（约 31 MB）',
     llmSharedNote: '本地模型、语音、抠图与生图共用模型目录和端口段，互不冲突。',
     llmPlatformUnsupported: '当前平台暂未提供内置运行时，可稍后手动指定。',
     llmComingSoon: '即将支持',
@@ -450,7 +458,7 @@ export const strings = {
     setAiMaxTokens: '单次输出上限（tokens）',
     setAiMaxTokensDesc:
       '一次回合的输出预算。推理模型会先消耗预算用于思考，预算用完时回复可能变成空白，遇到这种情况请调大此项。',
-    setSecAiMedia: '生图、媒体与搜索',
+    setSecAiMedia: '媒体与搜索',
     setSecLocalModels: '本地模型',
     setSecVoice: '语音输入',
     lmTitle: '本地模型管理',
@@ -1002,6 +1010,15 @@ export const strings = {
     llmTabApi: 'API providers',
     llmTabLocal: 'Local models',
     llmTabDecision: 'Local decision model',
+    setSecAiImage: 'Image models',
+    imageTabLocal: 'Local image models',
+    imageLocalHint:
+      'The local image-generation runtime and quantized models will be integrated later; download, runtime status and defaults will be managed here.',
+    imageRuntimeHint:
+      'The local image-generation runtime is bundled with the app — no download needed. Model weights will be integrated later.',
+    imageModelLoad: 'Load model',
+    imageModelCatalogRefresh: 'Update model list',
+    imageRuntimeDownload: 'Download sd-server runtime (~31 MB)',
     llmSharedNote:
       'Local LLMs, speech, cutout and image models share the model folder and a port range without colliding.',
     llmPlatformUnsupported:
@@ -1043,7 +1060,7 @@ export const strings = {
     setAiMaxTokens: 'Max output tokens',
     setAiMaxTokensDesc:
       'Output budget for one turn. Reasoning models spend part of it thinking, so an answer can come back empty once the budget runs out; raise this value if that happens.',
-    setSecAiMedia: 'AI Media & Search',
+    setSecAiMedia: 'Media & Search',
     setSecLocalModels: '本地模型',
     setSecVoice: 'Voice input',
     lmTitle: '本地模型管理',
@@ -1604,6 +1621,15 @@ export const strings = {
     llmTabApi: 'Nhà cung cấp API',
     llmTabLocal: 'Mô hình cục bộ',
     llmTabDecision: 'Mô hình quyết định cục bộ',
+    setSecAiImage: 'Mô hình hình ảnh',
+    imageTabLocal: 'Mô hình hình ảnh cục bộ',
+    imageLocalHint:
+      'Runtime tạo ảnh cục bộ và mô hình lượng tử hóa sẽ được tích hợp sau; tải xuống, trạng thái chạy và tham số mặc định sẽ quản lý tại đây.',
+    imageRuntimeHint:
+      'Runtime tạo ảnh cục bộ đi kèm với ứng dụng — không cần tải xuống. Trọng số mô hình sẽ được thêm sau.',
+    imageModelLoad: 'Tải mô hình',
+    imageModelCatalogRefresh: 'Cập nhật danh sách mô hình (đám mây)',
+    imageRuntimeDownload: 'Tải runtime sd-server (~31 MB)',
     llmSharedNote:
       'LLM, giọng nói, tách nền và tạo ảnh cục bộ dùng chung thư mục mô hình và dải cổng, không xung đột.',
     llmPlatformUnsupported: 'Nền tảng này chưa có runtime tích hợp; có thể chỉ định thủ công sau.',
@@ -1644,7 +1670,7 @@ export const strings = {
     setAiMaxTokens: 'Số token đầu ra tối đa',
     setAiMaxTokensDesc:
       'Ngân sách đầu ra cho một lượt trao đổi. Các mô hình suy luận dành một phần trong đó để suy nghĩ, do đó câu trả lời có thể trống nếu hết ngân sách; hãy tăng giá trị này nếu gặp tình trạng trên.',
-    setSecAiMedia: 'Phương tiện AI & Tìm kiếm',
+    setSecAiMedia: 'Phương tiện & Tìm kiếm',
     setSecLocalModels: 'Local models',
     setSecVoice: 'Nhập bằng giọng nói',
     lmTitle: 'Local model management',
@@ -2208,6 +2234,15 @@ export const strings = {
     llmTabApi: 'API sağlayıcıları',
     llmTabLocal: 'Yerel modeller',
     llmTabDecision: 'Yerel karar modeli',
+    setSecAiImage: 'Görsel modelleri',
+    imageTabLocal: 'Yerel görsel modelleri',
+    imageLocalHint:
+      'Yerel görsel üretim çalışma zamanı ve nicemlenmiş modeller sonraki sürümlerde eklenecek; indirme, çalışma durumu ve varsayılanlar burada yönetilecek.',
+    imageRuntimeHint:
+      'Yerel görsel üretim çalışma zamanı uygulamayla birlikte gelir — indirme gerekmez. Model ağırlıkları sonraki sürümlerde eklenecek.',
+    imageModelLoad: 'Modeli yükle',
+    imageModelCatalogRefresh: 'Model listesini güncelle (bulut)',
+    imageRuntimeDownload: 'sd-server çalışma zamanını indir (~31 MB)',
     llmSharedNote:
       'Yerel LLM, konuşma, arka plan kesme ve görsel modelleri aynı model klasörünü ve port aralığını çakışmadan paylaşır.',
     llmPlatformUnsupported:
@@ -2251,7 +2286,7 @@ export const strings = {
     setAiMaxTokens: 'En fazla çıktı token’ı',
     setAiMaxTokensDesc:
       'Tek bir tur için çıktı bütçesi. Akıl yürüten modeller bunun bir kısmını düşünmeye harcar, bu yüzden bütçe bittiğinde yanıt boş dönebilir; böyle olursa bu değeri artırın.',
-    setSecAiMedia: 'AI Medya ve Arama',
+    setSecAiMedia: 'Medya ve Arama',
     setSecLocalModels: 'Local models',
     setSecVoice: 'Sesli giriş',
     lmTitle: 'Local model management',
@@ -2822,6 +2857,15 @@ export const strings = {
     llmTabApi: 'API-szolgáltatók',
     llmTabLocal: 'Helyi modellek',
     llmTabDecision: 'Helyi döntési modell',
+    setSecAiImage: 'Képmodellök',
+    imageTabLocal: 'Helyi képmodellök',
+    imageLocalHint:
+      'A helyi képgenerálási futtatókörnyezet és a kvantált modellek egy későbbi verzióban érkeznek; a letöltés, a futási állapot és az alapértelmezett beállítások itt lesznek kezelhetők.',
+    imageRuntimeHint:
+      'A helyi képgenerálási futtatókörnyezet az alkalmazással együtt érkezik — letöltés nem szükséges. A modellsúlyok később kerülnek be.',
+    imageModelLoad: 'Modell betöltése',
+    imageModelCatalogRefresh: 'Modelllista frissítése (felhő)',
+    imageRuntimeDownload: 'sd-server futtatókörnyezet letöltése (~31 MB)',
     llmSharedNote:
       'A helyi LLM, beszéd, kivágás és képgeneráló modellek közös mappát és porttartományt használnak, ütközés nélkül.',
     llmPlatformUnsupported:
@@ -2865,7 +2909,7 @@ export const strings = {
     setAiMaxTokens: 'Maximális kimeneti tokenszám',
     setAiMaxTokensDesc:
       'Egy kör kimeneti kerete. A gondolkodó modellek ennek egy részét a gondolkodásra fordítják, ezért ha a keret kifogy, a válasz üres lehet; ilyenkor emeld meg ezt az értéket.',
-    setSecAiMedia: 'AI média és keresés',
+    setSecAiMedia: 'Média és keresés',
     setSecLocalModels: 'Local models',
     setSecVoice: 'Beszédbevitel',
     lmTitle: 'Local model management',
@@ -3440,6 +3484,15 @@ export const strings = {
     llmTabApi: 'APIプロバイダー',
     llmTabLocal: 'ローカルモデル',
     llmTabDecision: 'ローカル判定モデル',
+    setSecAiImage: '画像モデル',
+    imageTabLocal: 'ローカル画像モデル',
+    imageLocalHint:
+      'ローカル画像生成ランタイムと量子化モデルは今後のバージョンで追加されます。ダウンロード、実行状態、既定のパラメーターはここで管理します。',
+    imageRuntimeHint:
+      'ローカル画像生成ランタイムはアプリに同梱されます（ダウンロード不要）。モデルの重みは今後のバージョンで追加されます。',
+    imageModelLoad: 'モデルを読み込む',
+    imageModelCatalogRefresh: 'モデルリストを更新（クラウド）',
+    imageRuntimeDownload: 'sd-server ランタイムをダウンロード（約 31 MB）',
     llmSharedNote:
       'ローカル LLM・音声・切り抜き・画像生成はモデルフォルダとポート帯を共有し、衝突しません。',
     llmPlatformUnsupported:
@@ -3480,7 +3533,7 @@ export const strings = {
     setAiMaxTokens: '1 回あたりの出力トークン上限',
     setAiMaxTokensDesc:
       '1 ターンの出力予算です。推論モデルは思考にも消費するため、使い切ると返信が空になることがあります。その場合は値を大きくしてください。',
-    setSecAiMedia: 'AI メディアと検索',
+    setSecAiMedia: 'メディアと検索',
     setSecLocalModels: 'Local models',
     setSecVoice: '音声入力',
     lmTitle: 'Local model management',
@@ -4043,6 +4096,15 @@ export const strings = {
     llmTabApi: 'API 제공자',
     llmTabLocal: '로컬 모델',
     llmTabDecision: '로컬 결정 모델',
+    setSecAiImage: '이미지 모델',
+    imageTabLocal: '로컬 이미지 모델',
+    imageLocalHint:
+      '로컬 이미지 생성 런타임과 양자화 모델은 이후 버전에서 추가됩니다. 다운로드, 실행 상태, 기본 매개변수는 여기에서 관리합니다.',
+    imageRuntimeHint:
+      '로컬 이미지 생성 런타임은 앱에 포함되어 있습니다(다운로드 불필요). 모델 가중치는 이후 버전에서 추가됩니다.',
+    imageModelLoad: '모델 불러오기',
+    imageModelCatalogRefresh: '모델 목록 업데이트(클라우드)',
+    imageRuntimeDownload: 'sd-server 런타임 다운로드(~31 MB)',
     llmSharedNote:
       '로컬 LLM·음성·누끼·이미지 생성 모델은 모델 폴더와 포트 대역을 공유하며 충돌하지 않습니다.',
     llmPlatformUnsupported:
@@ -4083,7 +4145,7 @@ export const strings = {
     setAiMaxTokens: '턴당 출력 토큰 상한',
     setAiMaxTokensDesc:
       '한 턴의 출력 예산입니다. 추론 모델은 생각하는 데 소모하므로 예산이 떨어지면 응답이 비어 올 수 있습니다. 그럴 때 값을 키우세요.',
-    setSecAiMedia: 'AI 미디어 및 검색',
+    setSecAiMedia: '미디어 및 검색',
     setSecLocalModels: 'Local models',
     setSecVoice: '음성 입력',
     lmTitle: 'Local model management',
@@ -4662,6 +4724,15 @@ export const strings = {
     llmTabApi: "Fournisseurs d'API",
     llmTabLocal: 'Modèles locaux',
     llmTabDecision: 'Modèle de décision local',
+    setSecAiImage: "Modèles d'image",
+    imageTabLocal: "Modèles d'image locaux",
+    imageLocalHint:
+      "Le runtime de génération d'images local et les modèles quantifiés seront intégrés plus tard ; le téléchargement, l'état d'exécution et les valeurs par défaut seront gérés ici.",
+    imageRuntimeHint:
+      "Le runtime de génération d'images local est fourni avec l'application — aucun téléchargement nécessaire. Les poids des modèles seront intégrés plus tard.",
+    imageModelLoad: 'Charger le modèle',
+    imageModelCatalogRefresh: 'Mettre à jour la liste des modèles (cloud)',
+    imageRuntimeDownload: 'Télécharger le runtime sd-server (~31 Mo)',
     llmSharedNote:
       'Les modèles locaux (LLM, voix, détourage, génération d’images) partagent le dossier et une plage de ports sans conflit.',
     llmPlatformUnsupported:
@@ -4703,7 +4774,7 @@ export const strings = {
     setAiMaxTokens: 'Jetons de sortie max.',
     setAiMaxTokensDesc:
       'Budget de sortie pour un tour. Les modèles à raisonnement le dépensent en réflexion ; quand il est épuisé, la réponse arrive vide : augmentez cette valeur.',
-    setSecAiMedia: 'Médias IA et recherche',
+    setSecAiMedia: 'Médias et recherche',
     setSecLocalModels: 'Local models',
     setSecVoice: 'Saisie vocale',
     lmTitle: 'Local model management',
@@ -5289,6 +5360,15 @@ export const strings = {
     llmTabApi: 'API-Anbieter',
     llmTabLocal: 'Lokale Modelle',
     llmTabDecision: 'Lokales Entscheidungsmodell',
+    setSecAiImage: 'Bildmodelle',
+    imageTabLocal: 'Lokale Bildmodelle',
+    imageLocalHint:
+      'Laufzeitumgebung für lokale Bildgenerierung und quantisierte Modelle folgen in einer späteren Version; Download, Laufzeitstatus und Standardwerte werden dann hier verwaltet.',
+    imageRuntimeHint:
+      'Die lokale Bildgenerierungs-Laufzeit ist in der App enthalten – kein Download nötig. Modellgewichte folgen in einer späteren Version.',
+    imageModelLoad: 'Modell laden',
+    imageModelCatalogRefresh: 'Modellliste aktualisieren (Cloud)',
+    imageRuntimeDownload: 'sd-server-Laufzeit herunterladen (~31 MB)',
     llmSharedNote:
       'Lokale LLM-, Sprach-, Freistell- und Bildmodelle teilen sich Modellordner und einen Portbereich ohne Konflikte.',
     llmPlatformUnsupported:
@@ -5330,7 +5410,7 @@ export const strings = {
     setAiMaxTokens: 'Max. Ausgabe-Tokens',
     setAiMaxTokensDesc:
       'Ausgabe-Budget pro Durchlauf. Denk-Modelle verbrauchen es beim Reasoning; ist es erschöpft, kommt eine leere Antwort zurück — dann diesen Wert erhöhen.',
-    setSecAiMedia: 'KI-Medien & Suche',
+    setSecAiMedia: 'Medien & Suche',
     setSecLocalModels: 'Local models',
     setSecVoice: 'Spracheingabe',
     lmTitle: 'Local model management',
@@ -5909,6 +5989,15 @@ export const strings = {
     llmTabApi: 'Proveedores de API',
     llmTabLocal: 'Modelos locales',
     llmTabDecision: 'Modelo de decisión local',
+    setSecAiImage: 'Modelos de imagen',
+    imageTabLocal: 'Modelos de imagen locales',
+    imageLocalHint:
+      'El entorno de generación de imágenes local y los modelos cuantizados se integrarán más adelante; la descarga, el estado de ejecución y los valores predeterminados se gestionarán aquí.',
+    imageRuntimeHint:
+      'El entorno de generación de imágenes local viene incluido con la aplicación, sin descarga. Los pesos de los modelos se integrarán más adelante.',
+    imageModelLoad: 'Cargar modelo',
+    imageModelCatalogRefresh: 'Actualizar lista de modelos (nube)',
+    imageRuntimeDownload: 'Descargar el entorno sd-server (~31 MB)',
     llmSharedNote:
       'Los modelos locales (LLM, voz, recorte e imágenes) comparten carpeta y rango de puertos sin conflictos.',
     llmPlatformUnsupported:
@@ -5950,7 +6039,7 @@ export const strings = {
     setAiMaxTokens: 'Tokens de salida máx.',
     setAiMaxTokensDesc:
       'Presupuesto de salida por turno. Los modelos de razonamiento lo gastan en pensar; si se agota, la respuesta llega vacía: suba este valor.',
-    setSecAiMedia: 'Medios de IA y búsqueda',
+    setSecAiMedia: 'Medios y búsqueda',
     setSecLocalModels: 'Local models',
     setSecVoice: 'Entrada de voz',
     lmTitle: 'Local model management',
@@ -6517,6 +6606,15 @@ export const strings = {
     llmTabApi: 'ผู้ให้บริการ API',
     llmTabLocal: 'โมเดลในเครื่อง',
     llmTabDecision: 'โมเดลตัดสินใจในเครื่อง',
+    setSecAiImage: 'โมเดลรูปภาพ',
+    imageTabLocal: 'โมเดลรูปภาพในเครื่อง',
+    imageLocalHint:
+      'รันไทม์การสร้างรูปภาพในเครื่องและโมเดลแบบควอนไทซ์จะเพิ่มในเวอร์ชันถัดไป การดาวน์โหลด สถานะการทำงาน และค่าพารามิเตอร์เริ่มต้นจะจัดการที่นี่',
+    imageRuntimeHint:
+      'รันไทม์การสร้างรูปภาพในเครื่องมาพร้อมแอปแล้ว ไม่ต้องดาวน์โหลด น้ำหนักโมเดลจะเพิ่มในเวอร์ชันถัดไป',
+    imageModelLoad: 'โหลดโมเดล',
+    imageModelCatalogRefresh: 'อัปเดตรายการโมเดล (คลาวด์)',
+    imageRuntimeDownload: 'ดาวน์โหลดรันไทม์ sd-server (~31 MB)',
     llmSharedNote:
       'โมเดลในเครื่อง (LLM เสียง ตัดพื้นหลัง สร้างภาพ) ใช้โฟลเดอร์และช่วงพอร์ตร่วมกันโดยไม่ชนกัน',
     llmPlatformUnsupported: 'แพลตฟอร์มนี้ยังไม่มีรันไทม์ในตัว สามารถระบุเองได้ภายหลัง',
@@ -6556,7 +6654,7 @@ export const strings = {
     setAiMaxTokens: 'จำนวนโทเคนขาออกสูงสุด',
     setAiMaxTokensDesc:
       'งบผลลัพธ์ต่อหนึ่งรอบ โมเดลแบบใช้เหตุผลจะใช้ส่วนหนึ่งไปกับการคิด หากงบหมด คำตอบอาจกลับมาว่างเปล่า ให้เพิ่มค่านี้',
-    setSecAiMedia: 'สื่อ AI และการค้นหา',
+    setSecAiMedia: 'สื่อและค้นหา',
     setSecLocalModels: 'Local models',
     setSecVoice: 'การป้อนด้วยเสียง',
     lmTitle: 'Local model management',
@@ -7126,6 +7224,15 @@ export const strings = {
     llmTabApi: 'Penyedia API',
     llmTabLocal: 'Model lokal',
     llmTabDecision: 'Model keputusan lokal',
+    setSecAiImage: 'Model gambar',
+    imageTabLocal: 'Model gambar lokal',
+    imageLocalHint:
+      'Runtime pembuatan gambar lokal dan model terkuantisasi akan diintegrasikan nanti; unduhan, status runtime, dan default akan dikelola di sini.',
+    imageRuntimeHint:
+      'Runtime pembuatan gambar lokal disertakan bersama aplikasi — tidak perlu diunduh. Bobot model akan ditambahkan nanti.',
+    imageModelLoad: 'Muat model',
+    imageModelCatalogRefresh: 'Perbarui daftar model (cloud)',
+    imageRuntimeDownload: 'Unduh runtime sd-server (~31 MB)',
     llmSharedNote:
       'Model lokal (LLM, suara, potong latar, pembuatan gambar) memakai folder dan rentang port yang sama tanpa bentrok.',
     llmPlatformUnsupported: 'Platform ini belum punya runtime bawaan; bisa diisi manual nanti.',
@@ -7165,7 +7272,7 @@ export const strings = {
     setAiMaxTokens: 'Token keluaran maks.',
     setAiMaxTokensDesc:
       'Anggaran keluaran untuk satu giliran. Model penalaran memakainya untuk berpikir; jika habis, balasan datang kosong — naikkan nilai ini.',
-    setSecAiMedia: 'Media & Pencarian AI',
+    setSecAiMedia: 'Media & Pencarian',
     setSecLocalModels: 'Local models',
     setSecVoice: 'Input suara',
     lmTitle: 'Local model management',
@@ -7735,6 +7842,15 @@ export const strings = {
     llmTabApi: 'Провайдеры API',
     llmTabLocal: 'Локальные модели',
     llmTabDecision: 'Локальная модель решений',
+    setSecAiImage: 'Модели изображений',
+    imageTabLocal: 'Локальные модели изображений',
+    imageLocalHint:
+      'Локальная среда генерации изображений и квантованные модели будут добавлены позже; загрузка, состояние работы и параметры по умолчанию будут управляться здесь.',
+    imageRuntimeHint:
+      'Локальная среда генерации изображений поставляется вместе с приложением — загрузка не нужна. Веса моделей будут добавлены позже.',
+    imageModelLoad: 'Загрузить модель',
+    imageModelCatalogRefresh: 'Обновить список моделей (облако)',
+    imageRuntimeDownload: 'Скачать среду выполнения sd-server (~31 МБ)',
     llmSharedNote:
       'Локальные модели (LLM, речь, вырезание фона, генерация изображений) делят папку моделей и диапазон портов без конфликтов.',
     llmPlatformUnsupported:
@@ -7776,7 +7892,7 @@ export const strings = {
     setAiMaxTokens: 'Макс. токенов на ответ',
     setAiMaxTokensDesc:
       'Бюджет вывода за один ход. Модели рассуждений тратят его на размышления: если бюджет иссякнет, ответ придёт пустым — увеличьте значение.',
-    setSecAiMedia: 'Медиа и поиск ИИ',
+    setSecAiMedia: 'Медиа и поиск',
     setSecLocalModels: 'Local models',
     setSecVoice: 'Голосовой ввод',
     lmTitle: 'Local model management',
@@ -8344,6 +8460,15 @@ export const strings = {
     llmTabApi: 'مزودو API',
     llmTabLocal: 'نماذج محلية',
     llmTabDecision: 'نموذج قرار محلي',
+    setSecAiImage: 'نماذج الصور',
+    imageTabLocal: 'نماذج صور محلية',
+    imageLocalHint:
+      'سيتم دمج بيئة توليد الصور المحلية والنماذج المكمَّمة لاحقًا؛ سيُدار التنزيل وحالة التشغيل والإعدادات الافتراضية هنا.',
+    imageRuntimeHint:
+      'بيئة توليد الصور المحلية مرفقة مع التطبيق — لا حاجة للتنزيل. أوزان النماذج ستُضاف لاحقًا.',
+    imageModelLoad: 'تحميل النموذج',
+    imageModelCatalogRefresh: 'تحديث قائمة النماذج (سحابة)',
+    imageRuntimeDownload: 'تنزيل بيئة تشغيل sd-server (~31 ميجابايت)',
     llmSharedNote:
       'تتشارك النماذج المحلية (اللغة والصوت والعزل وتوليد الصور) مجلد النماذج ونطاق المنافذ دون تعارض.',
     llmPlatformUnsupported:
@@ -8384,7 +8509,7 @@ export const strings = {
     setAiMaxTokens: 'الحد الأقصى لرموز المخرجات',
     setAiMaxTokensDesc:
       'ميزانية الإخراج في الدورة الواحدة. نماذج الاستدلال تصرفها على التفكير، فإذا نفدت جاء الرد فارغًا؛ ارفع هذه القيمة عندئذ.',
-    setSecAiMedia: 'وسائط الذكاء الاصطناعي والبحث',
+    setSecAiMedia: 'الوسائط والبحث',
     setSecLocalModels: 'Local models',
     setSecVoice: 'الإدخال الصوتي',
     lmTitle: 'Local model management',
@@ -8950,6 +9075,15 @@ export const strings = {
     llmTabApi: 'Provedores de API',
     llmTabLocal: 'Modelos locais',
     llmTabDecision: 'Modelo de decisão local',
+    setSecAiImage: 'Modelos de imagem',
+    imageTabLocal: 'Modelos de imagem locais',
+    imageLocalHint:
+      'O ambiente local de geração de imagens e os modelos quantizados serão integrados mais tarde; download, status de execução e padrões serão gerenciados aqui.',
+    imageRuntimeHint:
+      'O runtime local de geração de imagens vem com o aplicativo — sem download necessário. Os pesos dos modelos serão integrados depois.',
+    imageModelLoad: 'Carregar modelo',
+    imageModelCatalogRefresh: 'Atualizar lista de modelos (nuvem)',
+    imageRuntimeDownload: 'Baixar runtime sd-server (~31 MB)',
     llmSharedNote:
       'Modelos locais (LLM, voz, recorte e geração de imagens) compartilham a pasta e a faixa de portas sem conflito.',
     llmPlatformUnsupported:
@@ -8991,7 +9125,7 @@ export const strings = {
     setAiMaxTokens: 'Máx. de tokens de saída',
     setAiMaxTokensDesc:
       'Orçamento de saída por turno. Modelos de raciocínio gastam-no pensando; se esgotar, a resposta vem vazia — aumente este valor.',
-    setSecAiMedia: 'Mídia e busca de IA',
+    setSecAiMedia: 'Mídia e pesquisa',
     setSecLocalModels: 'Local models',
     setSecVoice: 'Entrada de voz',
     lmTitle: 'Local model management',
@@ -9559,6 +9693,15 @@ export const strings = {
     llmTabApi: 'Provider API',
     llmTabLocal: 'Modelli locali',
     llmTabDecision: 'Modello decisionale locale',
+    setSecAiImage: 'Modelli immagine',
+    imageTabLocal: 'Modelli immagine locali',
+    imageLocalHint:
+      'Il runtime di generazione immagini locale e i modelli quantizzati saranno integrati in seguito; download, stato di esecuzione e valori predefiniti saranno gestiti qui.',
+    imageRuntimeHint:
+      "Il runtime di generazione immagini locale è incluso nell'app — nessun download necessario. I pesi dei modelli verranno aggiunti in seguito.",
+    imageModelLoad: 'Carica modello',
+    imageModelCatalogRefresh: 'Aggiorna elenco modelli (cloud)',
+    imageRuntimeDownload: 'Scarica il runtime sd-server (~31 MB)',
     llmSharedNote:
       'I modelli locali (LLM, voce, scontorno, generazione immagini) condividono cartella e intervallo di porte senza conflitti.',
     llmPlatformUnsupported:
@@ -9600,7 +9743,7 @@ export const strings = {
     setAiMaxTokens: 'Token di output massimi',
     setAiMaxTokensDesc:
       'Budget di uscita per singolo turno. I modelli di ragionamento lo consumano pensando: se si esaurisce, la risposta arriva vuota; aumentalo.',
-    setSecAiMedia: 'Media e ricerca IA',
+    setSecAiMedia: 'Media e ricerca',
     setSecLocalModels: 'Local models',
     setSecVoice: 'Input vocale',
     lmTitle: 'Local model management',
@@ -10165,6 +10308,15 @@ export const strings = {
     llmTabApi: 'Dostawcy API',
     llmTabLocal: 'Modele lokalne',
     llmTabDecision: 'Lokalny model decyzyjny',
+    setSecAiImage: 'Modele obrazów',
+    imageTabLocal: 'Lokalne modele obrazów',
+    imageLocalHint:
+      'Lokalne środowisko generowania obrazów i modele skwantyzowane zostaną dodane w późniejszej wersji; pobieranie, stan działania i ustawienia domyślne będą zarządzane tutaj.',
+    imageRuntimeHint:
+      'Lokalne środowisko generowania obrazów jest dołączone do aplikacji — pobieranie nie jest potrzebne. Wagi modeli zostaną dodane później.',
+    imageModelLoad: 'Załaduj model',
+    imageModelCatalogRefresh: 'Zaktualizuj listę modeli (chmura)',
+    imageRuntimeDownload: 'Pobierz środowisko uruchomieniowe sd-server (~31 MB)',
     llmSharedNote:
       'Lokalne modele (LLM, mowa, wycinanie tła, generowanie obrazów) dzielą folder modeli i zakres portów bez konfliktów.',
     llmPlatformUnsupported:
@@ -10207,7 +10359,7 @@ export const strings = {
     setAiMaxTokens: 'Maks. tokeny wyjścia',
     setAiMaxTokensDesc:
       'Budżet wyjścia na jedną turę. Modele rozumowania zużywają go na myślenie; gdy się wyczerpie, odpowiedź przychodzi pusta — zwiększ tę wartość.',
-    setSecAiMedia: 'Media i wyszukiwanie AI',
+    setSecAiMedia: 'Media i wyszukiwanie',
     setSecLocalModels: 'Local models',
     setSecVoice: 'Wprowadzanie głosem',
     lmTitle: 'Local model management',
@@ -10706,6 +10858,15 @@ export const strings = {
     llmTabApi: 'Poskytovatelé API',
     llmTabLocal: 'Lokální modely',
     llmTabDecision: 'Lokální rozhodovací model',
+    setSecAiImage: 'Obrazové modely',
+    imageTabLocal: 'Lokální obrazové modely',
+    imageLocalHint:
+      'Lokální runtime pro generování obrázků a kvantované modely budou přidány později; stahování, stav běhu a výchozí parametry se budou spravovat zde.',
+    imageRuntimeHint:
+      'Lokální runtime pro generování obrázků je součástí aplikace — není potřeba nic stahovat. Váhy modelů budou přidány později.',
+    imageModelLoad: 'Načíst model',
+    imageModelCatalogRefresh: 'Aktualizovat seznam modelů (cloud)',
+    imageRuntimeDownload: 'Stáhnout runtime sd-server (~31 MB)',
     llmSharedNote:
       'Lokální modely (LLM, řeč, vyříznutí pozadí, generování obrázků) sdílejí složku modelů a rozsah portů bez konfliktů.',
     llmPlatformUnsupported: 'Tato platforma zatím nemá vestavěné runtime; lze jej zadat ručně.',
@@ -10747,7 +10908,7 @@ export const strings = {
     setAiMaxTokens: 'Max. počet výstupních tokenů',
     setAiMaxTokensDesc:
       'Rozpočet výstupu na jeden tah. Modely s uvažováním jeho část spotřebují na přemýšlení, takže po vyčerpání rozpočtu může být odpověď prázdná; v takovém případě hodnotu zvyšte.',
-    setSecAiMedia: 'AI média a vyhledávání',
+    setSecAiMedia: 'Média a hledání',
     setSecLocalModels: 'Local models',
     setSecVoice: 'Hlasový vstup',
     lmTitle: 'Local model management',
@@ -11370,6 +11531,15 @@ export const strings = {
     llmTabApi: 'API-providers',
     llmTabLocal: 'Lokale modellen',
     llmTabDecision: 'Lokaal beslismodel',
+    setSecAiImage: 'Afbeeldingsmodellen',
+    imageTabLocal: 'Lokale afbeeldingsmodellen',
+    imageLocalHint:
+      'De lokale runtime voor beeldgeneratie en gequantiseerde modellen worden later toegevoegd; downloaden, runtimestatus en standaardwaarden worden hier beheerd.',
+    imageRuntimeHint:
+      'De lokale runtime voor beeldgeneratie is meegeleverd met de app — geen download nodig. Modelgewichten volgen later.',
+    imageModelLoad: 'Model laden',
+    imageModelCatalogRefresh: 'Modellijst bijwerken (cloud)',
+    imageRuntimeDownload: 'sd-server-runtime downloaden (~31 MB)',
     llmSharedNote:
       'Lokale modellen (LLM, spraak, uitsnijden, beeldgeneratie) delen de modellenmap en een poortbereik zonder conflicten.',
     llmPlatformUnsupported:
@@ -11411,7 +11581,7 @@ export const strings = {
     setAiMaxTokens: 'Max. outputtokens',
     setAiMaxTokensDesc:
       'Uitvoerbudget voor één beurt. Redeneermodellen geven dit uit aan denken; is het op, dan komt een leeg antwoord terug — verhoog deze waarde.',
-    setSecAiMedia: 'AI-media en zoeken',
+    setSecAiMedia: 'Media en zoeken',
     setSecLocalModels: 'Local models',
     setSecVoice: 'Spraakinvoer',
     lmTitle: 'Local model management',
@@ -11977,6 +12147,15 @@ export const strings = {
     llmTabApi: 'Penyedia API',
     llmTabLocal: 'Model setempat',
     llmTabDecision: 'Model keputusan setempat',
+    setSecAiImage: 'Model imej',
+    imageTabLocal: 'Model imej setempat',
+    imageLocalHint:
+      'Runtime penjanaan imej setempat dan model terkuantisasi akan disepadukan kemudian; muat turun, status runtime dan tetapan lalai akan diurus di sini.',
+    imageRuntimeHint:
+      'Runtime penjanaan imej setempat disertakan bersama aplikasi — tidak perlu dimuat turun. Pemberat model akan ditambah kemudian.',
+    imageModelLoad: 'Muatkan model',
+    imageModelCatalogRefresh: 'Kemas kini senarai model (awan)',
+    imageRuntimeDownload: 'Muat turun runtime sd-server (~31 MB)',
     llmSharedNote:
       'Model setempat (LLM, suara, potong latar, penjanaan imej) berkongsi folder dan julat port tanpa bertembung.',
     llmPlatformUnsupported:
@@ -12019,7 +12198,7 @@ export const strings = {
     setAiMaxTokens: 'Token output maks.',
     setAiMaxTokensDesc:
       'Belanjawan output untuk satu pusingan. Model penaakulan menghabiskannya untuk berfikir; jika habis, balasan datang kosong — tingkatkan nilai ini.',
-    setSecAiMedia: 'Media & Carian AI',
+    setSecAiMedia: 'Media & Carian',
     setSecLocalModels: 'Local models',
     setSecVoice: 'Input suara',
     lmTitle: 'Local model management',
@@ -12572,6 +12751,15 @@ export const strings = {
     llmTabApi: 'ספקי API',
     llmTabLocal: 'מודלים מקומיים',
     llmTabDecision: 'מודל החלטות מקומי',
+    setSecAiImage: 'מודלי תמונה',
+    imageTabLocal: 'מודלי תמונה מקומיים',
+    imageLocalHint:
+      'סביבת ההרצה המקומית ליצירת תמונות והמודלים המכומתים יתווספו בגרסה מאוחרת; הורדה, מצב ריצה והגדרות ברירת מחדל ינוהלו כאן.',
+    imageRuntimeHint:
+      'סביבת ההרצה המקומית ליצירת תמונות כלולה באפליקציה — אין צורך בהורדה. משקלי המודלים יתווספו בגרסה מאוחרת.',
+    imageModelLoad: 'טעינת מודל',
+    imageModelCatalogRefresh: 'עדכון רשימת המודלים (ענן)',
+    imageRuntimeDownload: 'הורדת סביבת ההרצה של sd-server (~31 MB)',
     llmSharedNote:
       'מודלים מקומיים (LLM, דיבור, הסרת רקע, יצירת תמונות) חולקים תיקיית מודלים וטווח פורטים בלי התנגשות.',
     llmPlatformUnsupported: 'לפלטפורמה הזו אין עדיין סביבת הרצה מובנית; אפשר לציין ידנית.',
@@ -12611,7 +12799,7 @@ export const strings = {
     setAiMaxTokens: 'מקסימום טוקנים לתשובה',
     setAiMaxTokensDesc:
       'תקציב פלט לסיבוב אחד. מודלי היסק מנצלים חלק ממנו לחשיבה, ואם הוא נגמר התשובה עלולה לחזור ריקה — במקרה כזה העלו את הערך.',
-    setSecAiMedia: 'מדיה וחיפוש AI',
+    setSecAiMedia: 'מדיה וחיפוש',
     setSecLocalModels: 'Local models',
     setSecVoice: 'קלט קולי',
     lmTitle: 'Local model management',
@@ -13168,6 +13356,15 @@ export const strings = {
     llmTabApi: 'API प्रदाता',
     llmTabLocal: 'स्थानीय मॉडल',
     llmTabDecision: 'स्थानीय निर्णय मॉडल',
+    setSecAiImage: 'छवि मॉडल',
+    imageTabLocal: 'स्थानीय छवि मॉडल',
+    imageLocalHint:
+      'स्थानीय छवि-निर्माण रनटाइम और क्वांटाइज़्ड मॉडल बाद के संस्करण में जोड़े जाएँगे; डाउनलोड, रनटाइम स्थिति और डिफ़ॉल्ट यहाँ प्रबंधित होंगे।',
+    imageRuntimeHint:
+      'स्थानीय छवि-निर्माण रनटाइम ऐप के साथ शामिल है — डाउनलोड की आवश्यकता नहीं। मॉडल वेट बाद में जोड़े जाएँगे।',
+    imageModelLoad: 'मॉडल लोड करें',
+    imageModelCatalogRefresh: 'मॉडल सूची अपडेट करें (क्लाउड)',
+    imageRuntimeDownload: 'sd-server रनटाइम डाउनलोड करें (~31 MB)',
     llmSharedNote:
       'स्थानीय मॉडल (LLM, आवाज़, बैकग्राउंड हटाना, चित्र निर्माण) एक ही मॉडल फ़ोल्डर और पोर्ट श्रेणी साझा करते हैं, टकराव के बिना।',
     llmPlatformUnsupported:
@@ -13209,7 +13406,7 @@ export const strings = {
     setAiMaxTokens: 'अधिकतम आउटपुट टोकन',
     setAiMaxTokensDesc:
       'एक टर्न का आउटपुट बजट। रीज़निंग मॉडल इसका कुछ हिस्सा सोचने में खर्च करते हैं; बजट खत्म होने पर उत्तर खाली आ सकता है — ऐसा हो तो इसे बढ़ाएँ।',
-    setSecAiMedia: 'AI मीडिया और खोज',
+    setSecAiMedia: 'मीडिया और खोज',
     setSecLocalModels: 'Local models',
     setSecVoice: 'ध्वनि इनपुट',
     lmTitle: 'Local model management',
@@ -13752,6 +13949,14 @@ export const strings = {
     llmTabApi: 'API प्रदाता',
     llmTabLocal: 'स्थानीय मॉडल',
     llmTabDecision: 'स्थानीय निर्णय मॉडल',
+    setSecAiImage: '圖片模型',
+    imageTabLocal: '本地圖片模型',
+    imageLocalHint:
+      '本地生圖執行環境與量化模型將在後續版本接入；接入後在這裡管理下載、執行狀態與預設參數。',
+    imageRuntimeHint: '本地生圖執行環境隨應用程式附帶，無需下載；模型將在後續版本接入。',
+    imageModelLoad: '載入模型',
+    imageModelCatalogRefresh: '從雲端更新模型列表',
+    imageRuntimeDownload: '下載 sd-server 執行環境（約 31 MB）',
     llmSharedNote:
       'स्थानीय मॉडल (LLM, आवाज़, बैकग्राउंड हटाना, चित्र निर्माण) एक ही मॉडल फ़ोल्डर और पोर्ट श्रेणी साझा करते हैं, टकराव के बिना।',
     llmPlatformUnsupported:
@@ -13793,7 +13998,7 @@ export const strings = {
     setAiMaxTokens: '單次輸出上限（tokens）',
     setAiMaxTokensDesc:
       '一次回合的輸出預算。推理模型會先消耗預算用於思考，預算用畢時回覆可能變成空白，遇到此情況請調高本項。',
-    setSecAiMedia: '生圖、媒體與搜尋',
+    setSecAiMedia: '媒體與搜尋',
     setSecLocalModels: 'Local models',
     setSecVoice: '語音輸入',
     lmTitle: 'Local model management',

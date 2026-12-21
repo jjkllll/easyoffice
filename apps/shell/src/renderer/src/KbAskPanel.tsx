@@ -38,6 +38,7 @@ import type { AiSettings } from '@easyoffice/ai-provider'
 import { activeProvider } from '@easyoffice/ai-provider/browser'
 import type { ChatMessage, ChatMeta, ProjectApi } from '@easyoffice/project-store'
 import { useI18n } from './locale'
+import { createLocalModelsSkill } from './local-models-skill'
 import type { AttachmentAddResult } from '../../shared/home-api'
 import { AskAttachments } from './AskAttachments'
 import { FileBadge } from './file-badge'
@@ -470,6 +471,7 @@ export function KbAskPanel({
         filesSkill,
         docSkill,
         cliSkill,
+        createLocalModelsSkill(),
       ]),
       events: {
         onText: (text) => patchLast({ text }),

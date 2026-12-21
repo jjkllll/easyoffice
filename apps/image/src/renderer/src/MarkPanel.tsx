@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { PanelSection } from './PanelSection'
+import { SizeSection, type ImageSizeControls } from './SizeSection'
 import { CutoutSection } from './CutoutSection'
 import type { ModelId, ModelSpec } from '../../shared/ai-model'
 import { type Rect, type Size } from './document'
@@ -36,7 +37,7 @@ import {
  *  - 文字 / 贴纸: placed objects. They are not painted along a path, so each
  *    carries its own colour, size and opacity.
  */
-export type SectionId = 'crop' | 'mark' | 'text' | 'sticker' | 'cutout'
+export type SectionId = 'crop' | 'size' | 'cutout' | 'mark' | 'text' | 'sticker'
 
 export function MarkPanel({
   openSection,
@@ -72,6 +73,7 @@ export function MarkPanel({
   onCropCancel,
   onCropRatio,
   onCropSelectAll,
+  imageSize,
   cutout,
 }: {
   tool: MarkTool
@@ -111,6 +113,8 @@ export function MarkPanel({
   onCropCancel: () => void
   onCropRatio: (value: number | null) => void
   onCropSelectAll: () => void
+  /** 图片尺寸: width/height, scale, lock ratio, rotate, output format */
+  imageSize: ImageSizeControls
   /** 去背景: the colour cutout and the local AI matting, now a sibling of 裁剪 */
   cutout: {
     onCutoutColor: (tolerance: number) => void
@@ -200,6 +204,10 @@ export function MarkPanel({
             开始裁剪
           </button>
         )}
+      </PanelSection>
+
+      <PanelSection title="图片尺寸" {...sectionProps('size')}>
+        <SizeSection {...imageSize} />
       </PanelSection>
 
       {/* 去背景: same shell as the other four, so the page reads as one list */}

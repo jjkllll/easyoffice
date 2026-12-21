@@ -20,6 +20,8 @@
 
   /* easyoffice-logo.svg is pure black-and-white; dark themes flip it to 1 */
   --logo-invert: 0;
+  /* QR code tile stays white in every theme so phones can scan it */
+  --transfer-qr-bg: #ffffff;
   /* lift for the kb-ask composer box */
 }
 
@@ -39,6 +41,7 @@
   --shadow-pill: 0 1px 2px rgb(0 0 0 / 40%);
   --shadow-composer: 0 6px 30px rgb(0 0 0 / 30%);
   --logo-invert: 1;
+  --transfer-qr-bg: #ffffff;
 }
 
 /* System dark: no data-theme or data-theme="system" — follow OS preference */
@@ -56,6 +59,7 @@
     --shadow-pill: 0 1px 2px rgb(0 0 0 / 40%);
     --shadow-composer: 0 6px 30px rgb(0 0 0 / 30%);
     --logo-invert: 1;
+    --transfer-qr-bg: #ffffff;
   }
 }
 
@@ -3224,4 +3228,966 @@ button.kb-ask-card-name:hover {
 .macro-lib-dialog-foot {
   display: flex;
   gap: 8px;
+}
+
+/* ---------- 免费 Token ---------- */
+
+.free-token-page {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 26px 32px 36px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.free-token-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.free-token-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.free-token-sub {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.free-token-head-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.free-token-btn {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 6px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.free-token-btn:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.free-token-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.free-token-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.free-token-btn.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.free-token-btn.danger {
+  color: var(--danger);
+  border-color: var(--danger-border);
+}
+
+.free-token-note,
+.free-token-footnote {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.free-token-announcement {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.free-token-message {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--success-border);
+  border-radius: 8px;
+  background: var(--success-bg);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--success);
+}
+
+.free-token-message.error {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.free-token-tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.free-token-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.free-token-tab:hover {
+  background: var(--hover);
+}
+
+.free-token-tab.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.free-token-tab-count {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.free-token-layout {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.free-token-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.free-token-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.free-token-card:hover {
+  background: var(--hover);
+}
+
+.free-token-card.active {
+  border-color: var(--accent);
+}
+
+.free-token-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.free-token-card-top strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.free-token-badge {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.free-token-badge.ok {
+  border-color: var(--success-border);
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.free-token-badge.warn {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.free-token-warn {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--danger);
+}
+
+.free-token-card-meta,
+.free-token-card-tier {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.free-token-detail {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.free-token-detail-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.free-token-detail-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.free-token-detail-meta {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.free-token-detail-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.free-token-tier {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.free-token-block h4 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.free-token-steps {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--text);
+}
+
+.free-token-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.free-token-chip {
+  padding: 2px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+}
+
+.free-token-notes {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.free-token-connect {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.free-token-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.free-token-input-row {
+  display: flex;
+  gap: 8px;
+}
+
+.free-token-input-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.free-token-input-row input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.free-token-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.free-token-connected {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.free-token-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 28px;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.free-token-empty-item {
+  padding: 12px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+/* ---------- 云文件 ---------- */
+
+.cloud-files-page {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 26px 32px 36px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.cloud-files-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.cloud-files-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+}
+
+.cloud-files-sub {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.cloud-files-head-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.cloud-files-btn {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 6px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cloud-files-btn:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.cloud-files-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.cloud-files-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.cloud-files-btn.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.cloud-files-message {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--success-border);
+  border-radius: 8px;
+  background: var(--success-bg);
+  font-size: 13px;
+  color: var(--success);
+}
+
+.cloud-files-message.error {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.cloud-files-usage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+}
+
+.cloud-files-usage-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.cloud-files-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.cloud-files-bar {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.cloud-files-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.cloud-files-hint.error {
+  color: var(--danger);
+}
+
+.cloud-files-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.cloud-files-table th,
+.cloud-files-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.cloud-files-table th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.cloud-files-name {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cloud-files-badge {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.cloud-files-actions {
+  white-space: nowrap;
+}
+
+.cloud-files-link {
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.cloud-files-link.danger {
+  color: var(--danger);
+}
+
+.cloud-files-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 28px;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.cloud-files-section-title {
+  margin: 6px 0 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.cloud-files-account {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.cloud-files-auth {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 420px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.cloud-files-auth-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.cloud-files-auth-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--surface-subtle);
+}
+
+.cloud-files-auth-tab {
+  flex: 1;
+  border: none;
+  background: transparent;
+  padding: 6px;
+  border-radius: 7px;
+  font-size: 13px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.cloud-files-auth-tab.active {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.cloud-files-auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.cloud-files-auth-field input {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.cloud-files-auth-field input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+@media (max-width: 900px) {
+  .free-token-page {
+    padding: 18px 16px 28px;
+  }
+
+  .free-token-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ── File transfer (LAN window-to-window) ─────────────── */
+
+.file-transfer-page {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 26px 32px 36px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.file-transfer-page.drop-target {
+  outline: 2px dashed var(--accent);
+  outline-offset: -10px;
+}
+
+.file-transfer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.file-transfer-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+}
+
+.file-transfer-sub {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.file-transfer-btn {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 6px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.file-transfer-btn:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.file-transfer-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.file-transfer-btn.small {
+  padding: 3px 9px;
+  font-size: 12px;
+}
+
+.file-transfer-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.file-transfer-btn.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.file-transfer-message {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--success-border);
+  border-radius: 8px;
+  background: var(--success-bg);
+  font-size: 13px;
+  color: var(--success);
+}
+
+.file-transfer-message.error {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.file-transfer-connect {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  flex-wrap: wrap;
+}
+
+.file-transfer-qr {
+  flex-shrink: 0;
+  width: 180px;
+  height: 180px;
+  padding: 6px;
+  border-radius: 10px;
+  background: var(--transfer-qr-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.file-transfer-qr-svg {
+  width: 100%;
+  height: 100%;
+}
+
+.file-transfer-qr-svg svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.file-transfer-qr-missing {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.file-transfer-connect-info {
+  flex: 1;
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.file-transfer-connect-info h2,
+.file-transfer-section h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.file-transfer-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.file-transfer-warning {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--danger-border);
+  border-radius: 8px;
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.file-transfer-urls {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.file-transfer-urls li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.file-transfer-urls code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  overflow-wrap: anywhere;
+}
+
+.file-transfer-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.file-transfer-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.file-transfer-dropzone {
+  padding: 16px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-secondary);
+  background: var(--surface-subtle);
+}
+
+.file-transfer-dropzone.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.file-transfer-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.file-transfer-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+}
+
+.file-transfer-row-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.file-transfer-name {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.file-transfer-meta {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.file-transfer-empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.file-transfer-path {
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+@media (max-width: 700px) {
+  .file-transfer-page {
+    padding: 18px 16px 28px;
+  }
+
+  .file-transfer-qr {
+    width: 150px;
+    height: 150px;
+  }
+}
+
+@media (max-width: 900px) {
+  .free-token-page {
+    padding: 18px 16px 28px;
+  }
+
+  .free-token-layout {
+    grid-template-columns: 1fr;
+  }
 }

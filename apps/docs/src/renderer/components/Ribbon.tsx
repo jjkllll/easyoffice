@@ -1454,18 +1454,51 @@ function RibbonInner({
   }
   const fitBodyRef = useRef(fitBody)
   fitBodyRef.current = fitBody
-  // every render: a tab switch or a new language brings captions not yet measured
+  // Fitting reads and writes classes across the whole ribbon body (forced layout).
+  // Only the rendered content needs it: a render that left the body DOM untouched
+  // (dropdown state, drafts, selection styling) skips the measurement pass.
+  const fitDirtyRef = useRef(true)
+  const ribbonObserverRef = useRef<MutationObserver | null>(null)
   useLayoutEffect(() => {
-    if (!bodyRef.current) return
-    wrapBigCaptions(bodyRef.current)
-    fitBody(bodyRef.current)
+    const body = bodyRef.current
+    if (!body) return
+    const observer = ribbonObserverRef.current
+    const changed = fitDirtyRef.current || (observer ? observer.takeRecords().length > 0 : true)
+    if (!changed) return
+    fitDirtyRef.current = false
+    wrapBigCaptions(body)
+    fitBody(body)
+    // the fitter's own class/style writes are not new content
+    observer?.takeRecords()
   })
   useEffect(() => {
     const body = bodyRef.current
-    if (!body || typeof ResizeObserver === 'undefined') return
-    const watch = new ResizeObserver(() => fitBodyRef.current(body))
-    watch.observe(body)
-    return () => watch.disconnect()
+    if (!body) return
+    const observer =
+      typeof MutationObserver === 'undefined'
+        ? null
+        : new MutationObserver(() => {
+            fitDirtyRef.current = true
+          })
+    if (observer) {
+      observer.observe(body, { childList: true, subtree: true, characterData: true })
+      // the first layout pass already fitted the mount content
+      observer.takeRecords()
+    }
+    ribbonObserverRef.current = observer
+    const watch =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => {
+            fitBodyRef.current(body)
+            ribbonObserverRef.current?.takeRecords()
+          })
+    watch?.observe(body)
+    return () => {
+      watch?.disconnect()
+      observer?.disconnect()
+      ribbonObserverRef.current = null
+    }
   }, [])
   useEffect(() => {
     if (!fontHighlight || dropdown !== 'fontFamily') return

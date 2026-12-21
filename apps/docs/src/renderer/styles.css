@@ -1,3 +1,5 @@
+@import '@easyoffice/ui/file-tab-menu.css';
+
 /* Per-app accent (word-blue family) + docs-only tokens.
  * Chrome tokens (surface/text/border/…, AI panel --color-*) come from
  * @easyoffice/ui/tokens.css; nothing here may shadow those names. */
@@ -531,19 +533,6 @@ html.easyoffice-popover-open .ribbon-tabs {
   height: 2.5px;
   border-radius: 1px;
   background: var(--word-blue);
-}
-
-.ribbon-tab-file {
-  color: var(--docs-on-accent);
-  background: var(--word-blue);
-  border-radius: 4px;
-  padding: 6px 16px;
-  margin-right: 6px;
-}
-
-.ribbon-tab-file:hover,
-.ribbon-tab-file.open {
-  background: var(--word-blue-dark);
 }
 
 .file-tab-wrap {

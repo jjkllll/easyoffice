@@ -19,6 +19,7 @@ interface UpdateActions {
   onInstall: () => void
   onLater: () => void
   onOpenDownload: () => void
+  onSkip?: () => void
 }
 
 let updateWin: BrowserWindow | null = null
@@ -90,6 +91,7 @@ function registerIpc(): void {
   ipcMain.handle(UPDATE_CHANNELS.download, () => actions?.onDownload())
   ipcMain.handle(UPDATE_CHANNELS.install, () => actions?.onInstall())
   ipcMain.handle(UPDATE_CHANNELS.later, () => actions?.onLater())
+  ipcMain.handle(UPDATE_CHANNELS.skip, () => actions?.onSkip?.())
   ipcMain.handle(UPDATE_CHANNELS.openDownload, () => actions?.onOpenDownload())
 }
 
@@ -126,7 +128,7 @@ export function showUpdateWindow(
 
   const win = new BrowserWindow({
     width: 400,
-    height: 430,
+    height: 470,
     ...(parent && !parent.isDestroyed() ? { parent } : {}),
     frame: false,
     transparent: true,
@@ -170,6 +172,12 @@ export function pushUpdateState(patch: Partial<UpdateUiState>): void {
   if (updateWin && !updateWin.isDestroyed()) {
     updateWin.webContents.send(UPDATE_CHANNELS.changed, currentState)
   }
+  broadcastState()
+}
+
+/** Record a known update without opening the window (quiet background download). */
+export function setUpdateStateQuietly(state: UpdateUiState): void {
+  currentState = state
   broadcastState()
 }
 

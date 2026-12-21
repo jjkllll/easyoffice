@@ -56,30 +56,28 @@ const nodeSchema = (depth: number): Record<string, unknown> => ({
   properties: {
     label: {
       type: 'string',
-      description:
-        "short node label (2-8 words) in the document's language, taken from its headings or key phrases",
+      description: "short node label (2-8 words) in the document's language",
     },
     block: {
       type: 'integer',
-      description:
-        '0-based block index this node summarizes (from the current block list); omit when the node spans several blocks',
+      description: '0-based block index (optional)',
     },
     children:
       depth > 0
         ? {
             type: 'array',
-            description: 'sub-topics; 2-5 per node reads best',
+            description: 'sub-topics (2-5 per node)',
             items: nodeSchema(depth - 1),
           }
         : {
             type: 'array',
-            description: 'sub-topics; 2-5 per node reads best',
+            description: 'sub-topics (2-5 per node)',
             items: {
               type: 'object',
               properties: {
                 label: {
                   type: 'string',
-                  description: "short node label (2-8 words) in the document's language",
+                  description: "short node label (2-8 words)",
                 },
               },
               required: ['label'],

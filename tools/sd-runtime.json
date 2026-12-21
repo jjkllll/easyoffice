@@ -1,0 +1,25 @@
+{
+  "//": "Pinned stable-diffusion.cpp sd-server runtimes. Windows x64 ships the Vulkan build (it includes the CPU backend; --backend cpu forces CPU) inside resources/sd. Other platforms download the matching archive into <userData>/sd/<platform>/. Digests come from the GitHub release asset metadata; update version+urls+digests together.",
+  "version": "master-1266-da36a8e",
+  "platforms": {
+    "win32-x64": {
+      "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1266-da36a8e/sd-master-da36a8e-bin-win-vulkan-x64.zip",
+      "sha256": "e69d8e7c373b6881cea1c31779c5957b05da5b06ee6389d8e61810053e3c7da4",
+      "archive": "zip",
+      "binary": "sd-server.exe",
+      "bundled": true
+    },
+    "linux-x64": {
+      "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1266-da36a8e/sd-master-da36a8e-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip",
+      "sha256": "b6e36b95c8806613eac304244002d67334df2096a066d770b9606b135a1ea216",
+      "archive": "zip",
+      "binary": "sd-server"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1266-da36a8e/sd-master-da36a8e-bin-Darwin-macOS-26.7.3-arm64.zip",
+      "sha256": "eeeede13600ab0d67f2a09e5fceee4331f23d476ac16fe47bf307ad1a5855968",
+      "archive": "zip",
+      "binary": "sd-server"
+    }
+  }
+}

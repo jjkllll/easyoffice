@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>登录 / 注册 — EasyOffice</title>
+    <link rel="stylesheet" href="/login/style.css" />
+  </head>
+  <body>
+    <header class="nav">
+      <div class="nav-inner">
+        <a class="brand" href="/"
+          ><span class="brand-mark" aria-hidden="true">EO</span><span>EasyOffice</span></a
+        >
+        <a class="nav-link" href="/">返回主页</a>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <section id="auth-view" class="card">
+        <h1 class="title">EasyOffice 账号</h1>
+        <p class="subtitle">用邮箱注册或登录；登录后客户端可使用云文件等账号功能。</p>
+        <div class="tabs" role="tablist">
+          <button id="tab-login" class="tab active" type="button" role="tab" aria-selected="true">
+            登录
+          </button>
+          <button id="tab-register" class="tab" type="button" role="tab" aria-selected="false">
+            注册
+          </button>
+        </div>
+        <form id="auth-form" novalidate>
+          <label
+            >邮箱
+            <input
+              id="email"
+              type="email"
+              required
+              autocomplete="email"
+              placeholder="you@example.com"
+            />
+          </label>
+          <label
+            >密码
+            <input
+              id="password"
+              type="password"
+              required
+              minlength="6"
+              maxlength="128"
+              autocomplete="current-password"
+              placeholder="至少 6 位，不含空格"
+            />
+          </label>
+          <label id="confirm-row" class="hidden"
+            >确认密码
+            <input
+              id="password2"
+              type="password"
+              maxlength="128"
+              autocomplete="new-password"
+              placeholder="再输入一次密码"
+            />
+          </label>
+          <button id="submit-btn" class="btn primary block" type="submit">登录</button>
+        </form>
+        <p id="message" class="message hidden" role="status"></p>
+        <p class="hint">
+          登录状态不会自动过期，除非你主动退出登录。邮箱验证码登录待邮件服务开通后再提供。
+        </p>
+      </section>
+
+      <section id="account-view" class="card hidden">
+        <h1 class="title">已登录</h1>
+        <dl class="kv">
+          <dt>邮箱</dt>
+          <dd id="acc-email"></dd>
+          <dt>账号序号</dt>
+          <dd id="acc-seq"></dd>
+          <dt>注册时间</dt>
+          <dd id="acc-created"></dd>
+          <dt>登录次数</dt>
+          <dd id="acc-count"></dd>
+        </dl>
+        <button id="logout-btn" class="btn block" type="button">退出登录</button>
+        <p class="hint">桌面端登录方式：在 EasyOffice 左侧「云文件」页输入同一邮箱与密码。</p>
+      </section>
+    </main>
+    <script src="/login/app.js" type="module"></script>
+  </body>
+</html>

@@ -80,8 +80,8 @@ export interface RibbonContext {
   newCanvas: () => void
   /** file properties: size, bytes and EXIF */
   properties: () => void
-  /** reserved: generate a picture inside a selection with a local model */
-  regionGenerate: () => void
+  /** open the local image-generation dialog (image interface only) */
+  generateImage: () => void
   /** the layer-stack actions the panel buttons and the agent share */
   layer: (
     action:
@@ -124,7 +124,13 @@ export function ribbonGroups(tab: TabName, ctx: RibbonContext): RibbonGroup[] {
   const viewGroup: RibbonGroup = {
     label: '视图',
     items: [
-      { label: '实际大小', icon: 'actual', run: ctx.actualSize, disabled: !ctx.hasImage, tip: 'Ctrl+1' },
+      {
+        label: '实际大小',
+        icon: 'actual',
+        run: ctx.actualSize,
+        disabled: !ctx.hasImage,
+        tip: 'Ctrl+1',
+      },
       { label: '适应窗口', icon: 'fit', run: ctx.fit, disabled: !ctx.hasImage, tip: 'Ctrl+0' },
       { label: '放大', icon: 'zoomIn', run: ctx.zoomIn, disabled: !ctx.hasImage },
       { label: '缩小', icon: 'zoomOut', run: ctx.zoomOut, disabled: !ctx.hasImage },
@@ -136,7 +142,13 @@ export function ribbonGroups(tab: TabName, ctx: RibbonContext): RibbonGroup[] {
     items: [
       { label: '新建画布…', icon: 'canvas', run: ctx.newCanvas, tip: 'Ctrl+N' },
       { label: '打开…', icon: 'open', run: ctx.open, tip: 'Ctrl+O' },
-      { label: '导出…', icon: 'saveDown', run: ctx.exportAs, disabled: !ctx.hasImage, tip: 'Ctrl+E' },
+      {
+        label: '导出…',
+        icon: 'saveDown',
+        run: ctx.exportAs,
+        disabled: !ctx.hasImage,
+        tip: 'Ctrl+E',
+      },
       { label: '批量…', icon: 'layers', run: ctx.batch, tip: '多张一起压缩 / 转格式' },
       { label: '属性…', icon: 'help', run: ctx.properties, tip: '尺寸、大小与 EXIF' },
     ],
@@ -146,6 +158,13 @@ export function ribbonGroups(tab: TabName, ctx: RibbonContext): RibbonGroup[] {
     items: [
       { label: '撤销', icon: 'undo', run: ctx.undo, disabled: !ctx.canUndo, tip: 'Ctrl+Z' },
       { label: '重做', icon: 'redo', run: ctx.redo, disabled: !ctx.canRedo, tip: 'Ctrl+Shift+Z' },
+      {
+        label: '签名…',
+        icon: 'brush',
+        run: ctx.signature,
+        disabled: !ctx.hasImage,
+        tip: '在白板上签名后放到图上',
+      },
     ],
   }
 
@@ -159,47 +178,68 @@ export function ribbonGroups(tab: TabName, ctx: RibbonContext): RibbonGroup[] {
         ai: true,
         tip: '打开 / 收起对话面板',
       },
+      {
+        label: '本地生图…',
+        icon: 'magic',
+        run: ctx.generateImage,
+        ai: true,
+        tip: '用本地生图模型生成图片（可设置大小）',
+      },
       { label: '一键美化', icon: 'magic', run: ctx.aiPreset('美化'), ai: true },
       { label: '换风格', icon: 'palette', run: ctx.aiPreset('风格'), ai: true },
       { label: '压缩建议', icon: 'compress', run: ctx.aiPreset('压缩'), ai: true },
     ],
   }
 
-  /** the side-panel doors: one per editing page */
-  const toolGroup: RibbonGroup = {
-    label: '编辑面板',
-    items: [
-      { label: '调整…', icon: 'adjust', run: ctx.adjust, disabled: !ctx.hasImage, tip: '右侧面板逐项微调' },
-      { label: '滤镜…', icon: 'magic', run: ctx.showFilters, disabled: !ctx.hasImage, tip: '右侧面板选预设与强度' },
-      { label: '操作…', icon: 'brush', run: ctx.showMark, disabled: !ctx.hasImage, tip: '标记、贴纸与签名' },
-      { label: '签名…', icon: 'brush', run: ctx.signature, disabled: !ctx.hasImage, tip: '在白板上签名后放到图上' },
-    ],
-  }
-
   switch (tab) {
     case '开始':
-      return [aiGroup, fileGroup, editGroup, toolGroup, viewGroup]
+      // 编辑 and 编辑面板 are merged into one 编辑 group; adjust/filter/mark live in the side panel
+      return [aiGroup, fileGroup, editGroup, viewGroup]
     case '图像':
       return [
         {
           label: '旋转',
           items: [
-            { label: '向左旋转', icon: 'rotateCcw', run: () => ctx.rotate(3), disabled: !ctx.hasImage },
-            { label: '向右旋转', icon: 'rotateCw', run: () => ctx.rotate(1), disabled: !ctx.hasImage },
-            { label: '旋转 180°', icon: 'rotateCw', run: () => ctx.rotate(2), disabled: !ctx.hasImage },
+            {
+              label: '向左旋转',
+              icon: 'rotateCcw',
+              run: () => ctx.rotate(3),
+              disabled: !ctx.hasImage,
+            },
+            {
+              label: '向右旋转',
+              icon: 'rotateCw',
+              run: () => ctx.rotate(1),
+              disabled: !ctx.hasImage,
+            },
+            {
+              label: '旋转 180°',
+              icon: 'rotateCw',
+              run: () => ctx.rotate(2),
+              disabled: !ctx.hasImage,
+            },
           ],
         },
         {
           label: '翻转',
           items: [
-            { label: '水平翻转', icon: 'flipH', run: () => ctx.flip('horizontal'), disabled: !ctx.hasImage },
-            { label: '垂直翻转', icon: 'flipV', run: () => ctx.flip('vertical'), disabled: !ctx.hasImage },
+            {
+              label: '水平翻转',
+              icon: 'flipH',
+              run: () => ctx.flip('horizontal'),
+              disabled: !ctx.hasImage,
+            },
+            {
+              label: '垂直翻转',
+              icon: 'flipV',
+              run: () => ctx.flip('vertical'),
+              disabled: !ctx.hasImage,
+            },
           ],
         },
         {
           label: '大小',
           items: [
-            { label: '图片大小…', icon: 'resize', run: ctx.imageSize, disabled: !ctx.hasImage },
             {
               label: '画布大小…',
               icon: 'canvas',

@@ -1,0 +1,79 @@
+# 临时环境：jjkllll.top；正式环境替换为 easyoffice.top
+# 证书：腾讯云免费证书或 acme.sh，路径按实际修改
+#
+# 共用服务器注意事项：
+# - www.jjkllll.top 和 api.jjkllll.top 的 server 块在 jjk-image.conf 里（api 通过
+#   snippets/easyoffice-api-proxy.conf 反代到本服务）；不要为了 EasyOffice 改动
+#   jjk-image 的 server 块或 /opt/jjk-image 下的代码。
+# - 官网改用独立二级域名 eo.jjkllll.top，更新文件用 dl.jjkllll.top，各自新增 server 块即可。
+# - 正式域名 easyoffice.top 备案通过后，把 server_name / 证书路径 / dl 基址一起换掉。
+
+# API + 后台管理页：api.jjkllll.top
+server {
+    listen 80;
+    server_name api.jjkllll.top;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name api.jjkllll.top;
+
+    ssl_certificate     /etc/nginx/certs/api.jjkllll.top.crt;
+    ssl_certificate_key /etc/nginx/certs/api.jjkllll.top.key;
+
+    client_max_body_size 1024k;
+
+    # 反代覆盖写入真实 IP，服务端只信任这个头（TRUSTED_IP_HEADER）
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    # 模型网关 SSE：关闭缓冲、长读超时
+    location /v1/ {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 300s;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+    }
+}
+
+# 官网静态站：eo.jjkllll.top（构建产物放 /var/www/easyoffice-site）
+server {
+    listen 443 ssl http2;
+    server_name eo.jjkllll.top;
+
+    ssl_certificate     /etc/nginx/certs/eo.jjkllll.top.crt;
+    ssl_certificate_key /etc/nginx/certs/eo.jjkllll.top.key;
+
+    root /var/www/easyoffice-site;
+    index index.html;
+    try_files $uri $uri/ /index.html;
+}
+
+# 更新文件：dl.jjkllll.top（安装包长缓存，清单短缓存）
+server {
+    listen 443 ssl http2;
+    server_name dl.jjkllll.top;
+
+    ssl_certificate     /etc/nginx/certs/dl.jjkllll.top.crt;
+    ssl_certificate_key /etc/nginx/certs/dl.jjkllll.top.key;
+
+    root /var/www/easyoffice-dl;
+
+    location ~* \.(yml|json)$ {
+        add_header Cache-Control "no-cache, no-store, must-revalidate";
+    }
+    location / {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+}

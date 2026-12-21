@@ -1,4 +1,4 @@
-import { registerLocalModelIpc } from './ipc'
-import { stopRuntime } from './runtime'
+import { registerLocalModelIpc, restartChatForRuntimeSettings } from './ipc'
+import { chatServiceInfo, stopRuntime } from './runtime'
 
-export { registerLocalModelIpc, stopRuntime }
+export { registerLocalModelIpc, restartChatForRuntimeSettings, chatServiceInfo, stopRuntime }

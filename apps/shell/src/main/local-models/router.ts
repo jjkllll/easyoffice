@@ -157,7 +157,7 @@ export async function decisionReady(): Promise<boolean> {
   // takes seconds on CPU, so it must not sit in front of every request.
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), READY_TIMEOUT_MS)
-  let ok = false
+  let ok: boolean
   try {
     const response = await fetch(`${info.baseUrl}/models`, {
       headers: { Authorization: `Bearer ${slotKey('decision')}` },

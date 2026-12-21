@@ -7,6 +7,7 @@ export const UPDATE_CHANNELS = {
   download: 'update:download',
   install: 'update:install',
   later: 'update:later',
+  skip: 'update:skip',
   openDownload: 'update:open-download',
   changed: 'update:changed',
   /** pushed to the shell window so Settings → About can offer the update */
@@ -33,6 +34,12 @@ export interface UpdateUiStrings {
   retry: string
   manualDesc: string
   openDownload: string
+  /** forced (fallback) mode: update is downloaded and will install on quit */
+  forcedReady?: string
+  /** forced (fallback) mode: repeated download failures, offer the download page */
+  forcedFailed?: string
+  /** skip this version (persisted in app-settings.json) */
+  skip?: string
 }
 
 export interface UpdateUiState {
@@ -44,6 +51,10 @@ export interface UpdateUiState {
   /** BCP-47 tag for documentElement.lang (drives CJK font selection) */
   lang: string
   strings: UpdateUiStrings
+  /** release notes: policy notes first, electron-updater info.releaseNotes fallback */
+  notes?: string
+  /** true when this update was triggered by the server force policy (fallback mode) */
+  forced?: boolean
 }
 
 /** Settings → About reads the update state and re-opens the dialog on demand */
@@ -59,6 +70,7 @@ export interface UpdateWindowApi {
   download(): void
   install(): void
   later(): void
+  skip(): void
   openDownload(): void
   onState(handler: (state: UpdateUiState) => void): () => void
 }

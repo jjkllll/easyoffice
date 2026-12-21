@@ -105,6 +105,9 @@
         line-height: 1.6;
         color: var(--text-muted);
         text-align: center;
+        max-height: 120px;
+        overflow-y: auto;
+        white-space: pre-line;
       }
       #desc.error {
         color: #b3261e;
@@ -152,7 +155,8 @@
         color: var(--text-muted);
         font-variant-numeric: tabular-nums;
       }
-      #later {
+      #later,
+      #skip {
         -webkit-app-region: no-drag;
         background: none;
         border: none;
@@ -162,7 +166,8 @@
         text-decoration: underline;
         text-underline-offset: 3px;
       }
-      #later:hover {
+      #later:hover,
+      #skip:hover {
         color: var(--text);
       }
     </style>
@@ -185,6 +190,7 @@
           <div class="label"><span id="progress-text"></span><span id="percent"></span></div>
         </div>
         <button id="action"></button>
+        <button id="skip"></button>
         <button id="later"></button>
       </div>
     </div>

@@ -29,6 +29,22 @@ describe('llama-server arguments', () => {
     expect(args).toContain('q8_0')
     expect(args[args.indexOf('-c') + 1]).toBe('16384')
     expect(args[args.indexOf('-ngl') + 1]).toBe('99')
+    expect(args).not.toContain('--parallel')
+  })
+
+  it('gives each parallel slot its own fitted context', () => {
+    const parallelArgs = serverArgs({
+      modelFile: 'C:/models/m.gguf',
+      port: 8123,
+      apiKey: 'k',
+      alias: 'local',
+      context: 16384,
+      threads: 6,
+      gpuLayers: 'auto',
+      parallel: 2,
+    })
+    expect(parallelArgs[parallelArgs.indexOf('-c') + 1]).toBe('32768')
+    expect(parallelArgs[parallelArgs.indexOf('--parallel') + 1]).toBe('2')
   })
 })
 

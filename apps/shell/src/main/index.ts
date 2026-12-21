@@ -33,7 +33,19 @@ import { atomicCopyFile, atomicWriteFile } from './atomic-write'
 import { openTrash } from './trash'
 import { registerAiNamingIpc } from './ai-naming-service'
 import { registerMacroIpc } from './macros'
-import { registerLocalModelIpc, stopRuntime as stopLocalModelRuntime } from './local-models'
+import {
+  chatServiceInfo,
+  registerLocalModelIpc,
+  restartChatForRuntimeSettings,
+  stopRuntime as stopLocalModelRuntime,
+} from './local-models'
+import {
+  imageServiceInfo,
+  registerLocalImageIpc,
+  restartImageRuntimeForLanShare,
+  stopImageRuntime as stopLocalImageRuntime,
+} from './local-image'
+import { registerLanShare } from './local-models/lan-share'
 import { tabStripOverlay } from './title-bar-overlay'
 import { shellWindowBackground } from './window-background'
 import {
@@ -459,6 +471,12 @@ import {
   takeTornTab,
 } from './detached-windows'
 import { applyUpdateChannel, checkForUpdatesNow, initAutoUpdater } from './updater'
+import { currentPolicyDefaults } from './update-policy'
+import { initFreeTokens } from './free-tokens'
+import { initServiceHeartbeat, logoutServiceSession } from './service-heartbeat'
+import { initServiceFiles } from './service-files'
+import { initFileTransfer } from './file-transfer'
+import { initServiceAuth } from './service-auth'
 import { isUpdateChannel, type UpdateChannel } from '../shared/update-api'
 
 /**
@@ -713,18 +731,26 @@ function currentUpdateChannel(): UpdateChannel {
   return cachedUpdateChannel
 }
 
-let cachedAutoUpdateCheck: boolean | null = null
-
+// policy defaults apply only when the user has not chosen an explicit setting
 function autoUpdateCheckEnabled(): boolean {
-  cachedAutoUpdateCheck ??= readAppSettings(APP_SETTINGS_PATH()).autoUpdateCheck !== false
-  return cachedAutoUpdateCheck
+  const saved = readAppSettings(APP_SETTINGS_PATH()).autoUpdateCheck
+  if (typeof saved === 'boolean') return saved
+  return currentPolicyDefaults()?.autoCheckDefault ?? true
 }
 
-let cachedSilentInstallUpdate: boolean | null = null
-
 function silentInstallUpdateEnabled(): boolean {
-  cachedSilentInstallUpdate ??= readAppSettings(APP_SETTINGS_PATH()).silentInstallUpdate === true
-  return cachedSilentInstallUpdate
+  const saved = readAppSettings(APP_SETTINGS_PATH()).silentInstallUpdate
+  if (typeof saved === 'boolean') return saved
+  return currentPolicyDefaults()?.silentInstallDefault ?? false
+}
+
+function skippedUpdateVersion(): string | null {
+  const saved = readAppSettings(APP_SETTINGS_PATH()).skippedUpdateVersion
+  return typeof saved === 'string' && saved.trim() ? saved.trim() : null
+}
+
+function rememberSkippedUpdateVersion(version: string | null): void {
+  writeAppSetting(APP_SETTINGS_PATH(), 'skippedUpdateVersion', version)
 }
 
 let cachedTheme: UiTheme | null = null
@@ -5332,6 +5358,7 @@ function registerHomeIpc(): void {
   })
 
   ipcMain.handle(HOME_CHANNELS.accountLogout, async () => {
+    await logoutServiceSession()
     await easyofficeLogout()
     // the cloud projects cache belongs to the account that just signed out
     clearCloudProjectsStore(cloudProjectsStorePath())
@@ -5764,7 +5791,6 @@ function registerHomeIpc(): void {
   ipcMain.handle(HOME_CHANNELS.setAutoUpdateCheck, (_event, on: unknown) => {
     if (typeof on !== 'boolean') return
     writeAppSetting(APP_SETTINGS_PATH(), 'autoUpdateCheck', on)
-    cachedAutoUpdateCheck = on
   })
 
   ipcMain.handle(HOME_CHANNELS.getSilentInstallUpdate, () => silentInstallUpdateEnabled())
@@ -5772,8 +5798,25 @@ function registerHomeIpc(): void {
   ipcMain.handle(HOME_CHANNELS.setSilentInstallUpdate, (_event, on: unknown) => {
     if (typeof on !== 'boolean') return
     writeAppSetting(APP_SETTINGS_PATH(), 'silentInstallUpdate', on)
-    cachedSilentInstallUpdate = on
   })
+
+  ipcMain.handle(HOME_CHANNELS.getSkippedUpdateVersion, () => skippedUpdateVersion())
+
+  ipcMain.handle(HOME_CHANNELS.setSkippedUpdateVersion, (_event, version: unknown) => {
+    if (version !== null && (typeof version !== 'string' || !version.trim())) return
+    rememberSkippedUpdateVersion(version === null ? null : version.trim())
+  })
+
+  // 免费 Token：目录 IPC + 本地免费池网关 + 统一「免费模型（自动）」端点
+  initFreeTokens()
+  // 官网服务使用记录：匿名设备心跳（有登录 token 时自动附带，不强迫注册）
+  initServiceHeartbeat()
+  // 注册用户云文件：列表 / 上传（腾讯云 COS 私有桶）/ 下载 / 删除
+  initServiceFiles()
+  // 局域网文件传输：手机扫码打开本机 HTTP 页面，窗口对窗口互传文件
+  initFileTransfer()
+  // 账号注册/登录（邮箱 + 密码，会话存 service-auth.json，永不过期除非主动退出）
+  initServiceAuth()
 
   ipcMain.handle(HOME_CHANNELS.getTheme, (): UiTheme => currentTheme())
   // editor tabs ask via the app-wide channel (symmetric with app:get-language)
@@ -7688,6 +7731,14 @@ registerMacroIpc()
 // in the image module, so register them even when no image tab is open
 registerImageIpc()
 registerLocalModelIpc()
+registerLocalImageIpc()
+registerLanShare({
+  providers: { llm: chatServiceInfo, image: imageServiceInfo },
+  onShareChanged: async (kind) => {
+    if (kind === 'llm') await restartChatForRuntimeSettings()
+    else await restartImageRuntimeForLanShare()
+  },
+})
 const openHomeSettings = (section: 'aiModel' | 'skills'): void => {
   const win = shellWindow
   if (!win || win.isDestroyed()) return
@@ -8004,6 +8055,9 @@ app.whenReady().then(async () => {
     currentUpdateChannel(),
     autoUpdateCheckEnabled,
     silentInstallUpdateEnabled,
+    () => ensureAnalyticsClientState(APP_SETTINGS_PATH()).clientId,
+    skippedUpdateVersion,
+    rememberSkippedUpdateVersion,
   )
   // resource watchdog: a renderer that stays hot for minutes gets diagnostics
   // recorded and the user an offer to close the document (headless exports
@@ -8138,6 +8192,7 @@ app.on('before-quit', () => {
   markSheetsShuttingDown()
   stopSheetsSidecar()
   stopLocalModelRuntime()
+  stopLocalImageRuntime()
   // release the MCP port synchronously (macOS keeps the process alive after
   // the last window closes, so window-all-closed is not enough)
   stopMcpSync()

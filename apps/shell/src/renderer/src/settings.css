@@ -1943,3 +1943,81 @@
   border-color: var(--danger);
   color: var(--danger);
 }
+
+/* ---------- 账户：内嵌登录 / 注册表单 ---------- */
+
+.set-auth-tabs {
+  display: flex;
+  gap: 4px;
+  margin-top: 10px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  max-width: 320px;
+}
+
+.set-auth-tab {
+  flex: 1;
+  border: none;
+  background: transparent;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.set-auth-tab.active {
+  background: var(--surface);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.set-auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-width: 320px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.set-auth-field .set-input {
+  width: 100%;
+  min-width: 0;
+}
+
+.set-auth-message {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--success);
+}
+
+.set-auth-message.err {
+  color: var(--danger);
+}
+
+.set-cloud-files {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 560px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.set-cloud-files-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.set-cloud-files-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}

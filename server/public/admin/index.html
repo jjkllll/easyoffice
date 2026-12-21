@@ -1,0 +1,658 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>EasyOffice 后台管理</title>
+    <link rel="stylesheet" href="/admin/style.css?v=20261219" />
+  </head>
+  <body>
+    <div id="login-view" class="login-wrap hidden">
+      <form id="login-form" class="card login-card">
+        <h1>EasyOffice 后台管理</h1>
+        <p class="muted">使用管理员邮箱 + 管理密码登录</p>
+        <label
+          >邮箱
+          <input
+            id="login-email"
+            type="email"
+            required
+            placeholder="admin@example.com"
+            autocomplete="email"
+          />
+        </label>
+        <label
+          >管理密码
+          <input
+            id="login-password"
+            type="password"
+            required
+            placeholder="请输入管理密码"
+            autocomplete="current-password"
+          />
+        </label>
+        <button id="password-login-btn" type="submit" class="btn primary block">登录</button>
+        <p id="login-error" class="error hidden"></p>
+      </form>
+    </div>
+
+    <div id="app-view" class="hidden">
+      <header class="topbar">
+        <div class="brand">EasyOffice 后台管理</div>
+        <div class="topbar-right">
+          <a class="topbar-link" href="/">返回主页</a>
+          <span id="me-email" class="muted"></span>
+          <button id="logout-btn" class="btn secondary small" type="button">退出登录</button>
+        </div>
+      </header>
+
+      <nav class="tabs" id="tabs">
+        <button class="tab active" data-tab="overview" type="button">概览</button>
+        <button class="tab" data-tab="users" type="button">注册用户</button>
+        <button class="tab" data-tab="sessions" type="button">会话</button>
+        <button class="tab" data-tab="devices" type="button">未注册设备</button>
+        <button class="tab" data-tab="ipbuckets" type="button">IP 兜底</button>
+        <button class="tab" data-tab="updates" type="button">更新管理</button>
+        <button class="tab" data-tab="freetokens" type="button">免费Token</button>
+        <button class="tab" data-tab="features" type="button">功能管理</button>
+        <button class="tab" data-tab="localmodels" type="button">本地模型</button>
+        <button class="tab" data-tab="data" type="button">数据</button>
+      </nav>
+
+      <main>
+        <section id="tab-overview" class="tab-panel active">
+          <div class="panel-head">
+            <h2>概览</h2>
+            <button id="overview-refresh" class="btn secondary small" type="button">刷新</button>
+          </div>
+          <div id="overview-cards" class="cards"></div>
+          <p id="overview-generated" class="muted small-note"></p>
+        </section>
+
+        <section id="tab-users" class="tab-panel">
+          <div class="panel-head">
+            <h2>注册用户</h2>
+            <div class="toolbar">
+              <input id="users-q" type="search" placeholder="搜索邮箱" />
+              <select id="users-status">
+                <option value="">全部状态</option>
+                <option value="active">正常</option>
+                <option value="disabled">已禁用</option>
+              </select>
+              <button id="users-search" class="btn secondary small" type="button">查询</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>序号</th>
+                  <th>邮箱</th>
+                  <th>状态</th>
+                  <th>注册时间</th>
+                  <th>注册 IP</th>
+                  <th>最近登录</th>
+                  <th>登录次数</th>
+                  <th>设备</th>
+                  <th>启动次数</th>
+                  <th>使用时长</th>
+                  <th>有效会话</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="users-body"></tbody>
+            </table>
+          </div>
+          <div class="pager" id="users-pager"></div>
+          <div id="user-detail" class="detail hidden"></div>
+        </section>
+
+        <section id="tab-sessions" class="tab-panel">
+          <div class="panel-head">
+            <h2>会话管理</h2>
+            <div class="toolbar">
+              <label class="check"
+                ><input id="sessions-active" type="checkbox" checked /> 仅显示有效会话</label
+              >
+              <button id="sessions-refresh" class="btn secondary small" type="button">刷新</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>邮箱</th>
+                  <th>用户 ID</th>
+                  <th>设备编号</th>
+                  <th>IP</th>
+                  <th>创建时间</th>
+                  <th>到期时间</th>
+                  <th>状态</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="sessions-body"></tbody>
+            </table>
+          </div>
+          <div class="pager" id="sessions-pager"></div>
+        </section>
+
+        <section id="tab-devices" class="tab-panel">
+          <div class="panel-head">
+            <h2>设备记录</h2>
+            <div class="toolbar">
+              <select id="devices-scope">
+                <option value="unregistered">未注册设备</option>
+                <option value="registered">已注册设备</option>
+                <option value="all">全部设备</option>
+              </select>
+              <input id="devices-q" type="search" placeholder="设备编号或 IP" />
+              <button id="devices-search" class="btn secondary small" type="button">查询</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>设备编号</th>
+                  <th>归属</th>
+                  <th>最近 IP</th>
+                  <th>版本</th>
+                  <th>平台</th>
+                  <th>启动</th>
+                  <th>心跳</th>
+                  <th>使用时长</th>
+                  <th>最近活跃</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="devices-body"></tbody>
+            </table>
+          </div>
+          <div class="pager" id="devices-pager"></div>
+        </section>
+
+        <section id="tab-ipbuckets" class="tab-panel">
+          <div class="panel-head">
+            <h2>IP 兜底记录</h2>
+            <button id="ipbuckets-refresh" class="btn secondary small" type="button">刷新</button>
+          </div>
+          <p class="muted small-note">
+            没有设备编号的老客户端按 IP 哈希归类记录（仅保存 SHA-256 哈希，不保存明文 IP）。
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>IP 哈希</th>
+                  <th>首次出现</th>
+                  <th>最近活跃</th>
+                  <th>命中次数</th>
+                  <th>估算时长</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="ipbuckets-body"></tbody>
+            </table>
+          </div>
+          <div class="pager" id="ipbuckets-pager"></div>
+        </section>
+
+        <section id="tab-updates" class="tab-panel">
+          <div class="panel-head">
+            <h2>更新管理</h2>
+            <div class="toolbar">
+              <span id="upd-meta" class="muted small-note"></span>
+              <button id="upd-refresh-btn" class="btn secondary small" type="button">刷新</button>
+              <button id="upd-save-btn" class="btn primary small" type="button">保存设置</button>
+            </div>
+          </div>
+          <form id="upd-form" class="update-form">
+            <div class="card form-card">
+              <div class="form-card-head">
+                <h3>更新推送</h3>
+                <label class="check"
+                  ><input id="upd-push-enabled" type="checkbox" /> 启用更新推送</label
+                >
+              </div>
+              <div class="form-grid">
+                <label
+                  >默认通道
+                  <select id="upd-push-default-channel">
+                    <option value="stable">stable（稳定版）</option>
+                    <option value="beta">beta（测试版）</option>
+                  </select>
+                </label>
+                <label
+                  >检查间隔（小时，1~168）
+                  <input id="upd-push-interval" type="number" min="1" max="168" step="0.5" />
+                </label>
+                <label class="check"
+                  ><input id="upd-push-autocheck" type="checkbox" /> 客户端默认自动检查更新</label
+                >
+                <label class="check"
+                  ><input id="upd-push-silent" type="checkbox" />
+                  客户端默认静默安装（下次启动生效）</label
+                >
+              </div>
+              <p class="muted small-note">
+                推送设置下发后立即对客户端生效；客户端本地偏好（自动检查/静默安装）以本地设置为准，这里的默认值仅在未设置时生效。
+              </p>
+              <div id="upd-push-detail" class="channel-grid">
+                <div class="sub-card">
+                  <div class="sub-card-head">
+                    <strong>stable 通道</strong>
+                    <label class="check"
+                      ><input id="upd-push-stable-enabled" type="checkbox" /> 启用</label
+                    >
+                  </div>
+                  <div class="form-grid two">
+                    <label
+                      >最新版本（latestVersion）
+                      <input id="upd-push-stable-latest" type="text" placeholder="例如 0.3.8" />
+                    </label>
+                    <label
+                      >发布时间（publishedAt）
+                      <input
+                        id="upd-push-stable-published"
+                        type="text"
+                        placeholder="留空自动，例如 2026-12-19T00:00:00.000Z"
+                      />
+                    </label>
+                    <label
+                      >灰度比例（0~100）
+                      <input
+                        id="upd-push-stable-rollout"
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="1"
+                      />
+                    </label>
+                  </div>
+                  <label
+                    >更新说明（notes）
+                    <textarea
+                      id="upd-push-stable-notes"
+                      rows="4"
+                      placeholder="展示在客户端更新提示中，留空使用 yml 兜底说明"
+                    ></textarea>
+                  </label>
+                </div>
+                <div class="sub-card">
+                  <div class="sub-card-head">
+                    <strong>beta 通道</strong>
+                    <label class="check"
+                      ><input id="upd-push-beta-enabled" type="checkbox" /> 启用</label
+                    >
+                  </div>
+                  <div class="form-grid two">
+                    <label
+                      >最新版本（latestVersion）
+                      <input
+                        id="upd-push-beta-latest"
+                        type="text"
+                        placeholder="例如 0.3.9-beta.1"
+                      />
+                    </label>
+                    <label
+                      >发布时间（publishedAt）
+                      <input
+                        id="upd-push-beta-published"
+                        type="text"
+                        placeholder="留空自动，例如 2026-12-19T00:00:00.000Z"
+                      />
+                    </label>
+                    <label
+                      >灰度比例（0~100）
+                      <input id="upd-push-beta-rollout" type="number" min="0" max="100" step="1" />
+                    </label>
+                  </div>
+                  <label
+                    >更新说明（notes）
+                    <textarea
+                      id="upd-push-beta-notes"
+                      rows="4"
+                      placeholder="展示在客户端更新提示中，留空使用 yml 兜底说明"
+                    ></textarea>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div class="card form-card">
+              <div class="form-card-head">
+                <h3>强制更新（最后兜底）</h3>
+                <label class="check"
+                  ><input id="upd-force-enabled" type="checkbox" /> 启用强制更新</label
+                >
+              </div>
+              <p class="muted small-note">
+                命中强制更新不会限制用户使用应用：客户端仅在后台静默下载更新，并在应用退出时自动安装，用户也可手动重启完成更新。建议确认客户端已支持后再按需开启。
+              </p>
+              <div id="upd-force-fields">
+                <h4>通道最低版本</h4>
+                <div class="form-grid two">
+                  <label
+                    >stable 通道 minVersion
+                    <input id="upd-force-stable-min" type="text" placeholder="例如 0.3.8" />
+                  </label>
+                  <label
+                    >beta 通道 minVersion
+                    <input id="upd-force-beta-min" type="text" placeholder="留空不限制" />
+                  </label>
+                </div>
+                <h4>平台 + 架构最低版本（与通道阈值取更严格者）</h4>
+                <div class="platform-grid">
+                  <div class="sub-card">
+                    <div class="sub-card-title">Windows（win32）</div>
+                    <div class="arch-row">
+                      <span>x64</span
+                      ><input id="upd-force-win32-x64" type="text" placeholder="留空不限制" />
+                    </div>
+                    <div class="arch-row">
+                      <span>arm64</span
+                      ><input id="upd-force-win32-arm64" type="text" placeholder="留空不限制" />
+                    </div>
+                    <div class="arch-row">
+                      <span>ia32</span
+                      ><input id="upd-force-win32-ia32" type="text" placeholder="留空不限制" />
+                    </div>
+                  </div>
+                  <div class="sub-card">
+                    <div class="sub-card-title">macOS（darwin）</div>
+                    <div class="arch-row">
+                      <span>x64</span
+                      ><input id="upd-force-darwin-x64" type="text" placeholder="留空不限制" />
+                    </div>
+                    <div class="arch-row">
+                      <span>arm64</span
+                      ><input id="upd-force-darwin-arm64" type="text" placeholder="留空不限制" />
+                    </div>
+                    <div class="arch-row">
+                      <span>ia32</span
+                      ><input id="upd-force-darwin-ia32" type="text" placeholder="留空不限制" />
+                    </div>
+                  </div>
+                  <div class="sub-card">
+                    <div class="sub-card-title">Linux（linux）</div>
+                    <div class="arch-row">
+                      <span>x64</span
+                      ><input id="upd-force-linux-x64" type="text" placeholder="留空不限制" />
+                    </div>
+                    <div class="arch-row">
+                      <span>arm64</span
+                      ><input id="upd-force-linux-arm64" type="text" placeholder="留空不限制" />
+                    </div>
+                    <div class="arch-row">
+                      <span>ia32</span
+                      ><input id="upd-force-linux-ia32" type="text" placeholder="留空不限制" />
+                    </div>
+                  </div>
+                </div>
+                <h4>屏蔽版本（blockedVersions，每行一个或用逗号分隔）</h4>
+                <textarea
+                  id="upd-force-blocked"
+                  rows="3"
+                  placeholder="例如：&#10;0.3.5&#10;0.3.6-beta.1"
+                ></textarea>
+              </div>
+            </div>
+
+            <div class="card form-card">
+              <h3>受影响设备预览</h3>
+              <p class="muted small-note">
+                按设备最近一次心跳上报的版本，估算低于 minVersion
+                的设备数量。设备记录暂不含更新通道字段，通道仅作标记；平台/架构可按需过滤。
+              </p>
+              <div class="form-grid four">
+                <label
+                  >minVersion
+                  <input id="upd-preview-min" type="text" placeholder="例如 0.3.8" />
+                </label>
+                <label
+                  >通道
+                  <select id="upd-preview-channel">
+                    <option value="stable">stable</option>
+                    <option value="beta">beta</option>
+                  </select>
+                </label>
+                <label
+                  >平台
+                  <select id="upd-preview-platform">
+                    <option value="">全部</option>
+                    <option value="win32">win32</option>
+                    <option value="darwin">darwin</option>
+                    <option value="linux">linux</option>
+                  </select>
+                </label>
+                <label
+                  >架构
+                  <select id="upd-preview-arch">
+                    <option value="">全部</option>
+                    <option value="x64">x64</option>
+                    <option value="arm64">arm64</option>
+                    <option value="ia32">ia32</option>
+                  </select>
+                </label>
+              </div>
+              <div class="toolbar preview-actions">
+                <button id="upd-preview-btn" class="btn secondary small" type="button">
+                  估算受影响设备
+                </button>
+              </div>
+              <div id="upd-preview-result" class="preview-result hidden"></div>
+            </div>
+          </form>
+        </section>
+
+        <section id="tab-freetokens" class="tab-panel">
+          <div class="panel-head">
+            <h2>免费 Token 目录</h2>
+            <div class="toolbar">
+              <span id="ft-meta" class="muted small-note"></span>
+              <button id="ft-refresh-btn" class="btn secondary small" type="button">刷新</button>
+              <button id="ft-save-btn" class="btn primary small" type="button">保存全部</button>
+            </div>
+          </div>
+          <p class="muted small-note">
+            这里维护的是免费 Token
+            目录（纯数据更新，不改客户端版本）：提供方名称、官网/领取链接、免费模型、额度说明、领取步骤可随时增删改；客户端打开「免费
+            Token」页或刷新时自动拉取新内容。不要在这里填写任何真实密钥。
+          </p>
+          <div class="card form-card">
+            <div class="form-grid two">
+              <label>标题 <input id="ft-title" type="text" /></label>
+              <label>公告（可留空） <input id="ft-announcement" type="text" /></label>
+            </div>
+            <label>介绍文案 <textarea id="ft-intro" rows="2"></textarea></label>
+          </div>
+          <div class="ft-layout">
+            <aside class="ft-list" id="ft-list"></aside>
+            <div class="ft-main">
+              <div class="panel-head">
+                <h3 id="ft-form-title">选择一个提供方</h3>
+                <div class="toolbar">
+                  <button id="ft-add-btn" class="btn secondary small" type="button">
+                    新增提供方
+                  </button>
+                  <button id="ft-delete-btn" class="btn danger small" type="button">
+                    删除此提供方
+                  </button>
+                </div>
+              </div>
+              <div id="ft-form" class="card form-card hidden">
+                <div class="form-grid two">
+                  <label>id（小写字母/数字/-/_） <input id="ft-id" type="text" /></label>
+                  <label>名称 <input id="ft-name" type="text" /></label>
+                  <label
+                    >地区
+                    <select id="ft-region">
+                      <option value="cn">国内</option>
+                      <option value="intl">海外</option>
+                      <option value="both">都可</option>
+                    </select>
+                  </label>
+                  <label
+                    >接入方式
+                    <select id="ft-claim-mode">
+                      <option value="manual-key">手动粘贴密钥</option>
+                      <option value="oauth">OAuth（预留）</option>
+                      <option value="device-code">设备码（预留）</option>
+                    </select>
+                  </label>
+                  <label
+                    >协议
+                    <select id="ft-protocol">
+                      <option value="openai-compatible">OpenAI 兼容</option>
+                      <option value="anthropic">Anthropic</option>
+                      <option value="gemini">Gemini</option>
+                    </select>
+                  </label>
+                  <label>排序（小在前） <input id="ft-sort" type="number" step="1" /></label>
+                  <label class="check"><input id="ft-enabled" type="checkbox" /> 启用</label>
+                  <label class="check"
+                    ><input id="ft-direct" type="checkbox" /> 国内网络通常可直连</label
+                  >
+                  <label>Base URL（https） <input id="ft-base-url" type="text" /></label>
+                  <label>官网（https，可空） <input id="ft-website" type="text" /></label>
+                  <label>登录页（https，可空） <input id="ft-login-url" type="text" /></label>
+                  <label>领取页（https，可空） <input id="ft-claim-url" type="text" /></label>
+                  <label
+                    >免费模型（每行一个，只填官方免费模型）
+                    <textarea id="ft-models" rows="4"></textarea>
+                  </label>
+                  <label>默认模型 <input id="ft-default-model" type="text" /></label>
+                  <label
+                    >兼容最低版本（可空）
+                    <input id="ft-min-version" type="text" placeholder="例如 0.3.9"
+                  /></label>
+                  <label
+                    >能力标签（逗号分隔，可空）
+                    <input id="ft-tags" type="text" placeholder="chat,vision"
+                  /></label>
+                </div>
+                <label>免费额度说明 <textarea id="ft-free-tier" rows="2"></textarea></label>
+                <label>领取步骤（每行一步） <textarea id="ft-steps" rows="4"></textarea></label>
+                <label>注意事项 <textarea id="ft-notes" rows="2"></textarea></label>
+                <div class="form-grid four">
+                  <label>RPM <input id="ft-rpm" type="number" min="0" /></label>
+                  <label>RPD <input id="ft-rpd" type="number" min="0" /></label>
+                  <label>TPM <input id="ft-tpm" type="number" min="0" /></label>
+                  <label>TPD <input id="ft-tpd" type="number" min="0" /></label>
+                </div>
+                <p class="muted small-note">修改后点右上角「保存全部」才会生效。</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-features" class="tab-panel">
+          <div class="panel-head">
+            <h2>功能管理</h2>
+            <div class="toolbar">
+              <button id="feat-refresh-btn" class="btn secondary small" type="button">刷新</button>
+              <button id="feat-save-btn" class="btn primary small" type="button">保存</button>
+            </div>
+          </div>
+          <p class="muted small-note">
+            设置注册用户的免费容量与单次上传大小上限（MB，1 MB = 1024 × 1024
+            字节）。上传的文件保存在腾讯云 COS
+            私有桶，数据库只记录文件地址，界面上显示的存储地址为「云存储」。
+          </p>
+          <div class="card form-card">
+            <p id="feat-cos-state" class="muted small-note"></p>
+            <div class="form-grid two">
+              <label
+                >每个注册用户免费容量（MB，默认 10）
+                <input id="feat-free-mb" type="number" min="0" step="1" />
+              </label>
+              <label
+                >单次上传文件大小上限（MB）
+                <input id="feat-upload-mb" type="number" min="1" step="1" />
+              </label>
+            </div>
+            <p class="muted small-note">
+              保存后立即生效（上传接口按此校验）；已上传文件不受缩减影响，但超出容量的用户无法继续上传。
+            </p>
+          </div>
+        </section>
+
+        <section id="tab-localmodels" class="tab-panel">
+          <div class="panel-head">
+            <h2>本地模型列表</h2>
+            <div class="toolbar">
+              <span id="local-models-meta" class="muted small-note"></span>
+              <button id="local-models-refresh-btn" class="btn secondary small" type="button">刷新</button>
+              <button id="local-models-save-btn" class="btn small" type="button">保存并发布</button>
+            </div>
+          </div>
+          <p class="muted small-note">
+            按模型类型管理可下载的本地模型：每项填写 名称、大小、说明、国内地址1/2、国际地址1/2。客户端平时只读本地缓存，只有用户点击「模型列表更新」时才会拉取这份数据；因此模型地址变动时只需在这里修改并保存，无需重新发版。
+          </p>
+          <div id="local-models-editor"></div>
+        </section>
+
+        <section id="tab-data" class="tab-panel">
+          <div class="panel-head">
+            <h2>数据</h2>
+            <div class="toolbar">
+              <span id="data-meta" class="muted small-note"></span>
+              <button id="data-refresh-btn" class="btn secondary small" type="button">刷新</button>
+            </div>
+          </div>
+          <p class="muted small-note">
+            左侧是数据库里实际存在的 eo_* 表（实时读取），每行对应表里的一条记录：_id 即 id
+            列，其余字段即 data(JSONB)
+            列。这里的查看、修改、新增、删除直接作用于数据库，立即生效且不可恢复；绕过业务校验可能影响线上功能，请谨慎操作。
+          </p>
+          <div class="data-layout">
+            <aside class="data-collections" id="data-collections"></aside>
+            <div class="data-main">
+              <div class="panel-head">
+                <h3 id="data-title">请选择左侧集合</h3>
+                <div class="toolbar">
+                  <input id="data-q" type="search" placeholder="按 _id 搜索" />
+                  <button id="data-search" class="btn secondary small" type="button">查询</button>
+                  <button id="data-new-btn" class="btn secondary small" type="button">
+                    新建文档
+                  </button>
+                </div>
+              </div>
+              <div class="table-wrap" id="data-table-wrap"></div>
+              <div class="pager" id="data-pager"></div>
+              <div id="data-editor" class="card form-card hidden">
+                <div class="form-card-head">
+                  <h3 id="data-editor-title">文档</h3>
+                  <div class="toolbar">
+                    <button id="data-save-btn" class="btn primary small" type="button">保存</button>
+                    <button id="data-delete-btn" class="btn danger small" type="button">
+                      删除
+                    </button>
+                    <button id="data-close-btn" class="btn secondary small" type="button">
+                      关闭
+                    </button>
+                  </div>
+                </div>
+                <label
+                  >_id
+                  <input id="data-id" type="text" placeholder="文档 _id（新建时必填）" />
+                </label>
+                <label
+                  >JSON 数据（对应数据库 data 列，不含 _id）
+                  <textarea id="data-json" rows="14" spellcheck="false"></textarea>
+                </label>
+                <p id="data-editor-note" class="muted small-note"></p>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <div id="toast" class="toast hidden"></div>
+    </div>
+
+    <script src="/admin/app.js?v=20261219" type="module"></script>
+  </body>
+</html>

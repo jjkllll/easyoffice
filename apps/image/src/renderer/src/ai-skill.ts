@@ -87,18 +87,17 @@ export interface ImageSkillHost {
     opacity?: number
     blend?: string
   }): Promise<string>
+  /** Generate a new picture with the local image model and open it in the editor. */
+  generate(request: {
+    prompt: string
+    negativePrompt?: string
+    width?: number
+    height?: number
+    steps?: number
+  }): Promise<string>
 }
 
 const NONE = { type: 'object', properties: {} } as const
-
-const SIZES = {
-  type: 'object',
-  properties: {
-    width: { type: 'number', description: 'target width in pixels' },
-    height: { type: 'number', description: 'target height in pixels' },
-  },
-  required: ['width', 'height'],
-} as const
 
 const SYSTEM_PROMPT = `You edit pictures in EasyOffice 图片 through the editor's own commands. Rules:
 
@@ -123,7 +122,10 @@ const SYSTEM_PROMPT = `You edit pictures in EasyOffice 图片 through the editor
    mark / cutout only the active one. A blank document is photo_new_canvas with the unit the user said
    (px, mm, cm, in; mm/cm/in use dpi, default 72). Layer-stack changes are undoable; say which layer you
    touched in your reply, by name.
-8. If decide is in the tool list and the user asks a simple deterministic action (rotate or rotate + enhance), call decide(intent=<verbatim request>), never invent parameters; on fallback/ask/disabled/shadow use the normal tools or ask. Answer in the user's language.`
+8. photo_generate creates a brand-new picture with the local image model (only this image app can call it)
+   and opens it in the editor, replacing the current document. width/height are in pixels, multiples of 64
+   (default from the user's saved size setting); say what size you are generating when the user did not specify.
+9. If decide is in the tool list and the user asks a simple deterministic action (rotate or rotate + enhance), call decide(intent=<verbatim request>), never invent parameters; on fallback/ask/disabled/shadow use the normal tools or ask. Answer in the user's language.`
 
 /** tools that need one enum-ish value, so the model cannot invent names */
 const ADJUST_PARAMS = ADJUST_CONTROLS.map((control) => control.key)
@@ -172,7 +174,8 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
     },
     {
       name: 'photo_layers',
-      description: 'List the layer stack (top first): name, kind, visibility, lock, opacity, blend, mask, which one is active.',
+      description:
+        'List the layer stack (top first): name, kind, visibility, lock, opacity, blend, mask, which one is active.',
       inputSchema: { ...NONE },
     },
     {
@@ -223,10 +226,15 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
         },
       },
     },
-    { name: 'photo_info', description: 'Report the open picture: size, format, adjustments, marks.', inputSchema: { ...NONE } },
+    {
+      name: 'photo_info',
+      description: 'Report the open picture: size, format, adjustments, marks.',
+      inputSchema: { ...NONE },
+    },
     {
       name: 'photo_adjust',
-      description: 'Set one colour/tone slider. Values are -100..100 (sharpness and vignette 0..100); 0 is neutral.',
+      description:
+        'Set one colour/tone slider. Values are -100..100 (sharpness and vignette 0..100); 0 is neutral.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -236,7 +244,11 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
         required: ['param', 'value'],
       },
     },
-    { name: 'photo_auto_enhance', description: 'One-tap enhance: white balance plus a tone stretch.', inputSchema: { ...NONE } },
+    {
+      name: 'photo_auto_enhance',
+      description: 'One-tap enhance: white balance plus a tone stretch.',
+      inputSchema: { ...NONE },
+    },
     {
       name: 'photo_filter',
       description: `Apply a named look. Presets: ${FILTER_IDS.join(', ')}.`,
@@ -265,7 +277,8 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
     },
     {
       name: 'photo_rotate',
-      description: 'Rotate by degrees clockwise; 90/180/270 are exact, other angles grow the canvas.',
+      description:
+        'Rotate by degrees clockwise; 90/180/270 are exact, other angles grow the canvas.',
       inputSchema: {
         type: 'object',
         properties: { degrees: { type: 'number', description: '-360..360' } },
@@ -296,7 +309,8 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
     },
     {
       name: 'photo_canvas',
-      description: 'Change the canvas size without resampling (adds or trims space around the picture).',
+      description:
+        'Change the canvas size without resampling (adds or trims space around the picture).',
       inputSchema: {
         type: 'object',
         properties: {
@@ -329,9 +343,30 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
         },
       },
     },
+    {
+      name: 'photo_generate',
+      description:
+        'Generate a brand-new picture with the local image model and open it in the editor. ' +
+        'width/height are pixels (multiples of 64, 64..2048); omit them to use the size saved in the image interface.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          prompt: { type: 'string', description: 'what the picture should show' },
+          negativePrompt: { type: 'string', description: 'what to avoid' },
+          width: { type: 'integer', description: 'width in pixels, multiple of 64' },
+          height: { type: 'integer', description: 'height in pixels, multiple of 64' },
+          steps: { type: 'integer', description: '1..60 sampling steps' },
+        },
+        required: ['prompt'],
+      },
+    },
     { name: 'photo_undo', description: 'Undo the last edit.', inputSchema: { ...NONE } },
     { name: 'photo_redo', description: 'Redo the last undone edit.', inputSchema: { ...NONE } },
-    { name: 'photo_reset', description: 'Throw away every edit and return to the opened picture.', inputSchema: { ...NONE } },
+    {
+      name: 'photo_reset',
+      description: 'Throw away every edit and return to the opened picture.',
+      inputSchema: { ...NONE },
+    },
   ]
 
   const executeTool = async (call: AgentToolCall): Promise<ToolExecution> => {
@@ -436,7 +471,11 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
           if (!Number.isFinite(value)) {
             return { output: 'value must be a number', isError: true, summary: '参数无效' }
           }
-          return { output: await host.adjust(param, value), mutated: true, summary: `调整 ${param}` }
+          return {
+            output: await host.adjust(param, value),
+            mutated: true,
+            summary: `调整 ${param}`,
+          }
         }
         case 'photo_auto_enhance':
           return { output: await host.autoEnhance(), mutated: true, summary: '自动增强' }
@@ -458,7 +497,11 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
             summary: '裁剪',
           }
         case 'photo_rotate':
-          return { output: await host.rotate(Number(input.degrees)), mutated: true, summary: '旋转' }
+          return {
+            output: await host.rotate(Number(input.degrees)),
+            mutated: true,
+            summary: '旋转',
+          }
         case 'photo_flip':
           return {
             output: await host.flip(input.axis === 'vertical' ? 'vertical' : 'horizontal'),
@@ -470,7 +513,11 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
           if (input.percent !== undefined) {
             const percent = Number(input.percent)
             if (!Number.isFinite(percent) || percent <= 0) {
-              return { output: 'percent must be a positive number', isError: true, summary: '参数无效' }
+              return {
+                output: 'percent must be a positive number',
+                isError: true,
+                summary: '参数无效',
+              }
             }
             const size = (await host.info()) as { width?: number; height?: number }
             const width = Math.max(1, Math.round(((size.width ?? 0) * percent) / 100))
@@ -520,6 +567,22 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
             ),
             summary: '打开导出对话框',
           }
+        }
+        case 'photo_generate': {
+          const prompt = String(input.prompt ?? '').trim()
+          if (!prompt) {
+            return { output: 'prompt must not be empty', isError: true, summary: '参数无效' }
+          }
+          const result = await host.generate({
+            prompt,
+            ...(typeof input.negativePrompt === 'string'
+              ? { negativePrompt: input.negativePrompt }
+              : {}),
+            ...(Number.isFinite(Number(input.width)) ? { width: Number(input.width) } : {}),
+            ...(Number.isFinite(Number(input.height)) ? { height: Number(input.height) } : {}),
+            ...(Number.isFinite(Number(input.steps)) ? { steps: Number(input.steps) } : {}),
+          })
+          return { output: result, mutated: true, summary: '本地生图' }
         }
         case 'photo_undo':
           return { output: await host.undo(), mutated: true, summary: '撤销' }

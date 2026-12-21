@@ -17,6 +17,9 @@ const api: UpdateWindowApi = {
   later() {
     void ipcRenderer.invoke(UPDATE_CHANNELS.later)
   },
+  skip() {
+    void ipcRenderer.invoke(UPDATE_CHANNELS.skip)
+  },
   openDownload() {
     void ipcRenderer.invoke(UPDATE_CHANNELS.openDownload)
   },

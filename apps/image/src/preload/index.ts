@@ -1,5 +1,4 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import { createMacroBridge } from '../../../../packages/macros/src/preload'
 
 export interface AiModelStatus {
   id: string
@@ -15,6 +14,53 @@ export interface AiModelProgress {
   total: number
   host?: string
   done?: boolean
+}
+
+export interface LocalImageModelState {
+  id: string
+  label: string
+  note: string
+  installed: boolean
+  sizeBytes: number
+  filesDone: number
+  filesTotal: number
+  imported?: boolean
+}
+
+export interface LocalImageRuntimeStatus {
+  available: boolean
+  running: boolean
+  backend: 'vulkan' | 'cpu'
+  gpuDevice: string | null
+  modelId: string | null
+  devices: Array<{ kind: string; description: string }>
+}
+
+export interface LanImagePeer {
+  id: string
+  name: string
+  host: string
+  ip: string
+  port: number
+  modelId: string
+  label: string
+}
+
+export interface LocalImageGenerateRequest {
+  prompt: string
+  negativePrompt?: string
+  width: number
+  height: number
+  steps?: number
+  seed?: number
+  modelId?: string
+}
+
+export interface LocalImageGenerateResult {
+  dataUrl: string
+  width: number
+  height: number
+  modelId: string
 }
 
 export interface OpenedImage {
@@ -109,11 +155,45 @@ contextBridge.exposeInMainWorld('imageApi', {
 
   // ---- AI (the shell registers these channels once for every window type) ----
   getAiSettings: (): Promise<unknown> => ipcRenderer.invoke('ai:get-settings'),
+  setAiSettings: (settings: unknown): Promise<void> =>
+    ipcRenderer.invoke('ai:set-settings', settings) as Promise<void>,
   onAiSettingsChanged: (handler: () => void) => {
     const listener = () => handler()
     ipcRenderer.on('ai:settings-changed', listener)
     return () => ipcRenderer.removeListener('ai:settings-changed', listener)
   },
+  openAiModelSettings: (): Promise<void> =>
+    ipcRenderer.invoke('ai:open-model-settings') as Promise<void>,
+  openSkillsSettings: (): Promise<void> =>
+    ipcRenderer.invoke('ai:open-skills-settings') as Promise<void>,
+  skillsList: (): Promise<Array<{ name: string; description: string }>> =>
+    ipcRenderer.invoke('ai:skills-list'),
+  skillText: (name: string): Promise<string> => ipcRenderer.invoke('ai:skill-text', name),
+  gskStatus: (): Promise<{ loggedIn?: boolean } | null> => ipcRenderer.invoke('ai:gsk-status'),
+  getAiPanelPrefs: (): Promise<unknown> => ipcRenderer.invoke('app:get-ai-panel-prefs'),
+  setAiPanelPrefs: (patch: Record<string, unknown>): Promise<unknown> =>
+    ipcRenderer.invoke('app:set-ai-panel-prefs', patch),
+  onAiPanelPrefsChanged: (handler: (prefs: unknown) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, prefs: unknown) => handler(prefs)
+    ipcRenderer.on('app:ai-panel-prefs-changed', listener)
+    return () => ipcRenderer.removeListener('app:ai-panel-prefs-changed', listener)
+  },
+  /** Local image generation: only exposed to the image editor window. */
+  localImageRuntimeStatus: (): Promise<LocalImageRuntimeStatus> =>
+    ipcRenderer.invoke('local-image:status'),
+  localImageModels: (): Promise<LocalImageModelState[]> => ipcRenderer.invoke('local-image:models'),
+  localImageActiveConfig: (): Promise<{ modelId: string; autoStart: boolean }> =>
+    ipcRenderer.invoke('local-image:active-config'),
+  localImageLanModels: (): Promise<LanImagePeer[]> =>
+    ipcRenderer.invoke('lan-models:image-discovered'),
+  onLocalImageLanChanged: (handler: (models: LanImagePeer[]) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, models: LanImagePeer[]) => handler(models)
+    ipcRenderer.on('lan-models:image-discovered-changed', listener)
+    return () => ipcRenderer.removeListener('lan-models:image-discovered-changed', listener)
+  },
+  localImageGenerate: (request: LocalImageGenerateRequest): Promise<LocalImageGenerateResult> =>
+    ipcRenderer.invoke('local-image:generate', request),
+  localImageCancelGenerate: (): Promise<void> => ipcRenderer.invoke('local-image:generate-cancel'),
   voiceTranscribe: (audio: unknown): Promise<unknown> =>
     ipcRenderer.invoke('home:voice-transcribe', audio),
   voiceStreamStart: (settings?: unknown): Promise<unknown> =>
@@ -134,7 +214,13 @@ contextBridge.exposeInMainWorld('imageApi', {
   },
 })
 
-contextBridge.exposeInMainWorld('macroApi', createMacroBridge(ipcRenderer))
+contextBridge.exposeInMainWorld('projectApi', {
+  resolveChat: (args: { filePath: string | null; tempChatId?: string }) =>
+    ipcRenderer.invoke('project:resolveChat', args),
+  appendChat: (args: unknown) => ipcRenderer.invoke('project:appendChat', args),
+  loadChat: (args: { projectId: string; chatId: string; limit?: number }) =>
+    ipcRenderer.invoke('project:loadChat', args),
+})
 contextBridge.exposeInMainWorld('localModels', {
   decisionReady: () => ipcRenderer.invoke('local-models:decision-ready'),
   route: (input: unknown) => ipcRenderer.invoke('local-models:route', input),

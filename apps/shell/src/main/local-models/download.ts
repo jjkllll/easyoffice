@@ -13,7 +13,6 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import {
-  LLM_CATALOG,
   chooseSource,
   isValidMirrorBase,
   modelFileUrls,
@@ -22,6 +21,7 @@ import {
   type SourceProbe,
 } from '../../../../../packages/local-models/src'
 import { downloadResumable } from '../resumable-download'
+import { activeLlmCatalog, cloudModelUrls } from './cloud-catalog'
 
 /**
  * Weight download for local LLMs. One transfer at a time (the plan's global
@@ -62,6 +62,12 @@ function modelsDirConfig(): string {
 export function llmModelsRoot(): string {
   const custom = modelsDirConfig()
   return custom ? join(custom, 'llm') : join(app.getPath('userData'), 'models', 'llm')
+}
+
+/** `<userData>/models/image`, or the folder the user chose instead (the same override as the LLM models). */
+export function imageModelsRoot(): string {
+  const custom = modelsDirConfig()
+  return custom ? join(custom, 'image') : join(app.getPath('userData'), 'models', 'image')
 }
 
 /** Persist a new model root; existing models are not moved (they stay importable). */
@@ -190,7 +196,7 @@ async function latency(url: string): Promise<number | null> {
 
 /** Reachability of both sources, for the settings page's test button. */
 export async function probeSources(spec: ModelSpec | undefined): Promise<SourceProbe> {
-  const sample = spec ?? LLM_CATALOG[0]
+  const sample = spec ?? activeLlmCatalog()[0]
   const hf = sample ? modelFileUrls(sample, 'huggingface')[0]?.url : undefined
   const ms = sample ? modelFileUrls(sample, 'modelscope')[0]?.url : undefined
   const [huggingface, modelscope] = await Promise.all([
@@ -234,11 +240,32 @@ export async function installModel(spec: ModelSpec, options: InstallOptions): Pr
   mkdirSync(dir, { recursive: true })
 
   onProgress({ kind: 'llm', modelId: spec.id, phase: 'resolving', received: 0, total: 0 })
-  const probe = await probeSources(spec)
-  const source = chooseSource(options.source, probe, {
-    modelscope: Boolean(spec.sources.modelscope),
-  })
-  const files = modelFileUrls(spec, source, options.mirrorBase)
+  /** Cloud-listed addresses (CN1/CN2/INTL1/INTL2) win over the built-in sources. */
+  const cloudUrls = cloudModelUrls(spec.id)
+  let source: DownloadSource
+  let files: Array<{ file: string; url: string; alternatives?: string[] }>
+  if (cloudUrls.length > 0) {
+    const ranked = await Promise.all(
+      cloudUrls.map(async (url) => ({
+        url,
+        latency: (await latency(url)) ?? Number.POSITIVE_INFINITY,
+      })),
+    )
+    ranked.sort((a, b) => a.latency - b.latency)
+    const ordered = ranked.map((item) => item.url)
+    const localFile =
+      spec.sources?.huggingface?.files?.[0] ??
+      spec.sources?.modelscope?.files?.[0] ??
+      `${spec.id}.gguf`
+    source = ordered[0]!.includes('modelscope.cn') ? 'modelscope' : 'huggingface'
+    files = [{ file: localFile, url: ordered[0]!, alternatives: ordered.slice(1) }]
+  } else {
+    const probe = await probeSources(spec)
+    source = chooseSource(options.source, probe, {
+      modelscope: Boolean(spec.sources.modelscope),
+    })
+    files = modelFileUrls(spec, source, options.mirrorBase)
+  }
   if (files.length === 0) throw new Error(`no download route for ${spec.id} (${source})`)
 
   const expectedTotal = Math.round(spec.weightGB * 1024 ** 3)
@@ -341,7 +368,7 @@ export async function installModel(spec: ModelSpec, options: InstallOptions): Pr
 
 /** Run one file, retrying once on the other source when the transfer fails. */
 async function downloadFile(
-  file: { file: string; url: string },
+  file: { file: string; url: string; alternatives?: string[] },
   target: string,
   options: {
     signal: AbortSignal
@@ -350,30 +377,22 @@ async function downloadFile(
     report(next: { received: number; total: number }): void
   },
 ): Promise<number> {
-  try {
-    return await downloadResumable(file.url, target, {
-      signal: options.signal,
-      baseBytes: options.base,
-      ...(options.reportedTotal > 0 ? { modelBytes: options.reportedTotal } : {}),
-      onProgress: (progress) => options.report(progress),
-    })
-  } catch (error) {
-    if (options.signal.aborted) throw error
-    // one fallback: the same file from the other side of the wall
-    const alternative = file.url.includes('modelscope.cn')
-      ? file.url.replace(/^https:\/\/modelscope\.cn\/api\/v1\/models\//, 'https://huggingface.co/')
-      : null
-    if (!alternative) throw error
-    const mapped = alternative
-      .replace(/\/repo\?Revision=master&FilePath=/, '/resolve/main/')
-      .replace(/\/repo\?Revision=master&FilePath=/, '')
-    return downloadResumable(mapped, target, {
-      signal: options.signal,
-      baseBytes: options.base,
-      ...(options.reportedTotal > 0 ? { modelBytes: options.reportedTotal } : {}),
-      onProgress: (progress) => options.report(progress),
-    })
+  const urls = [file.url, ...(file.alternatives ?? [])]
+  let lastError: unknown = new Error('no download url')
+  for (const url of urls) {
+    try {
+      return await downloadResumable(url, target, {
+        signal: options.signal,
+        baseBytes: options.base,
+        ...(options.reportedTotal > 0 ? { modelBytes: options.reportedTotal } : {}),
+        onProgress: (progress) => options.report(progress),
+      })
+    } catch (error) {
+      if (options.signal.aborted) throw error
+      lastError = error
+    }
   }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError))
 }
 
 /** Free space on the volume that holds the model folder, in GB. */

@@ -1,7 +1,7 @@
 {
   "name": "@easyoffice/shell",
   "productName": "EasyOffice",
-  "version": "0.3.7",
+  "version": "0.3.10",
   "license": "Apache-2.0",
   "homepage": "https://example.com/easyoffice",
   "private": true,
@@ -46,6 +46,7 @@
     "electron-vite": "^5.0.0",
     "jszip": "^3.10.1",
     "officecrypto-tool": "^0.0.19",
+    "qrcode-generator": "^2.0.4",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "typescript": "^5.9.3",

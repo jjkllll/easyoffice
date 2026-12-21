@@ -18,8 +18,16 @@ import {
   isUpdateWindowOpen,
   pushUpdateState,
   setUpdateParentWindow,
+  setUpdateStateQuietly,
   showUpdateWindow,
 } from './update-window'
+import {
+  cachedUpdatePolicy,
+  fetchUpdatePolicy,
+  shouldForceUpdate,
+  updateServiceBaseUrl,
+  updateSiteBaseUrl,
+} from './update-policy'
 
 /**
  * Full-package auto-update over the generic provider (Azure CDN).
@@ -60,6 +68,9 @@ const tUpd = createI18n({
     updUpToDate: '已是最新版本（{version}）。',
     updCheckFailed: '无法检查更新，请检查网络后重试。',
     updOpenDownload: '前往下载页面',
+    updSkip: '跳过此版本',
+    updForcedReady: '更新已下载，关闭应用时将自动安装',
+    updForcedFailed: '自动更新失败，请前往下载页面手动安装。',
   },
   en: {
     updTitle: 'Software Update',
@@ -77,6 +88,10 @@ const tUpd = createI18n({
     updUpToDate: "You're up to date (version {version}).",
     updCheckFailed: "Couldn't check for updates. Check your network and try again.",
     updOpenDownload: 'Open Download Page',
+    updSkip: 'Skip this version',
+    updForcedReady: 'Update downloaded. It will install automatically when you quit the app.',
+    updForcedFailed:
+      'Automatic update failed. Please download the latest version from the download page and install it manually.',
   },
   vi: {
     updTitle: 'Cập nhật phần mềm',
@@ -94,6 +109,10 @@ const tUpd = createI18n({
     updUpToDate: 'Bạn đang sử dụng phiên bản mới nhất (phiên bản {version}).',
     updCheckFailed: 'Không thể kiểm tra bản cập nhật. Kiểm tra mạng của bạn và thử lại.',
     updOpenDownload: 'Mở trang tải xuống',
+    updSkip: 'Skip this version',
+    updForcedReady: 'Update downloaded. It will install automatically when you quit the app.',
+    updForcedFailed:
+      'Automatic update failed. Please download the latest version from the download page and install it manually.',
   },
   tr: {
     updTitle: 'Yazılım Güncellemesi',
@@ -111,6 +130,10 @@ const tUpd = createI18n({
     updUpToDate: 'Güncel sürümü kullanıyorsunuz (sürüm {version}).',
     updCheckFailed: 'Güncellemeler denetlenemedi. Ağ bağlantınızı kontrol edip yeniden deneyin.',
     updOpenDownload: 'İndirme Sayfasını Aç',
+    updSkip: 'Skip this version',
+    updForcedReady: 'Update downloaded. It will install automatically when you quit the app.',
+    updForcedFailed:
+      'Automatic update failed. Please download the latest version from the download page and install it manually.',
   },
   hu: {
     updTitle: 'Szoftverfrissítés',
@@ -129,6 +152,10 @@ const tUpd = createI18n({
     updCheckFailed:
       'Nem sikerült ellenőrizni a frissítéseket. Ellenőrizd a hálózatot, és próbáld újra.',
     updOpenDownload: 'Letöltési oldal megnyitása',
+    updSkip: 'Skip this version',
+    updForcedReady: 'Update downloaded. It will install automatically when you quit the app.',
+    updForcedFailed:
+      'Automatic update failed. Please download the latest version from the download page and install it manually.',
   },
   ja: {
     updTitle: 'ソフトウェアアップデート',
@@ -146,6 +173,10 @@ const tUpd = createI18n({
     updUpToDate: '最新の状態です（バージョン {version}）。',
     updCheckFailed: '更新を確認できませんでした。ネットワークを確認して再試行してください。',
     updOpenDownload: 'ダウンロードページを開く',
+    updSkip: 'Skip this version',
+    updForcedReady: 'Update downloaded. It will install automatically when you quit the app.',
+    updForcedFailed:
+      'Automatic update failed. Please download the latest version from the download page and install it manually.',
   },
   ko: {
     updTitle: '소프트웨어 업데이트',
@@ -163,6 +194,10 @@ const tUpd = createI18n({
     updUpToDate: '최신 버전입니다 (버전 {version}).',
     updCheckFailed: '업데이트를 확인할 수 없습니다. 네트워크를 확인한 후 다시 시도하세요.',
     updOpenDownload: '다운로드 페이지 열기',
+    updSkip: 'Skip this version',
+    updForcedReady: 'Update downloaded. It will install automatically when you quit the app.',
+    updForcedFailed:
+      'Automatic update failed. Please download the latest version from the download page and install it manually.',
   },
   fr: {
     updTitle: 'Mise à jour logicielle',
@@ -181,6 +216,10 @@ const tUpd = createI18n({
     updCheckFailed:
       'Impossible de rechercher les mises à jour. Vérifiez votre réseau et réessayez.',
     updOpenDownload: 'Ouvrir la page de téléchargement',
+    updSkip: 'Skip this version',
+    updForcedReady: 'Update downloaded. It will install automatically when you quit the app.',
+    updForcedFailed:
+      'Automatic update failed. Please download the latest version from the download page and install it manually.',
   },
   de: {
     updTitle: 'Softwareaktualisierung',
@@ -200,6 +239,10 @@ const tUpd = createI18n({
     updCheckFailed:
       'Updates konnten nicht geprüft werden. Prüfen Sie Ihre Netzwerkverbindung und versuchen Sie es erneut.',
     updOpenDownload: 'Download-Seite öffnen',
+    updSkip: 'Skip this version',
+    updForcedReady: 'Update downloaded. It will install automatically when you quit the app.',
+    updForcedFailed:
+      'Automatic update failed. Please download the latest version from the download page and install it manually.',
   },
   es: {
     updTitle: 'Actualización de software',
@@ -217,6 +260,10 @@ const tUpd = createI18n({
     updUpToDate: 'Está actualizado (versión {version}).',
     updCheckFailed: 'No se pudo buscar actualizaciones. Compruebe su red e inténtelo de nuevo.',
     updOpenDownload: 'Abrir página de descargas',
+    updSkip: 'Skip this version',
+    updForcedReady: 'Update downloaded. It will install automatically when you quit the app.',
+    updForcedFailed:
+      'Automatic update failed. Please download the latest version from the download page and install it manually.',
   },
   th: {
     updTitle: 'อัปเดตซอฟต์แวร์',
@@ -233,6 +280,10 @@ const tUpd = createI18n({
     updUpToDate: 'คุณใช้เวอร์ชันล่าสุดแล้ว (เวอร์ชัน {version})',
     updCheckFailed: 'ไม่สามารถตรวจหาการอัปเดตได้ โปรดตรวจสอบเครือข่ายแล้วลองอีกครั้ง',
     updOpenDownload: 'เปิดหน้าดาวน์โหลด',
+    updSkip: 'Skip this version',
+    updForcedReady: 'Update downloaded. It will install automatically when you quit the app.',
+    updForcedFailed:
+      'Automatic update failed. Please download the latest version from the download page and install it manually.',
   },
   id: {
     updTitle: 'Pembaruan Perangkat Lunak',
@@ -250,6 +301,10 @@ const tUpd = createI18n({
     updUpToDate: 'Sudah versi terbaru (versi {version}).',
     updCheckFailed: 'Tidak dapat memeriksa pembaruan. Periksa jaringan Anda dan coba lagi.',
     updOpenDownload: 'Buka Halaman Unduhan',
+    updSkip: 'Skip this version',
+    updForcedReady: 'Update downloaded. It will install automatically when you quit the app.',
+    updForcedFailed:
+      'Automatic update failed. Please download the latest version from the download page and install it manually.',
   },
   ru: {
     updTitle: 'Обновление программы',
@@ -267,6 +322,10 @@ const tUpd = createI18n({
     updUpToDate: 'У вас последняя версия ({version}).',
     updCheckFailed: 'Не удалось проверить обновления. Проверьте сеть и повторите попытку.',
     updOpenDownload: 'Открыть страницу загрузки',
+    updSkip: 'Skip this version',
+    updForcedReady: 'Update downloaded. It will install automatically when you quit the app.',
+    updForcedFailed:
+      'Automatic update failed. Please download the latest version from the download page and install it manually.',
   },
   ar: {
     updTitle: 'تحديث البرنامج',
@@ -282,6 +341,10 @@ const tUpd = createI18n({
     updUpToDate: 'أنت على أحدث إصدار (الإصدار {version}).',
     updCheckFailed: 'تعذر التحقق من التحديثات. تحقق من الشبكة وحاول مرة أخرى.',
     updOpenDownload: 'فتح صفحة التنزيل',
+    updSkip: 'Skip this version',
+    updForcedReady: 'Update downloaded. It will install automatically when you quit the app.',
+    updForcedFailed:
+      'Automatic update failed. Please download the latest version from the download page and install it manually.',
   },
   pt: {
     updTitle: 'Atualização de Software',
@@ -299,6 +362,10 @@ const tUpd = createI18n({
     updUpToDate: 'Você está atualizado (versão {version}).',
     updCheckFailed: 'Não foi possível procurar atualizações. Verifique sua rede e tente novamente.',
     updOpenDownload: 'Abrir página de download',
+    updSkip: 'Skip this version',
+    updForcedReady: 'Update downloaded. It will install automatically when you quit the app.',
+    updForcedFailed:
+      'Automatic update failed. Please download the latest version from the download page and install it manually.',
   },
   it: {
     updTitle: 'Aggiornamento software',
@@ -316,6 +383,10 @@ const tUpd = createI18n({
     updUpToDate: 'Sei aggiornato (versione {version}).',
     updCheckFailed: 'Impossibile controllare gli aggiornamenti. Verifica la rete e riprova.',
     updOpenDownload: 'Apri pagina di download',
+    updSkip: 'Skip this version',
+    updForcedReady: 'Update downloaded. It will install automatically when you quit the app.',
+    updForcedFailed:
+      'Automatic update failed. Please download the latest version from the download page and install it manually.',
   },
   pl: {
     updTitle: 'Aktualizacja oprogramowania',
@@ -333,6 +404,10 @@ const tUpd = createI18n({
     updUpToDate: 'Masz aktualną wersję ({version}).',
     updCheckFailed: 'Nie udało się sprawdzić aktualizacji. Sprawdź sieć i spróbuj ponownie.',
     updOpenDownload: 'Otwórz stronę pobierania',
+    updSkip: 'Skip this version',
+    updForcedReady: 'Update downloaded. It will install automatically when you quit the app.',
+    updForcedFailed:
+      'Automatic update failed. Please download the latest version from the download page and install it manually.',
   },
   cs: {
     updTitle: 'Aktualizace softwaru',
@@ -350,6 +425,10 @@ const tUpd = createI18n({
     updUpToDate: 'Máte aktuální verzi ({version}).',
     updCheckFailed: 'Aktualizace se nepodařilo zkontrolovat. Zkontrolujte síť a zkuste to znovu.',
     updOpenDownload: 'Otevřít stránku pro stažení',
+    updSkip: 'Skip this version',
+    updForcedReady: 'Update downloaded. It will install automatically when you quit the app.',
+    updForcedFailed:
+      'Automatic update failed. Please download the latest version from the download page and install it manually.',
   },
   nl: {
     updTitle: 'Software-update',
@@ -368,6 +447,10 @@ const tUpd = createI18n({
     updCheckFailed:
       'Kan niet controleren op updates. Controleer uw netwerk en probeer het opnieuw.',
     updOpenDownload: 'Downloadpagina openen',
+    updSkip: 'Skip this version',
+    updForcedReady: 'Update downloaded. It will install automatically when you quit the app.',
+    updForcedFailed:
+      'Automatic update failed. Please download the latest version from the download page and install it manually.',
   },
   ms: {
     updTitle: 'Kemas Kini Perisian',
@@ -385,6 +468,10 @@ const tUpd = createI18n({
     updUpToDate: 'Anda menggunakan versi terkini (versi {version}).',
     updCheckFailed: 'Tidak dapat menyemak kemas kini. Semak rangkaian anda dan cuba lagi.',
     updOpenDownload: 'Buka Halaman Muat Turun',
+    updSkip: 'Skip this version',
+    updForcedReady: 'Update downloaded. It will install automatically when you quit the app.',
+    updForcedFailed:
+      'Automatic update failed. Please download the latest version from the download page and install it manually.',
   },
   he: {
     updTitle: 'עדכון תוכנה',
@@ -400,6 +487,10 @@ const tUpd = createI18n({
     updUpToDate: 'הגרסה שלך עדכנית (גרסה {version}).',
     updCheckFailed: 'לא ניתן לבדוק עדכונים. בדקו את הרשת ונסו שוב.',
     updOpenDownload: 'פתח את דף ההורדות',
+    updSkip: 'Skip this version',
+    updForcedReady: 'Update downloaded. It will install automatically when you quit the app.',
+    updForcedFailed:
+      'Automatic update failed. Please download the latest version from the download page and install it manually.',
   },
   hi: {
     updTitle: 'सॉफ़्टवेयर अपडेट',
@@ -417,6 +508,10 @@ const tUpd = createI18n({
     updUpToDate: 'आप अपडेटेड हैं (संस्करण {version}).',
     updCheckFailed: 'अपडेट जांच नहीं हो सकी। अपना नेटवर्क जांचें और फिर से प्रयास करें।',
     updOpenDownload: 'डाउनलोड पृष्ठ खोलें',
+    updSkip: 'Skip this version',
+    updForcedReady: 'Update downloaded. It will install automatically when you quit the app.',
+    updForcedFailed:
+      'Automatic update failed. Please download the latest version from the download page and install it manually.',
   },
   'zh-TW': {
     updTitle: '軟體更新',
@@ -432,6 +527,9 @@ const tUpd = createI18n({
     updUpToDate: '已是最新版本（{version}）。',
     updCheckFailed: '無法檢查更新，請檢查網路後重試。',
     updOpenDownload: '前往下載頁面',
+    updSkip: '跳過此版本',
+    updForcedReady: '更新已下載，關閉應用程式時將自動安裝',
+    updForcedFailed: '自動更新失敗，請前往下載頁面手動安裝。',
   },
 })
 
@@ -448,7 +546,14 @@ const MANUAL_FALLBACK_AFTER = 2
 // and signing track, so a stable/legacy-track user could land on the wrong
 // build. Preferred is the CDN installer derived from the user's own update
 // feed (see manualDownloadUrlFor), which matches channel, track, and arch.
-const DOWNLOAD_PAGE_URL = 'https://example.com/easyoffice/releases/latest'
+// Temporary site address (jjkllll.top); the packaged build bakes the real one
+// through electron-builder extraMetadata.easyofficeService.siteUrl.
+const DOWNLOAD_PAGE_URL = 'https://eo.jjkllll.top/'
+
+function downloadPageUrl(): string {
+  const site = updateSiteBaseUrl()
+  return site ? `${site}/` : DOWNLOAD_PAGE_URL
+}
 
 /// Trusted HTTPS base URL baked into resources/app-update.yml. Manual download
 /// links are always rebuilt from this base rather than trusting URLs supplied
@@ -557,6 +662,16 @@ let updaterActive = false
 // dialog button, a channel switch — opens the update card instead.
 let quietCheck = false
 
+// server-pushed update policy (GET /api/updates/policy); absent in builds
+// without a baked service URL, in which case the legacy feed-only flow runs
+let forcedByPolicy = false
+let policyPushEnabled = true
+let policyNotes = ''
+let policyDeviceId: () => string = () => ''
+let skippedVersionGetter: () => string | null = () => null
+let skippedVersionSetter: (version: string | null) => void = () => {}
+let channelForPolicy: UpdateChannel = 'stable'
+
 function log(...args: unknown[]): void {
   console.log('[updater]', ...args)
 }
@@ -575,6 +690,9 @@ function uiStrings(): UpdateUiStrings {
     retry: tUpd(lang, 'updRetry'),
     manualDesc: tUpd(lang, 'updManual'),
     openDownload: tUpd(lang, 'updOpenDownload'),
+    skip: tUpd(lang, 'updSkip'),
+    forcedReady: tUpd(lang, 'updForcedReady'),
+    forcedFailed: tUpd(lang, 'updForcedFailed'),
   }
 }
 
@@ -589,17 +707,59 @@ function initialState(version: string): UpdateUiState {
   }
 }
 
+/** electron-updater's releaseNotes is a string or a list of per-locale notes. */
+function releaseNotesText(info: UpdateInfo): string {
+  const raw = info.releaseNotes
+  if (typeof raw === 'string') return raw.trim()
+  if (Array.isArray(raw)) {
+    return raw
+      .map((entry) => (typeof entry?.note === 'string' ? entry.note.trim() : ''))
+      .filter(Boolean)
+      .join('\n')
+  }
+  return ''
+}
+
+async function refreshUpdatePolicy(channel: UpdateChannel): Promise<void> {
+  if (!updateServiceBaseUrl()) return
+  forcedByPolicy = false
+  policyPushEnabled = true
+  policyNotes = ''
+  const current = app.getVersion()
+  const fresh = await fetchUpdatePolicy({
+    channel,
+    deviceId: policyDeviceId(),
+    currentVersion: current,
+  })
+  const policy = fresh ?? cachedUpdatePolicy(channel)
+  if (!policy) return
+  forcedByPolicy = shouldForceUpdate(policy, current)
+  policyPushEnabled = policy.push.enabled
+  policyNotes = policy.push.notes
+  log(
+    'policy:',
+    JSON.stringify({ channel, latest: policy.push.latestVersion, forced: forcedByPolicy }),
+  )
+}
+
 export function applyUpdateChannel(channel: UpdateChannel): void {
   if (!updaterActive) return
   resetDownloadFlow?.()
   // the user asked for this channel: it gets the card, not a quiet download
   quietCheck = false
+  channelForPolicy = channel
   autoUpdater.channel = CHANNEL_FEED[channel]
   // the channel setter unconditionally flips allowDowngrade to true; force it
   // back off since a beta user switching to stable must not downgrade
   autoUpdater.allowDowngrade = false
   log('channel switched:', channel)
-  autoUpdater.checkForUpdates().catch((err) => log('check failed:', err?.message ?? err))
+  if (updateServiceBaseUrl()) {
+    void refreshUpdatePolicy(channel).finally(() => {
+      autoUpdater.checkForUpdates().catch((err) => log('check failed:', err?.message ?? err))
+    })
+  } else {
+    autoUpdater.checkForUpdates().catch((err) => log('check failed:', err?.message ?? err))
+  }
 }
 
 /** User-triggered check (Help > Check for Updates… / the About dialog button).
@@ -627,12 +787,15 @@ export async function checkForUpdatesNow(): Promise<void> {
         defaultId: 0,
         cancelId: 0,
       })
-      if (response === 1) void shell.openExternal(DOWNLOAD_PAGE_URL)
+      if (response === 1) void shell.openExternal(downloadPageUrl())
       return
     }
     dismissedVersion = null
     // the user asked for it: the card, not a quiet download
     quietCheck = false
+    // an explicit check clears a previous "skip this version"
+    skippedVersionSetter(null)
+    if (updateServiceBaseUrl()) await refreshUpdatePolicy(channelForPolicy)
     let result
     try {
       result = await autoUpdater.checkForUpdates()
@@ -673,10 +836,19 @@ export function initAutoUpdater(
   /** Settings › "Install updates silently" (off by default): a background check
    *  downloads the package quietly and installs it on quit instead of opening the card */
   silentInstallEnabled: () => boolean = () => false,
+  /** install/device id used for server rollout bucketing */
+  deviceId: () => string = () => '',
+  /** persisted "skip this version" (exact version only) */
+  getSkippedVersion: () => string | null = () => null,
+  setSkippedVersion: (version: string | null) => void = () => {},
 ): void {
   if (started) return
   started = true
   setUpdateParentWindow(getWindow)
+  policyDeviceId = deviceId
+  skippedVersionGetter = getSkippedVersion
+  skippedVersionSetter = setSkippedVersion
+  channelForPolicy = initialChannel
 
   // dev preview of the update window with a simulated download
   if (!app.isPackaged && process.env.EASYOFFICE_FAKE_UPDATE) {
@@ -771,6 +943,9 @@ export function initAutoUpdater(
     downloadInFlight = false
     phase = 'available'
     percent = 0
+    forcedByPolicy = false
+    policyPushEnabled = true
+    policyNotes = ''
     clearUpdateState()
   }
 
@@ -802,7 +977,13 @@ export function initAutoUpdater(
       closeUpdateWindow()
     },
     onOpenDownload: () => {
-      void shell.openExternal(manualDownloadUrl ?? DOWNLOAD_PAGE_URL)
+      void shell.openExternal(manualDownloadUrl ?? downloadPageUrl())
+    },
+    onSkip: () => {
+      if (latestSeenVersion === null) return
+      skippedVersionSetter(latestSeenVersion)
+      dismissedVersion = latestSeenVersion
+      closeUpdateWindow()
     },
   }
 
@@ -814,7 +995,13 @@ export function initAutoUpdater(
   })
 
   autoUpdater.on('update-available', (info: UpdateInfo) => {
-    if (info.version === dismissedVersion) return
+    const forced = forcedByPolicy
+    if (!forced && info.version === dismissedVersion) return
+    if (!forced && info.version === skippedVersionGetter()) {
+      log('update available:', info.version, 'skipped by the user for this version')
+      return
+    }
+    const notes = policyNotes || releaseNotesText(info)
     const sameVersionRecheck = info.version === latestSeenVersion
     // progress/downloaded/error events carry no version, so a newer release
     // landing while the previous one is downloading or already downloaded
@@ -826,7 +1013,11 @@ export function initAutoUpdater(
       // (a background recheck stays quiet)
       if (manualCheckInFlight && !isUpdateWindowOpen()) {
         const version = latestSeenVersion ?? info.version
-        showUpdateWindow(getWindow(), { ...initialState(version), phase, percent }, actions)
+        showUpdateWindow(
+          getWindow(),
+          { ...initialState(version), phase, percent, forced, ...(notes ? { notes } : {}) },
+          actions,
+        )
       }
       return
     }
@@ -837,13 +1028,21 @@ export function initAutoUpdater(
     }
     latestSeenVersion = info.version
     manualDownloadUrl = manualDownloadUrlFor(info)
-    log('update available:', info.version)
-    if (quietCheck && silentInstallEnabled() && !isLinuxDeb) {
+    log('update available:', info.version, forced ? '(forced)' : '')
+    if (quietCheck && (forced || (silentInstallEnabled() && !isLinuxDeb))) {
       // quiet path: no card, the package downloads in the background and the
       // app installs it when it quits (easyoffice#2389). Not for a deb: its
       // install is the pkexec-backed `dpkg -i` that only the explicit
       // "Restart to install" button may start, so a silent download with no
       // card would leave the package sitting there uninstalled
+      if (forced) {
+        // publish the state (for Settings → About) without opening a window
+        setUpdateStateQuietly({
+          ...initialState(info.version),
+          forced: true,
+          ...(notes ? { notes } : {}),
+        })
+      }
       startDownload()
       return
     }
@@ -852,7 +1051,11 @@ export function initAutoUpdater(
     // in-progress download or a terminal 'manual' fallback back to the
     // "Update Now" offer
     if (sameVersionRecheck && isUpdateWindowOpen()) return
-    showUpdateWindow(getWindow(), { ...initialState(info.version), phase, percent }, actions)
+    showUpdateWindow(
+      getWindow(),
+      { ...initialState(info.version), phase, percent, forced, ...(notes ? { notes } : {}) },
+      actions,
+    )
   })
 
   autoUpdater.on('download-progress', (progress) => {
@@ -874,16 +1077,40 @@ export function initAutoUpdater(
     setPhase({ phase: 'downloaded', percent: 100 })
   })
 
-  const check = (): void => {
-    // turned off: only an explicit check (Help › Check for Updates…, a channel switch) asks the feed
-    if (!autoCheckEnabled()) return
-    // a background check is quiet: the package downloads in the background and
-    // the app installs it when it quits (easyoffice#2389)
-    quietCheck = true
-    autoUpdater.checkForUpdates().catch((err) => log('check failed:', err?.message ?? err))
+  // Period comes from the server policy (default 4h). A forced update still
+  // checks when the user turned automatic checks off: that is the fallback.
+  const scheduleNextCheck = (): void => {
+    const hours = cachedUpdatePolicy(channelForPolicy)?.push.checkIntervalHours
+    const interval = (hours && hours >= 1 ? hours : 4) * 60 * 60 * 1000
+    setTimeout(runBackgroundCheck, interval)
   }
-  setTimeout(check, FIRST_CHECK_DELAY_MS)
-  setInterval(check, RECHECK_INTERVAL_MS)
+  const runBackgroundCheck = (): void => {
+    if (updateServiceBaseUrl()) {
+      void refreshUpdatePolicy(channelForPolicy).then(() => {
+        if (!forcedByPolicy) {
+          // turned off: only an explicit check asks the feed
+          if (!autoCheckEnabled() || !policyPushEnabled) {
+            scheduleNextCheck()
+            return
+          }
+        }
+        // a background check is quiet: the package downloads in the background
+        // and the app installs it when it quits (easyoffice#2389)
+        quietCheck = true
+        autoUpdater.checkForUpdates().catch((err) => log('check failed:', err?.message ?? err))
+        scheduleNextCheck()
+      })
+    } else {
+      if (!autoCheckEnabled()) {
+        scheduleNextCheck()
+        return
+      }
+      quietCheck = true
+      autoUpdater.checkForUpdates().catch((err) => log('check failed:', err?.message ?? err))
+      scheduleNextCheck()
+    }
+  }
+  setTimeout(runBackgroundCheck, FIRST_CHECK_DELAY_MS)
 }
 
 /** unpacked-run simulation: real window + IPC, fake download that completes */

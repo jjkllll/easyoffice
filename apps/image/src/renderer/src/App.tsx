@@ -26,6 +26,7 @@ import { SignatureDialog } from './SignatureDialog'
 import { placeSignature } from './signature'
 import { FileTabMenu } from '@easyoffice/ui'
 import { ImageAiPanel } from './AiPanel'
+import { GenerateDialog, normalizeGenerateSize, readGenerateSize } from './GenerateDialog'
 import type { ImageSkillHost } from './ai-skill'
 import {
   drawStroke,
@@ -71,7 +72,6 @@ import {
   ExportDialog,
   NewCanvasDialog,
   PropertiesDialog,
-  SizeDialog,
   type ExportChoice,
 } from './dialogs'
 import {
@@ -85,7 +85,8 @@ import { Icon } from './icons'
 import { TABS, ribbonGroups, type RibbonContext, type TabName } from './ribbon'
 import { IMAGE_COMMANDS, IMAGE_COMMAND_IDS } from './ai/commands'
 import { clampZoom, fitScale, zoomPercent, zoomStep } from './viewport'
-import { defaultQuality, extensionFor, suggestName } from './export'
+import { defaultQuality, extensionFor, suggestName, type ExportFormat } from './export'
+import { formatFromFileName } from './size-dialog'
 
 interface Opened {
   path: string
@@ -102,6 +103,7 @@ function dataUrlBytes(dataUrl: string): Uint8Array {
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
   return bytes
 }
+
 
 /** One undoable state of the document (parameters only, never pixels). */
 export interface DocSnapshot {
@@ -195,9 +197,19 @@ export function App(): React.JSX.Element {
    */
   const preAdjustRef = useRef<AdjustParams | null>(null)
   const preFilterRef = useRef<{ preset: string; strength: number } | null>(null)
+  /** baseline docOps / live docOps of an in-flight 图片尺寸 resize preview */
+  const preSizeOpsRef = useRef<Op[] | null>(null)
+  const liveSizeOpsRef = useRef<Op[] | null>(null)
   const [zoom, setZoom] = useState(1)
   const [dialog, setDialog] = useState<
-    'export' | 'size' | 'batch' | 'shortcuts' | 'signature' | 'newCanvas' | 'properties' | null
+    | 'export'
+    | 'batch'
+    | 'shortcuts'
+    | 'signature'
+    | 'newCanvas'
+    | 'properties'
+    | 'generate'
+    | null
   >(null)
   /** the live slider values; merged into the render as one op */
   const [adjust, setAdjust] = useState<AdjustParams>({ ...NEUTRAL })
@@ -1648,6 +1660,69 @@ export function App(): React.JSX.Element {
     if (saved) pushHistory(`导出 ${choice.format.toUpperCase()}（${formatBytes(saved.size)}）`)
   }
 
+  /** Live preview of a whole-canvas resize; no undo row until commitImageSize. */
+  const previewImageSize = useCallback(
+    (width: number, height: number) => {
+      if (!source) return
+      const base = preSizeOpsRef.current ?? committedRef.current.docOps
+      const baseSize = sizeAfter(sourceSize, base)
+      const nextWidth = Math.max(1, Math.round(width))
+      const nextHeight = Math.max(1, Math.round(height))
+      if (nextWidth === baseSize.width && nextHeight === baseSize.height) {
+        // back at the baseline: the gesture is now a no-op until it changes again
+        liveSizeOpsRef.current = base
+        if (preSizeOpsRef.current) setDocOps(base)
+        return
+      }
+      preSizeOpsRef.current = base
+      const next: Op[] = [...base, { kind: 'resize', width: nextWidth, height: nextHeight }]
+      liveSizeOpsRef.current = next
+      setInteracting(true)
+      setDocOps(next)
+    },
+    [source, sourceSize],
+  )
+
+  /** Settle the live 图片尺寸 preview as one undoable whole-canvas step. */
+  const commitImageSize = useCallback(() => {
+    const base = preSizeOpsRef.current
+    if (!base) return
+    preSizeOpsRef.current = null
+    setInteracting(false)
+    const live = liveSizeOpsRef.current ?? base
+    liveSizeOpsRef.current = null
+    if (live === base) {
+      setDocOps(base)
+      return
+    }
+    pushUndo({ ...committedRef.current, docOps: base })
+    setRedoStack([])
+    committedRef.current = { ...committedRef.current, docOps: live }
+    setDocOps(live)
+    const settled = sizeAfter(sourceSize, live)
+    pushHistory(`图片尺寸 ${settled.width}×${settled.height}`)
+  }, [pushHistory, pushUndo, sourceSize])
+
+  /** Quarter-turn the whole canvas right away; a size preview in flight settles first. */
+  const rotateImageSize = useCallback(
+    (turns: 1 | 2 | 3) => {
+      commitImageSize()
+      applyOp({ kind: 'rotate', turns })
+    },
+    [applyOp, commitImageSize],
+  )
+
+  /** The output format follows the select live; export inherits it. */
+  const chooseImageSizeFormat = useCallback((format: ExportFormat) => {
+    setExportChoice({
+      format,
+      quality: defaultQuality(format),
+      maxSide: undefined,
+      targetBytes: undefined,
+      background: '#ffffff',
+    })
+  }, [])
+
   const ribbonCtxRef = useRef<RibbonContext | null>(null)
   /**
    * Unsaved edits: the close prompt needs to know whether anything was done to
@@ -1766,6 +1841,29 @@ export function App(): React.JSX.Element {
         request.background ?? '',
       )
       return `新建画布 ${resolved.width} × ${resolved.height}（${request.width}×${request.height} ${unit} @${dpi}dpi）`
+    },
+    generate: async (request) => {
+      const fallback = readGenerateSize()
+      const width = Number.isFinite(Number(request.width)) ? Number(request.width) : fallback.width
+      const height = Number.isFinite(Number(request.height))
+        ? Number(request.height)
+        : fallback.height
+      const size = normalizeGenerateSize(width, height)
+      const result = await window.imageApi.localImageGenerate({
+        prompt: request.prompt,
+        ...(request.negativePrompt ? { negativePrompt: request.negativePrompt } : {}),
+        width: size.width,
+        height: size.height,
+        ...(request.steps !== undefined ? { steps: request.steps } : {}),
+      })
+      const base64 = result.dataUrl.slice(result.dataUrl.indexOf(',') + 1)
+      await load({
+        path: '',
+        name: `AI生图-${Date.now()}.png`,
+        dataUrl: result.dataUrl,
+        size: Math.floor((base64.length * 3) / 4),
+      })
+      return `已用本地模型 ${result.modelId} 生成 ${result.width}×${result.height} 图片并打开`
     },
     layers: () => {
       const rows: Array<{
@@ -1972,8 +2070,7 @@ export function App(): React.JSX.Element {
     showImagePanel: () => setSideTab('image'),
     newCanvas: () => setDialog('newCanvas'),
     properties: () => setDialog('properties'),
-    regionGenerate: () =>
-      setStatus('框选生图：接口已预留，本地生图模型尚未接入（设置 → 本地模型 里可见该项）'),
+    generateImage: () => setDialog('generate'),
 
     layer: (action) => {
       switch (action) {
@@ -2043,7 +2140,10 @@ export function App(): React.JSX.Element {
     crop: startCrop,
     rotate,
     flip,
-    imageSize: () => setDialog('size'),
+    imageSize: () => {
+      setSideTab('mark')
+      openMarkSection('size')
+    },
     actualSize: () => setZoom(1),
     fit,
     zoomIn: () => setZoom((current) => zoomStep(current, 1)),
@@ -2188,12 +2288,16 @@ export function App(): React.JSX.Element {
 
       <div className="image-main">
         {aiOpen && (
-          <ImageAiPanel
-            onClose={() => setAiOpen(false)}
-            host={aiHost}
-            preset={aiPreset}
-            onPresetConsumed={() => setAiPreset(null)}
-          />
+          <div className="ai-dock">
+            <ImageAiPanel
+              onClose={() => setAiOpen(false)}
+              host={aiHost}
+              preset={aiPreset}
+              onPresetConsumed={() => setAiPreset(null)}
+              filePath={file?.path ?? null}
+              onGenerateImage={() => setDialog('generate')}
+            />
+          </div>
         )}
         <div
           className="image-stage"
@@ -2378,6 +2482,14 @@ export function App(): React.JSX.Element {
               onCropSelectAll={() =>
                 setCropRect({ x: 0, y: 0, width: docSize.width, height: docSize.height })
               }
+              imageSize={{
+                size: docSize,
+                initialFormat: formatFromFileName(file?.name, exportChoice.format),
+                onPreview: previewImageSize,
+                onCommit: commitImageSize,
+                onRotate: rotateImageSize,
+                onFormat: chooseImageSizeFormat,
+              }}
               cutout={{
                 onCutoutColor: cutoutByColor,
                 onPick: () => setPicking(true),
@@ -2512,17 +2624,16 @@ export function App(): React.JSX.Element {
         />
       )}
 
-      {dialog === 'size' && (
-        <SizeDialog
-          title="图片大小"
-          size={docSize}
-          onCancel={() => setDialog(null)}
-          onApply={(next) => {
+      {dialog === 'generate' && (
+        <GenerateDialog
+          onClose={() => setDialog(null)}
+          onGenerated={(image) => {
             setDialog(null)
-            applyOp({ kind: 'resize', width: next.width, height: next.height })
+            void load({ path: '', name: image.name, dataUrl: image.dataUrl, size: image.size })
           }}
         />
       )}
+
     </div>
   )
 }

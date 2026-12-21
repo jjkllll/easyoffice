@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { Dropdown } from '@easyoffice/ui'
 import {
   VOICE_CLOUD_MODELS,
-  findVoiceModel,
   normalizeAiVoiceSettings,
   voiceModelSelectable,
   type AiSettings,
@@ -162,10 +161,13 @@ export function VoiceSettingsPane(): React.JSX.Element {
     streaming: labels.modeStreaming,
     whole: labels.modeWhole,
   }
-  const selectedModel = findVoiceModel(voice.local.modelId)
+  const voiceItems = catalog?.items ?? []
+  const findVoice = (id: string | null | undefined): VoiceModelMeta | null =>
+    voiceItems.find((model) => model.id === id) ?? null
+  const selectedModel = findVoice(voice.local.modelId)
   const installedModels = (catalog?.models ?? [])
     .filter((state) => state.installed)
-    .map((state) => findVoiceModel(state.id))
+    .map((state) => findVoice(state.id))
     .filter(
       (model): model is VoiceModelMeta =>
         model !== null && voiceModelSelectable(model) && model.runtime === voice.local.runtime,

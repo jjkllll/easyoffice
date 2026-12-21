@@ -14,6 +14,7 @@ const progressText = el('progress-text')
 const percentText = el('percent')
 const action = el('action') as HTMLButtonElement
 const later = el('later') as HTMLButtonElement
+const skip = el('skip') as HTMLButtonElement
 
 let phase: UpdateUiState['phase'] = 'available'
 
@@ -27,18 +28,22 @@ function render(state: UpdateUiState): void {
   verCurrent.textContent = `v${state.currentVersion}`
   verNew.textContent = `v${state.version}`
   later.textContent = s.later
+  skip.textContent = s.skip ?? ''
+  // skip only makes sense for a normal (non-forced) update that is on offer
+  skip.style.display = s.skip && !state.forced && state.phase === 'available' ? '' : 'none'
 
   desc.classList.toggle('error', state.phase === 'error' || state.phase === 'manual')
+  const notes = state.notes?.trim() || ''
 
   switch (state.phase) {
     case 'available':
-      desc.textContent = s.desc
+      desc.textContent = notes || s.desc
       progress.style.display = 'none'
       action.style.display = ''
       action.textContent = s.download
       break
     case 'downloading': {
-      desc.textContent = s.desc
+      desc.textContent = notes || s.desc
       progress.style.display = 'flex'
       action.style.display = 'none'
       const pct = Math.max(0, Math.min(100, Math.round(state.percent)))
@@ -48,7 +53,7 @@ function render(state: UpdateUiState): void {
       break
     }
     case 'downloaded':
-      desc.textContent = s.desc
+      desc.textContent = state.forced && s.forcedReady ? s.forcedReady : notes || s.desc
       progress.style.display = 'none'
       action.style.display = ''
       action.textContent = s.install
@@ -60,7 +65,7 @@ function render(state: UpdateUiState): void {
       action.textContent = s.retry
       break
     case 'manual':
-      desc.textContent = s.manualDesc
+      desc.textContent = state.forced && s.forcedFailed ? s.forcedFailed : s.manualDesc
       progress.style.display = 'none'
       action.style.display = ''
       action.textContent = s.openDownload
@@ -74,6 +79,7 @@ action.addEventListener('click', () => {
   else api.download()
 })
 later.addEventListener('click', () => api.later())
+skip.addEventListener('click', () => api.skip())
 
 api.onState(render)
 void api.getState().then((state) => {

@@ -6,7 +6,8 @@ import type {
 } from 'react'
 import logoLockup from './assets/easyoffice-logo.svg'
 import { KbAskPanel } from './KbAskPanel'
-import { MacroLibrary } from './MacroLibrary'
+import { FileTransfer } from './FileTransfer'
+import { FreeTokensView } from './FreeTokensView'
 import { FileBadge } from './file-badge'
 import { placeFolderMenu } from './folder-menu-position'
 import type {
@@ -783,8 +784,6 @@ function GroupPicker({ groups, count, onCancel, onPick, onCreate, onRemove }: Gr
 // login/logout plus preferences (language, theme, save location, update channel).
 
 const LOGIN_POLL_MS = 2500
-/** fallback deadline when the CLI does not report expires_in (device codes live ~300s) */
-const LOGIN_MAX_WAIT_MS = 300_000
 
 function AccountEntry({
   onStatusChange,
@@ -803,9 +802,8 @@ function AccountEntry({
     onStatusChange?.(status)
   }, [status, onStatusChange])
   const [waiting, setWaiting] = useState(false)
-  // incremented on login retry, resetting the polling timer
-  const [loginNonce, setLoginNonce] = useState(0)
-  const [loginError, setLoginError] = useState<
+  const [loginNonce] = useState(0)
+  const [, setLoginError] = useState<
     'timeout' | 'launch' | 'network' | 'expired' | 'failed' | null
   >(null)
   // auth URL reported by the login CLI — rescue entry when the browser did not open
@@ -814,7 +812,7 @@ function AccountEntry({
   const loginDeadline = useRef(0)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [skillUpdate, setSkillUpdate] = useState(false)
-  const [loggingOut, setLoggingOut] = useState(false)
+  const [, setLoggingOut] = useState(false)
   // bumped on logout so an in-flight status refresh (which can still
   // report logged-in) is discarded instead of resurrecting the UI
   const statusSeq = useRef(0)
@@ -887,16 +885,6 @@ function AccountEntry({
     return () => clearInterval(timer)
   }, [waiting, loginNonce])
 
-  const errorText = loginError
-    ? {
-        timeout: t('loginTimeout'),
-        launch: t('loginLaunchFailed'),
-        network: t('loginNetworkError'),
-        expired: t('loginExpired'),
-        failed: t('loginFailed'),
-      }[loginError]
-    : null
-
   const [confirmSignOut, setConfirmSignOut] = useState(false)
   const doLogout = () => {
     setLoggingOut(true)
@@ -904,22 +892,6 @@ function AccountEntry({
     void window.aiOffice.accountLogout().then(() => {
       setLoggingOut(false)
       setStatus({ loggedIn: false })
-    })
-  }
-
-  const startLogin = () => {
-    // clicking again while waiting = relaunch the login (main kills the stale CLI, so the new device code is the live one)
-    setLoginError(null)
-    setWaiting(true)
-    setAuthUrl(null)
-    setUrlCopied(false)
-    loginDeadline.current = Date.now() + LOGIN_MAX_WAIT_MS
-    setLoginNonce((n) => n + 1)
-    void window.aiOffice.accountLogin().then((launched) => {
-      if (!launched) {
-        setWaiting(false)
-        setLoginError('launch')
-      }
     })
   }
 
@@ -953,21 +925,8 @@ function AccountEntry({
     <div className="account-entry">
       {settingsOpen && (
         <SettingsModal
-          status={status}
-          loggingOut={loggingOut}
-          loginWaiting={waiting}
-          loginUrl={authUrl}
-          urlCopied={urlCopied}
-          loginErrorText={errorText}
-          onOpenLoginUrl={openLoginUrl}
-          onCopyLoginUrl={copyLoginUrl}
           onClose={() => setSettingsOpen(false)}
           onFileSearchChange={onFileSearchSettingsChange}
-          onLogin={() => {
-            setSettingsOpen(false)
-            startLogin()
-          }}
-          onLogout={() => setConfirmSignOut(true)}
           skillUpdateDue={skillUpdate}
           onSkillUpdateDue={setSkillUpdate}
           target={target}
@@ -1476,7 +1435,8 @@ export function Home() {
   const [sidebarWidth, setSidebarWidth] = useState(readSidebarWidth)
   const sidebarRef = useRef<HTMLElement>(null)
   const [view, setView] = useState<'recent' | 'starred'>('recent')
-  const [macroMode, setMacroMode] = useState(false)
+  const [transferMode, setTransferMode] = useState(false)
+  const [freeTokenMode, setFreeTokenMode] = useState(false)
   // Genspark web projects take over the content area (like a selected folder)
   const [cloudMode, setCloudMode] = useState(false)
   // the knowledge-base ask panel takes over the content area the same way
@@ -1930,7 +1890,8 @@ export function Home() {
     setSelectedFolder(null)
     setCloudMode(false)
     setAskMode(false)
-    setMacroMode(false)
+    setTransferMode(false)
+    setFreeTokenMode(false)
     setSelected(new Set())
     setRowMenu(null)
     setGroupFilter(null)
@@ -1952,6 +1913,8 @@ export function Home() {
     setSelectedFolder(dir)
     setCloudMode(false)
     setAskMode(false)
+    setTransferMode(false)
+    setFreeTokenMode(false)
     setSelected(new Set())
     setRowMenu(null)
     setFolderMenu(null)
@@ -3416,7 +3379,15 @@ export function Home() {
     })
 
   const activeNav =
-    !selectedFolder && !cloudMode ? (macroMode ? 'macros' : askMode ? 'ask' : view) : null
+    !selectedFolder && !cloudMode
+      ? transferMode
+        ? 'transfer'
+        : freeTokenMode
+          ? 'freetokens'
+          : askMode
+            ? 'ask'
+            : view
+      : null
 
   const onSidebarResizeStart = (e: ReactPointerEvent<HTMLDivElement>) => {
     const startX = e.clientX
@@ -3490,10 +3461,11 @@ export function Home() {
             <span className="nav-count">{navCounts.starred}</span>
           </button>
           <button
-            className={`nav-item${activeNav === 'macros' ? ' active' : ''}`}
-            aria-current={activeNav === 'macros' ? 'page' : undefined}
+            className={`nav-item${activeNav === 'transfer' ? ' active' : ''}`}
+            aria-current={activeNav === 'transfer' ? 'page' : undefined}
             onClick={() => {
-              setMacroMode(true)
+              setTransferMode(true)
+              setFreeTokenMode(false)
               setAskMode(false)
               setSelectedFolder(null)
               setCloudMode(false)
@@ -3502,30 +3474,58 @@ export function Home() {
             }}
           >
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <rect
-                x="2.2"
-                y="2.2"
-                width="11.6"
-                height="11.6"
-                rx="2"
+              <path
+                d="M8 2.2v7.2M5.2 6.6L8 9.4l2.8-2.8"
                 stroke="currentColor"
                 strokeWidth="1.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
               />
               <path
-                d="M5.2 6.4h5.6M5.2 8.8h3.6"
+                d="M2.5 11.2v1.4a1.2 1.2 0 0 0 1.2 1.2h8.6a1.2 1.2 0 0 0 1.2-1.2v-1.4"
                 stroke="currentColor"
                 strokeWidth="1.3"
                 strokeLinecap="round"
               />
             </svg>
-            <span className="nav-label">宏</span>
+            <span className="nav-label">文件传输</span>
+          </button>
+          <button
+            className={`nav-item${activeNav === 'freetokens' ? ' active' : ''}`}
+            aria-current={activeNav === 'freetokens' ? 'page' : undefined}
+            onClick={() => {
+              setFreeTokenMode(true)
+              setTransferMode(false)
+              setAskMode(false)
+              setSelectedFolder(null)
+              setCloudMode(false)
+              setSelected(new Set())
+              setRowMenu(null)
+            }}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M8.6 2.2a3.2 3.2 0 1 1 0 6.4 3.2 3.2 0 0 1 0-6.4z"
+                stroke="currentColor"
+                strokeWidth="1.3"
+              />
+              <path
+                d="M6.2 7.8L2.8 11.2v2h2l3.4-3.4M8.8 9.4l1.8 1.8"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span className="nav-label">免费 Token</span>
           </button>
           <button
             className={`nav-item${activeNav === 'ask' ? ' active' : ''}`}
             aria-current={activeNav === 'ask' ? 'page' : undefined}
             onClick={() => {
               setAskMode(true)
-              setMacroMode(false)
+              setTransferMode(false)
+              setFreeTokenMode(false)
               setSelectedFolder(null)
               setCloudMode(false)
               setSelected(new Set())
@@ -3554,7 +3554,8 @@ export function Home() {
               onClick={() => {
                 setCloudMode(true)
                 setAskMode(false)
-                setMacroMode(false)
+                setTransferMode(false)
+                setFreeTokenMode(false)
                 setSelectedFolder(null)
                 setSelected(new Set())
                 setRowMenu(null)
@@ -3599,8 +3600,10 @@ export function Home() {
       <div className="sidebar-resizer" onPointerDown={onSidebarResizeStart} />
       {selectedFolder && rootOf(selectedFolder, roots)?.readable ? (
         renderFolderContent()
-      ) : macroMode ? (
-        <MacroLibrary />
+      ) : transferMode ? (
+        <FileTransfer />
+      ) : freeTokenMode ? (
+        <FreeTokensView />
       ) : askMode ? (
         <KbAskPanel
           onOpenPath={(path) => void window.aiOffice.openPath(path)}

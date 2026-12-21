@@ -14,17 +14,28 @@
  * app accent, which is what docs/slides already used.
  */
 .ribbon-tabs .ribbon-tab-file {
+  position: relative;
+  border: none;
+  /* transparent bottom border keeps the same height/geometry as the docs tab */
+  border-bottom: 2.5px solid transparent;
   color: var(--file-tab-fg, #fff);
   background: var(--file-tab-bg, var(--accent));
   border-radius: 4px;
   padding: 6px 16px;
   margin-right: 6px;
+  font-family: inherit;
+  font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
 }
 
 .ribbon-tabs .ribbon-tab-file:hover,
 .ribbon-tabs .ribbon-tab-file.open {
   /* one shade deeper without inventing a second token per app */
+  background: var(--file-tab-bg, var(--accent));
+  color: var(--file-tab-fg, #fff);
   filter: brightness(0.92);
 }
 

@@ -25,9 +25,7 @@ import { dirname, join } from 'node:path'
 import { app, dialog, ipcMain, shell, webContents } from 'electron'
 import { writeJsonAtomic } from '@easyoffice/electron-utils'
 import {
-  VOICE_MODEL_CATALOG,
   defaultAiSettings,
-  findVoiceModel,
   getProviderAdapter,
   resolveAiSettings,
   pcmToWav,
@@ -51,6 +49,7 @@ import { LocalStreamingSession } from './streaming-session'
 import { downloadResumable } from './resumable-download'
 import { extractTarBz2 } from './archive-extract'
 import { lastProbe, resolveVoiceRoute, routeUrl } from './voice-mirror'
+import { activeVoiceCatalog, cloudVoiceUrls } from './local-models/cloud-catalog'
 import { HOME_CHANNELS } from '../shared/home-api'
 import type {
   VoiceCatalogSnapshot,
@@ -131,6 +130,10 @@ function partialBytesOf(model: VoiceModelMeta): number {
   }, 0)
 }
 
+function voiceModelFor(id: string): VoiceModelMeta | null {
+  return activeVoiceCatalog().find((model) => model.id === id) ?? null
+}
+
 function stateOf(model: VoiceModelMeta): VoiceModelState {
   const dir = modelDir(model.id)
   const found = existsSync(dir) ? walk(dir) : { files: [], bytes: 0 }
@@ -155,13 +158,15 @@ async function catalogSnapshot(): Promise<VoiceCatalogSnapshot> {
   } catch {
     // the root does not exist yet or the platform cannot report free space
   }
-  const models = VOICE_MODEL_CATALOG.map(stateOf)
+  const items = activeVoiceCatalog()
+  const models = items.map(stateOf)
   const probe = lastProbe()
   return {
     root: modelRoot(),
     totalBytes: models.reduce((sum, m) => sum + m.bytes, 0),
     freeBytes,
     models,
+    items,
     // null = not probed yet; the pane then says the route is picked per download
     downloadRoute: probe
       ? probe.cn !== null && (probe.github === null || probe.cn <= probe.github)
@@ -231,16 +236,29 @@ async function stageArchive(
   const archivePath = join(staging, model.source.archive)
   // a complete archive from an earlier attempt (extraction failed) is reused
   if (!existsSync(archivePath)) {
+    const cloud = cloudVoiceUrls(model.id)
     const { route } = await resolveVoiceRoute({ archiveUrl: direct, source })
-    const archiveRoute = route === 'cn' ? 'cn' : 'github'
-    await fetchInto(
-      routeUrl(direct, archiveRoute),
-      archivePath,
-      model,
-      signal,
-      0,
-      model.archiveBytes ?? 0,
-    )
+    // explicit cloud addresses: domestic addresses first on a domestic route, international first otherwise
+    const ordered =
+      cloud.cn.length > 0 || cloud.intl.length > 0
+        ? route === 'cn'
+          ? [...cloud.cn, ...cloud.intl]
+          : [...cloud.intl, ...cloud.cn]
+        : [routeUrl(direct, route === 'cn' ? 'cn' : 'github')]
+    let lastError: unknown = new Error('no archive url')
+    let ok = false
+    for (const url of ordered) {
+      try {
+        await fetchInto(url, archivePath, model, signal, 0, model.archiveBytes ?? 0)
+        ok = true
+        break
+      } catch (error) {
+        if (signal.aborted) throw error
+        lastError = error
+        rmSync(archivePath, { force: true })
+      }
+    }
+    if (!ok) throw lastError instanceof Error ? lastError : new Error(String(lastError))
   }
   if (signal.aborted) throw new DOMException('aborted', 'AbortError')
   broadcast(HOME_CHANNELS.voiceProgress, {
@@ -553,7 +571,7 @@ export function registerVoiceIpc(): void {
   ipcMain.handle(HOME_CHANNELS.voiceCatalog, () => catalogSnapshot())
 
   ipcMain.handle(HOME_CHANNELS.voiceDownload, async (_event, id: unknown, source: unknown) => {
-    const model = findVoiceModel(typeof id === 'string' ? id : '')
+    const model = voiceModelFor(typeof id === 'string' ? id : '')
     if (!model) throw new Error('unknown model')
     if (jobs.has(model.id)) throw new Error('already downloading')
     const controller = new AbortController()
@@ -588,12 +606,12 @@ export function registerVoiceIpc(): void {
   })
 
   ipcMain.handle(HOME_CHANNELS.voiceVerify, (_event, id: unknown) => {
-    const model = findVoiceModel(typeof id === 'string' ? id : '')
+    const model = voiceModelFor(typeof id === 'string' ? id : '')
     return model ? stateOf(model) : null
   })
 
   ipcMain.handle(HOME_CHANNELS.voiceDelete, (_event, id: unknown) => {
-    const model = findVoiceModel(typeof id === 'string' ? id : '')
+    const model = voiceModelFor(typeof id === 'string' ? id : '')
     if (!model) throw new Error('unknown model')
     if (jobs.has(model.id)) throw new Error('still downloading')
     rmSync(modelDir(model.id), { recursive: true, force: true })
@@ -611,7 +629,7 @@ export function registerVoiceIpc(): void {
   })
 
   ipcMain.handle(HOME_CHANNELS.voiceImport, async (_event, id: unknown) => {
-    const model = findVoiceModel(typeof id === 'string' ? id : '')
+    const model = voiceModelFor(typeof id === 'string' ? id : '')
     if (!model) throw new Error('unknown model')
     const picked = await dialog.showOpenDialog({
       title: model.label,

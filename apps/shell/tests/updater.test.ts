@@ -103,11 +103,13 @@ const showUpdateWindow =
   vi.fn<(parent: unknown, state: UpdateUiState, actions: UpdateActions) => void>()
 const pushUpdateState = vi.fn<(patch: Partial<UpdateUiState>) => void>()
 const closeUpdateWindow = vi.fn()
+const setUpdateStateQuietly = vi.fn<(state: UpdateUiState) => void>()
 
 vi.mock('../src/main/update-window', () => ({
   showUpdateWindow: (...args: [unknown, UpdateUiState, UpdateActions]) => showUpdateWindow(...args),
   pushUpdateState: (patch: Partial<UpdateUiState>) => pushUpdateState(patch),
   closeUpdateWindow: () => closeUpdateWindow(),
+  setUpdateStateQuietly: (state: UpdateUiState) => setUpdateStateQuietly(state),
   isUpdateWindowOpen: () => false,
   setUpdateParentWindow: () => {},
   clearUpdateState: () => closeUpdateWindow(),
@@ -161,6 +163,7 @@ beforeEach(() => {
   showUpdateWindow.mockClear()
   pushUpdateState.mockClear()
   closeUpdateWindow.mockClear()
+  setUpdateStateQuietly.mockClear()
   openExternal.mockClear()
   showMessageBox.mockReset()
   showMessageBox.mockImplementation(() => Promise.resolve({ response: 0 }))
@@ -691,9 +694,7 @@ describe('manual download fallback', () => {
     readFileSyncMock.mockReturnValue('url: http://cdn.example.com/mac\n')
     const actions = await failTwiceIntoManual(macFiles)
     actions.onOpenDownload()
-    expect(openExternal).toHaveBeenCalledWith(
-      'https://example.com/easyoffice/releases/latest',
-    )
+    expect(openExternal).toHaveBeenCalledWith('https://eo.jjkllll.top/')
   })
 
   it('falls back to the generic download page when the feed base cannot be read', async () => {
@@ -702,9 +703,7 @@ describe('manual download fallback', () => {
       { url: 'https://attacker.example/EasyOffice-0.2.0-arm64.dmg' },
     ])
     actions.onOpenDownload()
-    expect(openExternal).toHaveBeenCalledWith(
-      'https://example.com/easyoffice/releases/latest',
-    )
+    expect(openExternal).toHaveBeenCalledWith('https://eo.jjkllll.top/')
   })
 })
 
@@ -760,9 +759,7 @@ describe('checkForUpdatesNow (r148 manual check)', () => {
 
     expect(showMessageBox).toHaveBeenCalledTimes(1)
     expect(lastDialogOpts().buttons.length).toBe(2)
-    expect(openExternal).toHaveBeenCalledWith(
-      'https://example.com/easyoffice/releases/latest',
-    )
+    expect(openExternal).toHaveBeenCalledWith('https://eo.jjkllll.top/')
     expect(checkForUpdates).not.toHaveBeenCalled()
   })
 

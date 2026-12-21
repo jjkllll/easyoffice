@@ -6,7 +6,7 @@ test('the 操作 sections are exclusive: opening one closes the others', async (
   const launched = await launchShell({ onboardingSeen: true, lang: 'zh', videoDir: 'mark-sections' })
   const { app, page } = launched
   try {
-    await page.locator('.quick-card', { hasText: 'AI 图片' }).first().click()
+    await page.locator('.quick-card', { hasText: '图片' }).first().click()
     const editor = await waitForPageWithUrl(app, '://image/')
     await expect(editor.locator('.image-side-tab').first()).toBeVisible({ timeout: 60_000 })
     await editor.keyboard.press('Control+n')
@@ -14,7 +14,12 @@ test('the 操作 sections are exclusive: opening one closes the others', async (
     await editor.locator('.image-side-tab', { hasText: '操作' }).click()
 
     const sections = editor.locator('.image-panel-section')
-    await expect(sections).toHaveCount(4)
+    await expect(sections).toHaveCount(6)
+    const titles = await sections.evaluateAll((list) =>
+      list.map((node) => node.querySelector('.image-panel-section-title')?.textContent ?? ''),
+    )
+    // 图片尺寸 sits between 裁剪 and 去背景
+    expect(titles.slice(0, 3)).toEqual(['裁剪', '图片尺寸', '去背景'])
     const openTitles = async () => {
       const nodes = await sections.evaluateAll((list) =>
         list.map((node) => ({
