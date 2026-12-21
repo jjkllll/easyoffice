@@ -60,7 +60,7 @@ EasyOffice starts from the GenOffice codebase and keeps its core architecture �
 
 ## Local models: run AI on your machine
 
-EasyOffice integrates local inference as a first-class AI backend, not a separate manual server. **Settings → Large Language Models → Local models** manages the complete lifecycle: hardware detection, recommendation, runtime setup, GGUF download/import, start/stop, testing, logs and endpoint registration. The chat model, the optional decision model, speech models and image cutout models share the same model page and storage/configuration rules.
+EasyOffice integrates local inference as a first-class AI backend, not a separate manual server. **Settings → Local models** lists all local model kinds (language, image, decision, speech and image cutout) with their shared storage and download settings; the language-model lifecycle — hardware detection, recommendation, runtime setup, GGUF download/import, start/stop, testing, logs and endpoint registration — lives under **Settings → Large Language Models → Local models / Local decision model**.
 
 ### How to use it
 

@@ -57,7 +57,9 @@ built the file.
    are gone from the shipping product; AI is BYOK only (OpenAI, Anthropic,
    Gemini, DeepSeek, local endpoints, ...). Sign-in UI is retained for the
    operator own identity
-   backend via EASYOFFICE_AUTH_BASE_URL.
+   backend via EASYOFFICE_AUTH_BASE_URL (when that variable is unset, legacy
+   source code still defaults to the upstream Genspark host; always configure
+   your own backend or leave sign-in unused for a public distribution).
 3. Auto-update is off by default and points at your own feed once
    EASYOFFICE_UPDATE_URL is set.
 4. New Image editor (layers, masks, marking, local AI cutout) and local-model
