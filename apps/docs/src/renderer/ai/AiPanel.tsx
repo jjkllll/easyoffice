@@ -59,7 +59,7 @@ import {
 import type { AiPageSetupAccess } from './page-setup'
 import type { AiNotesAccess } from './note-ops'
 import { createDocsSkill } from './docs-skill'
-import { setTurnText } from './prompt-packs'
+import { resetPacks, setTurnText } from './prompt-packs'
 import '@easyoffice/ui/macro-bar.css'
 import { isLocalEndpointFailure } from '../../../../../packages/local-models/src'
 import { MacroBar } from '../macros/MacroBar'
@@ -108,7 +108,7 @@ import {
   useVoiceSettings,
   type AiScopeQuoteData,
 } from '@easyoffice/ui'
-import { GensparkMark } from '../components/icons'
+import { EasyOfficeMark } from '../components/icons'
 import sendEnterOn from '../assets/send-enter-on.png'
 import sendEnterOff from '../assets/send-enter-off.png'
 import sendStop from '../assets/send-stop.png'
@@ -964,6 +964,8 @@ export function AiPanel({
         undefined,
         // the attachment list the image tools index into (availableAttachments merges sent + live)
         availableAttachments,
+        // local decision line only while the local decision model is enabled
+        () => settingsRef.current.localLlm?.decision?.enabled === true,
       ),
       createFilesSkill(availableAttachments),
       createSkillsSkill(),
@@ -1446,6 +1448,7 @@ export function AiPanel({
   }
 
   const newChat = () => {
+    resetPacks()
     msgQueue.clear()
     if (pendingSendRef.current) {
       pendingSendRef.current.aborted = true
@@ -1587,7 +1590,7 @@ export function AiPanel({
         aria-label={t('appExpandAiPanel')}
         onClick={onExpand}
       >
-        <GensparkMark size={22} />
+        <EasyOfficeMark size={22} />
         <span className="ai-rail-text">{t('appExpandAiPanel')}</span>
       </button>
     )
@@ -1620,7 +1623,7 @@ export function AiPanel({
       />
       <div className="ai-panel-header">
         <span className="ai-panel-title">
-          <GensparkMark size={22} />
+          <EasyOfficeMark size={22} />
           {t('aiPanelTitle')}
         </span>
         <div className="ai-panel-header-actions">

@@ -16,8 +16,8 @@
 
 ## Inserting searched or generated images (add_image, supported)
 
-- `{op:"add_image", sheetId, path:"<https url>", anchorCell}` places an image from `image_search` (real web images, returns direct imageUrl entries) or `generate_image` (AI illustration when no suitable real image exists or the user explicitly wants generated art).
-- The image anchors at that cell and is written into the file on save (imported xlsx only). Field details for `add_image` are above in the charts guide; placement uses this same op.
+- `{op:"add_image", sheetId, path, anchorCell}` inserts an image from a local file the user specified (≤20MB, absolute path or ~/ prefixed) or an https URL returned by `image_search` / `generate_image` (these tools are provided by the composed search/image skills; never guess file locations).
+- The image anchors at that cell, its size follows the aspect ratio, and it is written into the file on save (imported xlsx only).
 - Only insert images the user asked for; data correctness always outranks decoration.
 
 ## In-cell sparklines (SPARKLINE, supported)

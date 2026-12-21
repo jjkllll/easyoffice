@@ -165,7 +165,7 @@ import {
 import { ZoteroTab } from './ribbon-zotero-tab'
 import type { CommentsMode } from './comments-mode'
 import {
-  GensparkMark,
+  EasyOfficeMark,
   IconAlignCenter,
   IconAlignJustify,
   IconAlignLeft,
@@ -3272,7 +3272,7 @@ function RibbonInner({
                   onClick={aiEntry.run}
                 >
                   <span className="rb-big-icon">
-                    <GensparkMark size={26} />
+                    <EasyOfficeMark size={26} />
                   </span>
                   <span>EasyOffice AI</span>
                 </button>

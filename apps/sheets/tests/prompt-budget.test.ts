@@ -1,21 +1,39 @@
 import { describe, expect, it } from 'vitest'
 import basePrompt from '../src/renderer/ai/prompts/base.md?raw'
 import { runtimePreamble } from '@easyoffice/agent-core'
-import { GUIDE_CATALOG, GUIDE_NAMES } from '../src/renderer/ai/guides'
+import {
+  GUIDE_CATALOG,
+  GUIDE_NAMES,
+  loadGuides,
+  loadedGuidesNote,
+  resetLoadedGuides,
+} from '../src/renderer/ai/guides'
 import { WORKBOOK_TOOLS } from '../src/renderer/ai/tools'
 import { buildSkillQuestion, candidateSkills } from '../../../packages/local-models/src/skills'
 import { createFilesSkill } from '../src/renderer/ai/files-skill'
 import { createMergeSkill } from '../src/renderer/ai/merge-skill'
 import { createSearchSkill } from '../src/renderer/ai/search-skill'
 import { createImageSkill } from '../src/renderer/ai/image-skill'
+import { createWorkbookSkill } from '../src/renderer/ai/workbook-skill'
 
 describe('Sheets prompt budget and guide coverage', () => {
   it('keeps the composed system prompt within 3,000 characters', () => {
     // Worst-case language suffix (French is the longest AI_LANG_DIRECTIVES entry).
-    const total = (runtimePreamble() + basePrompt + 'x'.repeat(121)).length
-    console.log('SHEETS-SYSTEM-CHARS', total, 'base', basePrompt.length)
-    expect(total).toBeLessThanOrEqual(3000)
+    const baseTotal = (runtimePreamble() + basePrompt.trimEnd() + 'x'.repeat(121)).length
+    console.log('SHEETS-SYSTEM-CHARS', baseTotal, 'base', basePrompt.length)
+    expect(baseTotal).toBeLessThanOrEqual(3000)
+    expect(basePrompt.length).toBeLessThanOrEqual(2200)
     expect(basePrompt).not.toContain('{{')
+  })
+
+  it('adds the decide routing line only while the local decision model is enabled', () => {
+    const deps = { decisionEnabled: () => false } as never
+    const disabled = createWorkbookSkill(deps)
+    const enabled = createWorkbookSkill({ decisionEnabled: () => true } as never)
+    expect(disabled.systemPrompt).not.toContain('decide(intent=')
+    expect(enabled.systemPrompt).toContain('decide(intent=')
+    const total = (runtimePreamble() + enabled.systemPrompt + 'x'.repeat(121)).length
+    expect(total).toBeLessThanOrEqual(3000)
   })
 
   it('keeps attachment/merge/search/image guidance out of the system prompt', () => {
@@ -42,6 +60,35 @@ describe('Sheets prompt budget and guide coverage', () => {
     expect(GUIDE_CATALOG.operations!.content).toContain('Operations overview')
     expect(basePrompt).toContain('load_guide')
     expect(basePrompt).toContain('sheetnav://C42')
+  })
+
+  it('keeps the guide catalog and large tool descriptions compact', () => {
+    const size = (tool: { description?: string; inputSchema?: unknown }) =>
+      JSON.stringify({ d: tool.description, s: tool.inputSchema }).length
+    const load = WORKBOOK_TOOLS.find((t) => t.name === 'load_guide')!
+    const propose = WORKBOOK_TOOLS.find((t) => t.name === 'propose_operations')!
+    expect(size(load)).toBeLessThanOrEqual(1700)
+    expect(size(propose)).toBeLessThanOrEqual(1600)
+  })
+
+  it('uses the current read_sheet_features name and marks cross-skill image tools', () => {
+    const names = new Set(WORKBOOK_TOOLS.map((t) => t.name))
+    expect(names.has('read_sheet_features')).toBe(true)
+    const guideText = Object.values(GUIDE_CATALOG).map((g) => g.content).join('\n')
+    expect(guideText).toContain('read_sheet_features')
+    expect(guideText).not.toContain('get_sheet_features')
+    expect(guideText).toContain('image_search')
+    expect(guideText).toContain('generate_image')
+  })
+
+  it('remembers loaded guides for a lightweight reminder and clears them on reset', () => {
+    resetLoadedGuides()
+    expect(loadedGuidesNote()).toBe('')
+    const loaded = loadGuides(['writing', 'formatting'])
+    expect(loaded.ok).toBe(true)
+    expect(loadedGuidesNote()).toContain('writing, formatting')
+    resetLoadedGuides()
+    expect(loadedGuidesNote()).toBe('')
   })
 
   it('preserves every workbook tool', () => {

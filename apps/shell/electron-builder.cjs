@@ -142,6 +142,12 @@ function assertExtraResourceSources() {
     '../../node_modules/@embedpdf/pdfium/dist/pdfium.wasm',
     '../pdf/node_modules/harfbuzzjs/hb-subset.wasm',
     '../../node_modules/@rhwp/core/rhwp_bg.wasm',
+    '../../LICENSE',
+    '../../NOTICE',
+    '../../LICENSE-UNICODE.txt',
+    '../../LICENSE-WORDNET.txt',
+    '../../packages/pptx-engine/src/vendor/mtx/LICENSE',
+    '../docs/src/renderer/fonts/LICENSE-OFL.txt',
   ]) {
     if (!existsSync(join(__dirname, rel))) {
       throw new Error(
@@ -730,6 +736,32 @@ const config = {
     {
       from: 'build/THIRD-PARTY-NOTICES.txt',
       to: 'THIRD-PARTY-NOTICES.txt',
+    },
+    // License and notice files required by Apache-2.0, Unicode, WordNet, OFL
+    // and MPL-2.0 must travel with every packaged build.
+    {
+      from: '../../LICENSE',
+      to: 'licenses/LICENSE',
+    },
+    {
+      from: '../../NOTICE',
+      to: 'licenses/NOTICE',
+    },
+    {
+      from: '../../LICENSE-UNICODE.txt',
+      to: 'licenses/LICENSE-UNICODE.txt',
+    },
+    {
+      from: '../../LICENSE-WORDNET.txt',
+      to: 'licenses/LICENSE-WORDNET.txt',
+    },
+    {
+      from: '../docs/src/renderer/fonts/LICENSE-OFL.txt',
+      to: 'licenses/LICENSE-OFL.txt',
+    },
+    {
+      from: '../../packages/pptx-engine/src/vendor/mtx/LICENSE',
+      to: 'licenses/LICENSE-libeot-MPL-2.0.txt',
     },
     // Native ONNX runtime for CPU matting (main-process inference; a .node
     // binding cannot load from inside the asar). Only the CPU binaries ship:

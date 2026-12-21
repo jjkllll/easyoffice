@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 const LICENSE_PATH = { electron: 'dist/LICENSE' }
-const LICENSE_FILE = /^(LICENSE|LICENCE|COPYING)(\.|$)/i
+const LICENSE_FILE = /^(LICENSE|LICENCE|COPYING)([-_.]|$)/i
 
 export function licenseText(name, dir) {
   const override = LICENSE_PATH[name]

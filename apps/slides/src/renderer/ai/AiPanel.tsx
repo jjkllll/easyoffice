@@ -115,7 +115,7 @@ import {
   type AiScopeQuoteData,
   type AiTokenUsageView,
 } from '@easyoffice/ui'
-import { GensparkMark } from '../components/icons'
+import { EasyOfficeMark } from '../components/icons'
 import { showToast } from '../components/toast-bus'
 import sendEnterOn from '../assets/send-enter-on.png'
 import sendEnterOff from '../assets/send-enter-off.png'
@@ -2225,7 +2225,7 @@ export function AiPanel({
         aria-label={t('appAiRailExpand')}
         onClick={onExpand}
       >
-        <GensparkMark size={22} />
+        <EasyOfficeMark size={22} />
       </button>
     )
   }
@@ -2257,7 +2257,7 @@ export function AiPanel({
       />
       <div className="ai-panel-header">
         <span className="ai-panel-title">
-          <GensparkMark size={22} />
+          <EasyOfficeMark size={22} />
           {t('aiPanelTitle')}
         </span>
         <div className="ai-panel-header-actions">

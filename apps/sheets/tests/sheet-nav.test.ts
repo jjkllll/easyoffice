@@ -75,6 +75,6 @@ describe('the prompt teaches citations over hijacking the selection', () => {
   })
 
   it('tells the model the selection is a send-time snapshot', () => {
-    expect(basePrompt).toContain('captured at the moment the user hit send')
+    expect(basePrompt).toContain('fixed at send time')
   })
 })

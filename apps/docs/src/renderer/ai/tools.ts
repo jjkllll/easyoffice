@@ -1,6 +1,13 @@
 import type { Editor } from '@tiptap/core'
 import type { Mark, Node as ProseMirrorNode } from '@tiptap/pm/model'
-import { parseDocx, readSections, type ChartDisplay, type CommentInfo, type NewChart, type NoteInfo } from '@easyoffice/docx-engine'
+import {
+  parseDocx,
+  readSections,
+  type ChartDisplay,
+  type CommentInfo,
+  type NewChart,
+  type NoteInfo,
+} from '@easyoffice/docx-engine'
 import type { ToolDisplay } from '@easyoffice/agent-core'
 import {
   ATTACHMENT_IMAGE_EXTS,
@@ -58,6 +65,14 @@ import {
   resolveStyleDefinition,
   type AiStyleAccess,
 } from './style-ops'
+import {
+  APPLY_TEMPLATE_TOOL,
+  LIST_TEMPLATES_TOOL,
+  SAVE_TEMPLATE_TOOL,
+  applyWordTemplateToDoc,
+  listTemplatesText,
+  saveCurrentDocAsTemplate,
+} from './word-templates'
 import {
   applyRevisionSelection,
   describePending,
@@ -291,7 +306,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'apply_ops',
     description:
-      `Run a list of formatting/structure ops as one atomic transaction (see the apply_ops guide in the system prompt): ${opNames().join(', ')}. ` +
+      `Run a list of formatting/structure ops as one atomic transaction: ${opNames().join(', ')}. Before the first call, load the relevant ops guide via load_guide(["ops-format"|"ops-structure"|"ops-table"|"ops-fields"]) unless its rules are already in context. ` +
       'Each op is a flat { op, target?, ...fields } object; fields are patches (present = set, null = clear, absent = untouched). Any invalid op rejects the whole batch with its usage line.',
     inputSchema: {
       type: 'object',
@@ -582,7 +597,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'insert_image',
     description:
-      'Insert an image into the document at the cursor / end of the document. Give url (a direct image link, e.g. an imageUrl from image_search) or attachmentIndex (0-based index from the attachment list — use this to put the user\'s uploaded image into the document).',
+      "Insert an image into the document at the cursor / end of the document. Give url (a direct image link, e.g. an imageUrl from image_search) or attachmentIndex (0-based index from the attachment list — use this to put the user's uploaded image into the document).",
     inputSchema: {
       type: 'object',
       properties: {
@@ -606,10 +621,22 @@ export const AGENT_TOOLS: AgentToolDef[] = [
           type: 'integer',
           description: '0-based index of an image attachment from the attachment list',
         },
-        x: { type: 'number', description: 'left edge as a 0-1 fraction of image width (default 0)' },
-        y: { type: 'number', description: 'top edge as a 0-1 fraction of image height (default 0)' },
-        width: { type: 'number', description: 'crop width as a 0-1 fraction of image width (default 1)' },
-        height: { type: 'number', description: 'crop height as a 0-1 fraction of image height (default 1)' },
+        x: {
+          type: 'number',
+          description: 'left edge as a 0-1 fraction of image width (default 0)',
+        },
+        y: {
+          type: 'number',
+          description: 'top edge as a 0-1 fraction of image height (default 0)',
+        },
+        width: {
+          type: 'number',
+          description: 'crop width as a 0-1 fraction of image width (default 1)',
+        },
+        height: {
+          type: 'number',
+          description: 'crop height as a 0-1 fraction of image height (default 1)',
+        },
         afterBlockIndex: {
           type: 'integer',
           description: 'insert after this block (-1 = start of document); omit = at the cursor',
@@ -637,7 +664,8 @@ export const AGENT_TOOLS: AgentToolDef[] = [
         },
         afterBlockIndex: {
           type: 'integer',
-          description: 'target "current" only: insert after this block (-1 = start); omit = after the cursor block',
+          description:
+            'target "current" only: insert after this block (-1 = start); omit = after the cursor block',
         },
         title: { type: 'string', description: 'title / file name for the new document (optional)' },
       },
@@ -764,6 +792,15 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   SECTION_BREAK_TOOL,
   DEFINE_STYLE_TOOL,
   LIST_STYLES_TOOL,
+  LIST_TEMPLATES_TOOL,
+  APPLY_TEMPLATE_TOOL,
+  SAVE_TEMPLATE_TOOL,
+  {
+    name: 'new_document',
+    description:
+      'Create a NEW BLANK document (same as File > New / Ctrl+N): a new tab or window with one empty paragraph, ready for typing or for apply_template. If the current document has unsaved changes a confirmation dialog may appear. This does not write any content; to create a document that already contains content use create_document.',
+    inputSchema: { type: 'object', properties: {}, required: [] },
+  },
   SET_WATERMARK_TOOL,
   INSERT_TEXT_BOX_TOOL,
   INSERT_PICTURE_TOOL,
@@ -807,7 +844,8 @@ export const AGENT_TOOLS: AgentToolDef[] = [
         },
         charts: {
           type: 'array',
-          description: 'docx only: native Word charts to add after the content (same fields as insert_chart)',
+          description:
+            'docx only: native Word charts to add after the content (same fields as insert_chart)',
           items: {
             type: 'object',
             properties: {
@@ -1224,17 +1262,11 @@ async function executeAsyncTool(
         if ('error' in src) return fail(t('aiSumInsertImage'), src.error)
         const embedded = await imageSourceForEmbedding(src.base64, src.mime)
         if ('error' in embedded) return fail(t('aiSumInsertImage'), embedded.error)
-        return insertImageBytes(
-          editor,
-          embedded,
-          maxW,
-          signal,
-          {
-            failLabel: t('aiSumInsertImage'),
-            doneLabel: t('aiSumInsertImage'),
-            blockLabel: 'Image (attachment)',
-          },
-        )
+        return insertImageBytes(editor, embedded, maxW, signal, {
+          failLabel: t('aiSumInsertImage'),
+          doneLabel: t('aiSumInsertImage'),
+          blockLabel: 'Image (attachment)',
+        })
       }
       const url = String(call.input.url ?? '')
       if (!/^https?:\/\//.test(url)) return fail(t('aiSumInsertImage'), 'invalid url')
@@ -1299,9 +1331,14 @@ async function executeAsyncTool(
       const rawImages = Array.isArray(call.input.images) ? (call.input.images as unknown[]) : []
       const rawCharts = Array.isArray(call.input.charts) ? (call.input.charts as unknown[]) : []
       if ((rawImages.length > 0 || rawCharts.length > 0) && type !== 'docx')
-        return fail(t('aiSumCreateDocument'), 'images and charts are only supported when type is docx')
-      if (rawImages.length > 20) return fail(t('aiSumCreateDocument'), 'at most 20 images per document')
-      if (rawCharts.length > 10) return fail(t('aiSumCreateDocument'), 'at most 10 charts per document')
+        return fail(
+          t('aiSumCreateDocument'),
+          'images and charts are only supported when type is docx',
+        )
+      if (rawImages.length > 20)
+        return fail(t('aiSumCreateDocument'), 'at most 20 images per document')
+      if (rawCharts.length > 10)
+        return fail(t('aiSumCreateDocument'), 'at most 10 charts per document')
       const images: CreateDocImage[] = []
       for (const raw of rawImages) {
         const entry = (raw ?? {}) as Record<string, unknown>
@@ -1497,7 +1534,8 @@ async function insertPicture(
         'download failed (the image host refused or the link expired); do not retry this URL — pick a different result from the image search or search again',
       )
     const detected = sniffImageMime(fetched.base64)
-    if (!detected) return fail(summary, 'unsupported image format (only png/jpg/gif can be embedded)')
+    if (!detected)
+      return fail(summary, 'unsupported image format (only png/jpg/gif can be embedded)')
     base64 = fetched.base64
     mime = detected
     try {
@@ -1612,8 +1650,7 @@ async function cropImageAttachment(
   const summary = t('aiSumInsertImage')
   const src = await attachmentImageSource(call.input.attachmentIndex, getAttachments)
   if ('error' in src) return fail(summary, src.error)
-  if (signal?.aborted)
-    return fail(summary, 'stopped by the user; the image was not inserted')
+  if (signal?.aborted) return fail(summary, 'stopped by the user; the image was not inserted')
   const frac = (value: unknown, min: number, max: number, fallback: number): number => {
     const n = typeof value === 'number' ? value : Number(value)
     if (!Number.isFinite(n)) return fallback
@@ -1629,8 +1666,7 @@ async function cropImageAttachment(
   } catch {
     return fail(summary, 'the image could not be decoded')
   }
-  if (signal?.aborted)
-    return fail(summary, 'stopped by the user; the image was not inserted')
+  if (signal?.aborted) return fail(summary, 'stopped by the user; the image was not inserted')
   const nw = img.naturalWidth || 1
   const nh = img.naturalHeight || 1
   const sx = Math.max(0, Math.min(nw - 1, Math.round(x * nw)))
@@ -1685,8 +1721,7 @@ async function convertImageAttachmentToDocument(
   if (!att) return fail(summary, 'invalid attachmentIndex (0-based, see the attachment list)')
   if (!ATTACHMENT_IMAGE_EXTS.has(att.ext))
     return fail(summary, `${att.name} is not an image attachment`)
-  if (signal?.aborted)
-    return fail(summary, 'stopped by the user; the image was not converted')
+  if (signal?.aborted) return fail(summary, 'stopped by the user; the image was not converted')
   const title = typeof call.input.title === 'string' ? call.input.title.trim() : ''
   const target = call.input.target === 'current' ? 'current' : 'new'
   const result = await window.desktop.convertImageDocument(
@@ -1708,19 +1743,19 @@ async function convertImageAttachmentToDocument(
     imagePages.length > 0
       ? `Page(s) ${imagePages.join(', ')} could not be recovered as editable text and were kept as page image(s).`
       : '',
-    result.warnings && result.warnings.length > 0
-      ? `Warnings: ${result.warnings.join('; ')}`
-      : '',
+    result.warnings && result.warnings.length > 0 ? `Warnings: ${result.warnings.join('; ')}` : '',
   ].filter(Boolean)
   if (target === 'current') {
     if (!result.bytes) return fail(summary, 'the conversion returned no document bytes')
-    if (signal?.aborted)
-      return fail(summary, 'stopped by the user; the image was not inserted')
+    if (signal?.aborted) return fail(summary, 'stopped by the user; the image was not inserted')
     let parsed
     try {
       parsed = await parseDocx(result.bytes)
     } catch (err) {
-      return fail(summary, `the converted document could not be parsed: ${err instanceof Error ? err.message : String(err)}`)
+      return fail(
+        summary,
+        `the converted document could not be parsed: ${err instanceof Error ? err.message : String(err)}`,
+      )
     }
     const converted = blocksToPmDoc(parsed.blocks, readSections(parsed), pmDocOptions(parsed))
     const nodes = converted.content ?? []
@@ -1738,8 +1773,7 @@ async function convertImageAttachmentToDocument(
         after = getCursorBlockIndex(editor)
       }
     }
-    if (signal?.aborted)
-      return fail(summary, 'stopped by the user; the image was not inserted')
+    if (signal?.aborted) return fail(summary, 'stopped by the user; the image was not inserted')
     if (editor.isDestroyed) return fail(summary, 'the document was closed')
     if (blank) {
       replaceBlockRange(editor, 0, count - 1, nodes, track)
@@ -1759,8 +1793,7 @@ async function convertImageAttachmentToDocument(
       summary: t('aiSumInsertedBlocks', { count: nodes.length }),
     }
   }
-  if (!result.path)
-    return fail(summary, 'image to document conversion returned no file path')
+  if (!result.path) return fail(summary, 'image to document conversion returned no file path')
   const parts = [
     `Converted image attachment "${att.name}" into a new Word document: ${result.path}`,
     'Pictures, charts and other graphics stay behind the text as a page underlay when the image had any.',
@@ -2764,6 +2797,53 @@ function executeSyncTool(
       const summary = t('aiSumListStyles')
       if (!extras?.styles) return fail(summary, 'the style catalog is not available here')
       return { output: describeStyles(extras.styles.list()), mutated: false, summary }
+    }
+
+    case 'list_templates': {
+      return { output: listTemplatesText(), mutated: false, summary: '列出模板' }
+    }
+
+    case 'apply_template': {
+      const summary = '应用模板'
+      const ref = String(call.input.templateId ?? '').trim()
+      if (!ref) return fail(summary, 'templateId is required; call list_templates first')
+      const result = applyWordTemplateToDoc(ref, {
+        styles: extras?.styles,
+        pageSetup,
+        hf,
+        editor,
+        numIds,
+      })
+      if (!result.ok) return fail(summary, result.output)
+      return {
+        output: result.output,
+        // only the skeleton touches the PM doc; style/section/header changes are written on save
+        mutated: result.mutated === true,
+        summary,
+      }
+    }
+
+    case 'save_template': {
+      const summary = '保存模板'
+      const result = saveCurrentDocAsTemplate(call.input, {
+        styles: extras?.styles,
+        pageSetup,
+        hf,
+      })
+      if (!result.ok) return fail(summary, result.output)
+      return { output: result.output, mutated: false, summary }
+    }
+
+    case 'new_document': {
+      const summary = '新建空白文档'
+      if (!runCommand) return fail(summary, '当前界面没有接上命令总线')
+      runCommand('new')
+      return {
+        output:
+          '已新建空白文档（等同于 Ctrl+N / 文件 → 新建）；如当前文档有未保存修改会先弹出确认。可以继续用 apply_template 套用模板并插入骨架。',
+        mutated: false,
+        summary,
+      }
     }
 
     case 'define_style': {

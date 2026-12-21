@@ -6,12 +6,17 @@ EasyOffice is a fork of GenOffice, which is Apache-2.0.
 
 - LICENSE (the Apache License 2.0 text) and NOTICE, including the upstream
   Copyright 2026 Mainfunc, Inc. line.
+- LICENSE-UNICODE.txt, LICENSE-WORDNET.txt, LICENSE-OFL.txt and the vendored
+  libeot MPL-2.0 license; electron-builder copies them into `licenses/` under
+  the app's resources folder (see `apps/shell/electron-builder.cjs`).
 - The modification statement in NOTICE: EasyOffice branding, package metadata,
   the AI provider catalog and packaging were changed.
 - THIRD-PARTY-NOTICES.txt, regenerated per build with npm run notices (it is
-  produced, not committed).
-- Your own copyright line next to the upstream one. Replace the <CHANGE ME>
-  placeholder in NOTICE before any public release.
+  produced, not committed); it now also covers WordNet, Lobe Icons, libeot and
+  U-2-Net, and falls back to curated license texts for packages that omit a
+  LICENSE file from their npm tarball.
+- Your own copyright line next to the upstream one in NOTICE (currently
+  Copyright 2026 jjkllll).
 
 ## What you may not do
 
@@ -29,6 +34,8 @@ EasyOffice is a fork of GenOffice, which is Apache-2.0.
 | Univer (spreadsheet core) | Apache-2.0 | NOTICE entry |
 | PDFium | BSD-3-Clause | NOTICE entry |
 | libeot port | MPL-2.0 | file-level copyleft: publish changes to those files if you edit them |
+| Lobe Icons provider marks | MIT | keep the MIT notice in NOTICE/THIRD-PARTY-NOTICES; provider logos stay trademarks of their owners |
+| U-2-Net / u2net-onnx model | Apache-2.0 (upstream) | weights are downloaded on demand, not bundled; check the conversion repo model card before redistribution |
 | Liberation / Carlito / Caladea / Noto fonts | OFL-1.1 / Apache-2.0 | font licence texts; do not rename OFL fonts with a Reserved Font Name |
 | WordNet (Slides thesaurus) | WordNet licence | LICENSE-WORDNET.txt |
 | Unicode data | Unicode licence v3 | LICENSE-UNICODE.txt |
@@ -60,6 +67,11 @@ built the file.
 5. Editor/AI additions: unified run_command/list_commands coverage, Docs
    table formulas and import formats, Slides structured LLM routing and style
    presets, macro skill parameters, crash recovery, session restore, autosave.
-6. Some upstream translation files under docs/i18n still describe the
-   upstream Genspark sign-in flow; the root README is the source of truth for
-   EasyOffice's BYOK-only behaviour.
+6. Unused upstream README translations and screenshots were removed; a few
+   legacy source strings and the `@genspark/cli` dependency remain for
+   compatibility. `@genspark/cli` is NOT packaged in releases and must not be
+   advertised; the root README is the source of truth for EasyOffice's
+   BYOK-only behaviour.
+7. The installer now ships the license/notice files under `resources/licenses/`,
+   and the generated third-party notices include WordNet, Lobe Icons, libeot
+   and U-2-Net.

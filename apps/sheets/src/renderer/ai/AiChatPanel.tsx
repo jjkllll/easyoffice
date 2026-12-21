@@ -18,7 +18,7 @@ import {
   type AiTokenUsageView,
   useChatRunQueue,
 } from '@easyoffice/ui'
-import { GensparkMark } from '../ribbon-icons'
+import { EasyOfficeMark } from '../ribbon-icons'
 import '@easyoffice/ui/macro-bar.css'
 import { SheetsMacroBar } from '../macros/SheetsMacroBar'
 import { SheetsMacroEditor } from '../macros/SheetsMacroEditor'
@@ -387,7 +387,7 @@ export function AiChatPanel({
           data-tip={t('aiOpenAssistant')}
           aria-label={t('aiOpenAssistant')}
         >
-          <GensparkMark size={22} />
+          <EasyOfficeMark size={22} />
         </button>
       </aside>
     )
@@ -474,7 +474,7 @@ export function AiChatPanel({
       />
       <header className="ai-panel-header">
         <span className="ai-panel-title">
-          <GensparkMark size={22} />
+          <EasyOfficeMark size={22} />
           EasyOffice
         </span>
         <div className="ai-panel-header-actions">

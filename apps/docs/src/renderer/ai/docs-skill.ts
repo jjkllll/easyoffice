@@ -6,8 +6,9 @@ import { ATTACHMENT_IMAGE_EXTS, type AttachmentMeta } from '../../shared/ipc'
 import {
   LOAD_GUIDE_TOOL,
   ALL_PACKS,
-  guideFor,
+  guideForMany,
   loadPack,
+  loadedStagesNote,
   packsFor,
   pendingCapabilityGuides,
   toolsFor,
@@ -15,6 +16,7 @@ import {
 } from './prompt-packs'
 import {
   AGENT_SYSTEM_PROMPT,
+  DECIDE_PROMPT_LINE,
   buildDocContext,
   getSelectionScope,
   type AiTrack,
@@ -71,6 +73,8 @@ export function createDocsSkill(
   getPrint?: () => ((request: PrintJobRequest) => Promise<PrintOutcome>) | undefined,
   /** the conversation's attachments (attachment list the image tools index into) */
   getAttachments?: () => readonly AttachmentMeta[],
+  /** local decision model enabled: include the decide routing line in the system prompt */
+  decisionEnabled?: () => boolean,
 ): AgentSkill {
   // Selection frozen per run: tools act on the range the prompt described,
   // not on wherever the user's live selection has wandered mid-run. The doc
@@ -87,30 +91,57 @@ export function createDocsSkill(
     [...mediaToolsOff()]
       .map((name) => (name === 'generate_image' ? IMAGE_GEN_OFF_NOTE : MEDIA_ANALYSIS_OFF_NOTE))
       .join('')
-  /** the packs this turn needs: core + signals + anything the model loaded */
-  const caps = (): Set<PromptPack> => {
+  /** Compact fingerprint of a state string; only equality matters for re-delivery. */
+  const fingerprint = (value: string): string => {
+    let hash = 2166136261
+    for (let i = 0; i < value.length; i++) {
+      hash ^= value.charCodeAt(i)
+      hash = Math.imul(hash, 16777619)
+    }
+    return (hash >>> 0).toString(36)
+  }
+  const turnSignals = (): {
+    hasComments: boolean
+    hasHeaderFooter: boolean
+    hasImages: boolean
+    stateSignatures: Partial<Record<'comments' | 'hdrftr' | 'image', string>>
+  } => {
     const comments = getComments?.()?.list() ?? []
+    const unresolved = comments.filter((thread) => thread.done !== true)
     const hf = getHf?.()?.read()
     const texts = hf
       ? [hf.header, hf.footer, hf.headerFirst, hf.footerFirst, hf.headerEven, hf.footerEven]
       : []
-    const packs = packsFor({
-      // an unresolved thread is the cheapest true signal there is
-      hasComments: comments.some((thread) => thread.done !== true),
-      // any variant with text means the user works with page furniture
-      hasHeaderFooter: texts.some((text) => (text ?? '').trim().length > 0),
-    })
-    // image attachments expose the image stage (attachment insert/crop/OCR tools)
-    if (getAttachments?.().some((a) => ATTACHMENT_IMAGE_EXTS.has(a.ext))) packs.add('media')
-    return packs
+    const hasHeaderFooter = texts.some((text) => (text ?? '').trim().length > 0)
+    const images = (getAttachments?.() ?? []).filter((a) => ATTACHMENT_IMAGE_EXTS.has(a.ext))
+    return {
+      hasComments: unresolved.length > 0,
+      hasHeaderFooter,
+      hasImages: images.length > 0,
+      stateSignatures: {
+        ...(unresolved.length > 0
+          ? {
+              comments: fingerprint(
+                unresolved.map((thread) => `${thread.id}:${thread.text.length}:${thread.done === true ? 1 : 0}`).join('|'),
+              ),
+            }
+          : {}),
+        ...(hasHeaderFooter ? { hdrftr: fingerprint(texts.map((text) => text ?? '').join('|')) } : {}),
+        ...(images.length > 0
+          ? { image: fingerprint(images.map((a) => `${a.path}:${a.sizeBytes}`).join('|')) }
+          : {}),
+      },
+    }
   }
+  /** the packs this turn needs: core + signals + anything the model loaded */
+  const caps = (): Set<PromptPack> => packsFor(turnSignals())
   return {
     id: 'docx',
     // live: the predicate is re-read before every model request
     get systemPrompt() {
       // Always the compact core only: detailed rules live in stage guides
       // (context or load_guide output), never in the system prompt.
-      return AGENT_SYSTEM_PROMPT
+      return decisionEnabled?.() ? `${AGENT_SYSTEM_PROMPT}\n\n${DECIDE_PROMPT_LINE}` : AGENT_SYSTEM_PROMPT
     },
     get tools() {
       const hidden = mediaToolsOff()
@@ -128,8 +159,10 @@ export function createDocsSkill(
         ? redactLabelsOf(editor.getJSON() as unknown as Parameters<typeof redactLabelsOf>[0])
         : []
       const redact = labels.length > 0 ? placeholderInstruction(labels) : ''
+      const signals = turnSignals()
       return [
-        pendingCapabilityGuides(caps()),
+        pendingCapabilityGuides(packsFor(signals), signals),
+        loadedStagesNote(),
         mediaOffNote(),
         buildDocContext(
           editor,
@@ -166,14 +199,11 @@ export function createDocsSkill(
             summary: 'load_guide',
           }
         for (const pack of raw) loadPack(pack as PromptPack)
-        const sections = raw.map((pack) => {
-          const guide = guideFor(pack as PromptPack).trim()
-          return guide
-            ? `Loaded ${pack}. Its rules follow; its tools are available from your next call.\n\n${guide}`
-            : `Loaded ${pack}: its rules and tools are available from your next call.`
-        })
+        const guide = guideForMany(raw as PromptPack[]).trim()
         return {
-          output: sections.join('\n\n---\n\n'),
+          output: guide
+            ? `Loaded ${raw.join(', ')}. Their rules follow; their tools are available from your next call.\n\n${guide}`
+            : `Loaded ${raw.join(', ')}: their rules and tools are available from your next call.`,
           summary: `load ${raw.join(', ')}`,
         }
       }

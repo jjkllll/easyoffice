@@ -269,7 +269,11 @@ out += hr(`1. npm packages (${resolved.length})`)
 const noText = []
 for (const [name, { dir, pkg }] of resolved) {
   out += sub(`${name} v${pkg.version} — ${spdxOf(name, pkg)}`)
-  const text = licenseText(name, dir) ?? NOTE[name]
+  const fallback = join(ROOT, 'tools/notices/npm-fallback', name.replace('/', '__') + '.txt')
+  const text =
+    licenseText(name, dir) ??
+    (existsSync(fallback) ? readFileSync(fallback, 'utf8').trim() : undefined) ??
+    NOTE[name]
   if (text) {
     out += text + '\n'
   } else {
@@ -428,9 +432,43 @@ https://www.unicode.org/Public/17.0.0/ucd/EquivalentUnifiedIdeograph.txt
 `
 out += readFileSync(join(ROOT, 'LICENSE-UNICODE.txt'), 'utf8').trim() + '\n'
 
+out += hr('5. WordNet thesaurus data')
+out += `
+apps/slides/src/renderer/assets/thesaurus-en.txt contains a word list derived from
+the WordNet 3.0 database (npm package wordnet-db) by tools/slides-thesaurus/build.mjs:
+https://wordnet.princeton.edu
+
+`
+out += readFileSync(join(ROOT, 'LICENSE-WORDNET.txt'), 'utf8').trim() + '\n'
+
+out += hr('6. Copied, adapted or downloaded upstream components')
+out += sub('Lobe Icons - AI provider logo marks (MIT)')
+out += readFileSync(join(ROOT, 'tools/notices/lobehub-icons.txt'), 'utf8').trim() + '\n'
+out += sub('libeot - MicroType Express decoder port (MPL-2.0)')
+out += `
+packages/pptx-engine/src/vendor/mtx is a TypeScript port of the decompression half of
+libeot (https://github.com/umanwizard/libeot, Brennan T. Vincent, MPL-2.0).
+If those files are modified, publish the modified corresponding source files as
+required by the MPL-2.0 file-level copyleft and keep the license and file notices.
+
+`
+out += readFileSync(join(ROOT, 'packages/pptx-engine/src/vendor/mtx/LICENSE'), 'utf8').trim() + '\n'
+out += sub('U-2-Net / u2net-onnx model (downloaded on demand, not bundled)')
+out += readFileSync(join(ROOT, 'tools/notices/u2net.txt'), 'utf8').trim() + '\n'
+
 for (const term of ['@embedpdf/pdfium', 'Copyright 2014 PDFium Authors', 'Apache License']) {
   if (!out.includes(term)) {
     throw new Error(`generated third-party notice is missing PDFium term: ${term}`)
+  }
+}
+for (const term of [
+  'WordNet 3.0 Copyright 2006 by Princeton University',
+  'Copyright (c) 2023 LobeHub',
+  'Mozilla Public License Version 2.0',
+  'U-2-Net',
+]) {
+  if (!out.includes(term)) {
+    throw new Error(`generated third-party notice is missing required term: ${term}`)
   }
 }
 

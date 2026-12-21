@@ -21,6 +21,8 @@ export interface AiStyleAccess {
   list(): AiStyleInfo[]
   /** returns an error message, or null on success */
   upsert(up: StyleUpsert): string | null
+  /** pending style changes queued for the next save (used by save_template) */
+  exportUpserts?(): StyleUpsert[]
 }
 
 const STYLE_TYPES = ['paragraph', 'character', 'table'] as const
@@ -51,7 +53,7 @@ export const DEFINE_STYLE_TOOL: AgentToolDef = {
   name: 'define_style',
   description:
     'Create a style or change the definition of an existing one (paragraph, character or table style in styles.xml). Only the fields given change; everything else the style already defines is kept. ' +
-    'Paragraphs using the style pick the change up automatically. Use apply_style (or the applyStyle op) to put a style on paragraphs. Existing style ids are listed by list_styles / in the tool output.',
+    'Paragraphs using the style pick the change up automatically. Use the applyStyle op via apply_ops to put a style on paragraphs. Existing style ids are listed by list_styles / in the tool output.',
   inputSchema: {
     type: 'object',
     properties: {

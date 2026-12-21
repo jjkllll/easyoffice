@@ -27,74 +27,63 @@ export interface GuideEntry {
 
 export const GUIDE_CATALOG: Readonly<Record<string, GuideEntry>> = {
   writing: {
-    description:
-      'Content writing: field definitions for set_cell/set_formula/set_range/clear_*, formula rules, share columns and value/unit conventions',
+    description: 'content writing: set_cell/set_formula/set_range/fill/copy/move, formulas, columns',
     content: writingGuide,
   },
   formatting: {
-    description:
-      'Formatting: all format_range fields (incl. borders), number formats, table style rules (headers/alignment/total rows/financial palette)',
+    description: 'format fields, number formats, table styles',
     content: formattingGuide,
   },
   layout: {
-    description:
-      'Sorting & layout: sort_range semantics and limits, merge/unmerge, row heights/column widths, hiding rows/columns',
+    description: 'sort, merge, row/col size & hide, freeze, page setup',
     content: layoutGuide,
   },
   structure: {
-    description:
-      'Structural changes: row/column insert-delete, sheet add/delete/duplicate/move/hide, sheet protection, two-batch discipline, automatic formula reference rewriting and #REF!',
+    description: 'row/column/sheet insert-delete-move-hide, protection, #REF!',
     content: structureGuide,
   },
   charts: {
-    description:
-      'Charts & shapes: add_chart to create charts from data ranges, edit_chart to edit existing charts, add_shape to insert shapes/text boxes',
+    description: 'charts: add/edit charts (shape/image ops live in shape-image guide)',
     content: chartsGuide,
   },
   data: {
-    description:
-      'Data tools: hyperlinks, AutoFilter, conditional formatting, data validation, defined names',
+    description: 'hyperlinks, filters, conditional formats, validation, names, notes',
     content: dataGuide,
   },
   'financial-formatting': {
-    description:
-      'Financial statement formatting: currency locale locking, red parentheses for negatives, dash for zeros, hierarchy indentation, total rows, GAAP line-item order, accounting palette',
+    description: 'accounting formats: currency locale, negatives, indents, totals',
     content: financialFormattingGuide,
   },
   'data-attribution': {
-    description:
-      'Data source attribution: three tracing methods for filling sheets with external data (search/API/scraping) — Source column / footer rows / dedicated Sources sheet — plus the decision table',
+    description: 'source citations for external data (Source column/footer/Sources sheet)',
     content: dataAttributionGuide,
   },
   table: {
-    description:
-      'Structured tables: add_table creates native Table objects (built-in styles/banding/filter) + add/delete_table_row/column row-column editing',
+    description: 'native tables: add/edit rows and columns',
     content: tableGuide,
   },
   pivot: {
-    description:
-      'Pivot tables: add_pivot creates native PivotTables (real OOXML, recognized and refreshable in Excel) + refresh_pivot recomputes existing pivot tables',
+    description: 'native pivot tables: add/refresh',
     content: pivotGuide,
   },
   'shape-image': {
-    description:
-      'Shapes & images: add_shape shapes/text boxes, SPARKLINE in-cell mini charts, embedded IMAGE/HYPERLINK',
+    description: 'shapes/text boxes, SPARKLINE, embedded images',
     content: shapeImageGuide,
   },
   workflow: {
-    description: 'Full workflow, read/size rules, batching and cross-cutting working discipline',
+    description: 'full workflow, read rules, batching',
     content: workflowGuide,
   },
   operations: {
-    description: 'Operations overview by class (content/formatting/layout/charts/table/pivot/data/structure) with guide pointers',
+    description: 'operation classes and guide index',
     content: operationsGuide,
   },
   output: {
-    description: 'create_document (standalone files), print_document and find_replace rules',
+    description: 'create_document, print_document, find_replace',
     content: outputGuide,
   },
   discipline: {
-    description: 'Full general working discipline: sources, no false claims, formula audit, bulk-job economy, counts, cell safety',
+    description: 'general discipline: sources, claims, formulas, bulk jobs',
     content: disciplineGuide,
   },
 }
@@ -117,6 +106,24 @@ export function loadGuides(
       error: `Unknown guide(s): ${unknown.join(', ')}. Available: ${GUIDE_NAMES.join(', ')}`,
     }
   }
+  for (const name of names) loadedGuides.add(name)
   const content = names.map((name) => GUIDE_CATALOG[name]!.content.trim()).join('\n\n---\n\n')
   return { ok: true, content }
+}
+
+/** Guides loaded during this conversation (sticky reminder; reset on a new chat). */
+const loadedGuides = new Set<string>()
+
+export function loadedGuideNames(): string[] {
+  return GUIDE_NAMES.filter((name) => loadedGuides.has(name))
+}
+
+export function loadedGuidesNote(): string {
+  const names = loadedGuideNames()
+  if (names.length === 0) return ''
+  return `<loaded-guides>${names.join(', ')} (rules loaded earlier; call load_guide if needed)</loaded-guides>`
+}
+
+export function resetLoadedGuides(): void {
+  loadedGuides.clear()
 }

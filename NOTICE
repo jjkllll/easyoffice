@@ -84,6 +84,30 @@ MIT License, which permits the bundling and redistribution this application
 performs. An icon inserted into a document is a copy of one of these
 drawings.
 
+AI provider logos
+
+packages/ui/src/provider-logos.tsx includes vector marks adapted from
+@lobehub/icons (MIT License, Copyright (c) 2023 LobeHub,
+https://github.com/lobehub/lobe-icons). Provider names and logos are
+trademarks of their respective owners and are shown only to identify
+compatible services; their use does not imply endorsement.
+
+libeot / MicroType Express
+
+packages/pptx-engine/src/vendor/mtx is a TypeScript port of libeot
+(MPL-2.0, Brennan T. Vincent, https://github.com/umanwizard/libeot). The
+license text is in packages/pptx-engine/src/vendor/mtx/LICENSE and in the
+packaged notices. If those files are modified, the modified source files
+must be made available under MPL-2.0.
+
+U-2-Net / u2net-onnx background removal model
+
+apps/image/src/shared/ai-model.ts can download u2netp.onnx on demand from
+the Heliosoph/u2net-onnx model hosting; weights are not bundled with the
+application. The upstream U-2-Net project (https://github.com/xuebinqin/U-2-Net)
+is licensed under Apache-2.0, Copyright Xuebin Qin. Check the conversion
+repository's model card and terms before redistributing the weights.
+
 Office Open XML schemas
 
 tools/ooxml-validate/schemas contains the ISO/IEC 29500-4:2016 (ECMA-376

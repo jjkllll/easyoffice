@@ -15,7 +15,7 @@ import { useFontCatalog } from '../font-manager'
 import { parseLengthEmu } from '@easyoffice/ui/measurement'
 import { unitSuffixes, useMeasurementUnit } from '../measurement-unit'
 import {
-  GensparkMark,
+  EasyOfficeMark,
   IconAiBeautify,
   IconArrange,
   IconPicture,
@@ -291,7 +291,7 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
             closePanels(['collapse'])
             setCollapseOpen((v) => (v === 'ai' ? null : 'ai'))
           },
-          icon: <GensparkMark size={26} />,
+          icon: <EasyOfficeMark size={26} />,
         }}
       >
         <button
@@ -303,7 +303,7 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
           }}
         >
           <span className="rb-big-icon">
-            <GensparkMark size={26} />
+            <EasyOfficeMark size={26} />
           </span>
           <span>EasyOffice AI</span>
         </button>

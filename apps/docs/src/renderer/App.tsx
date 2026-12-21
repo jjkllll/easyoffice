@@ -1035,7 +1035,12 @@ import {
   type FileActionContext,
   type PendingPdfExport,
 } from './file-actions'
-import { runPrintJob, waitForPreviewSheets, type PrintJobRequest, type PrintOutcome } from './print-job'
+import {
+  runPrintJob,
+  waitForPreviewSheets,
+  type PrintJobRequest,
+  type PrintOutcome,
+} from './print-job'
 import { reduceFileSize } from './reduce-file-size'
 import { blocksToPmDoc, pmDocOptions } from './editor/convert'
 import { selectedPictureSources } from './reduce-pictures'
@@ -4711,7 +4716,6 @@ export function App() {
     },
     [doc, showPagePreview],
   )
-
 
   // for real-device verification: trigger export directly via CDP (same as __pageDebug)
   useEffect(() => {
@@ -10937,6 +10941,7 @@ export function App() {
           return [...out.values()]
         },
         upsert: upsertStyleDef,
+        exportUpserts: () => Object.values(aiStyleUpsertsRef.current),
       },
       watermark: {
         current: () => fileCtxRef.current.watermark,

@@ -4,10 +4,7 @@ Applies to balance sheets, income statements, cash flow statements, P&L statemen
 
 ## Number formats (accounting grade)
 
-- **Lock the currency locale** (prevents `$`→`¥` remapping in Chinese-locale Excel): USD `[$$-409]#,##0`, CNY `[$¥-804]#,##0.00`.
-- **Negatives in red parentheses**: `[$$-409]#,##0;[Red]([$$-409]#,##0)`.
-- **Zero as a dash** (0 displays as `—`; blank means missing data): `[$$-409]#,##0;[Red]([$$-409]#,##0);"-"`.
-- Numbers **right-aligned**, consistent decimal places within a column; note thousand/million units in the header ("Amount (thousands)").
+- Use the locale-locked currency + red-parentheses negatives + dash-for-zero pattern from the `formatting` guide's number-format section; force locale prefixes (never bare `$`), right-align numbers, and keep decimal places consistent within a column. Note thousand/million units in the header ("Amount (thousands)").
 
 ```json
 {"op":"format_range","sheetId":"s1","range":"B5:F20",

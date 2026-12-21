@@ -40,7 +40,7 @@ EasyOffice starts from the GenOffice codebase and keeps its core architecture �
 - **Skill routing and prompt budgeting:** local decision routing chooses skills/operations, and capability packs keep prompts within small local context windows.
 - **One local decision path across editors:** every editor uses the same local routing contract — simple plain-text requests pre-route locally, the main model can call `decide` explicitly, shadow mode only records, and 1 s timeouts share a 60 s cooldown with main-process cancellation of the in-flight request. Decision candidates stay lightweight and each editor's system prompt stays at or below 3,000 characters including the language suffix.
 - **Endpoint sync:** a started local model registers its endpoint in AI settings so every editor and the home AI can use it without manual configuration; auto-start survives app restarts.
-- **Local image cutout runtime:** background removal runs locally with ONNX Runtime (MODNet by default, optional BiRefNet) through a CPU worker for low-memory machines.
+- **Local image cutout runtime:** background removal runs locally with ONNX Runtime and a portable U2Net model (about 4.4 MB, downloaded on demand and sha256-verified) through a CPU worker for low-memory machines.
 
 ### 4. New Image editor (new app)
 
@@ -58,6 +58,59 @@ EasyOffice starts from the GenOffice codebase and keeps its core architecture �
 - Reliability: crash recovery for Markdown and HTML, session restore that re-activates the front tab, unsaved-new-document recovery, image close-guard and recovery copies.
 - Polish: File tab in every ribbon, visible Print controls, Image operations aligned with the other editors, shared theme tokens and i18n updates.
 
+## Local models: run AI on your machine
+
+EasyOffice integrates local inference as a first-class AI backend, not a separate manual server. **Settings → Large Language Models → Local models** manages the complete lifecycle: hardware detection, recommendation, runtime setup, GGUF download/import, start/stop, testing, logs and endpoint registration. The chat model, the optional decision model, speech models and image cutout models share the same model page and storage/configuration rules.
+
+### How to use it
+
+1. Open **Settings → Large Language Models → Local models**. The machine card detects CPU, RAM, GPU/VRAM and free model-disk space, and shows which backend the memory budget allows (VRAM, unified, hybrid or CPU).
+2. Read the recommendation: EasyOffice ranks the catalog by whether a model can run at all and then by estimated speed/quality, with factual reasons and alternatives. You can download a recommended model or **import an existing `.gguf`** file (the original file stays where it is).
+3. If the pinned llama.cpp runtime is missing, download it from the page (or point to your own runtime executable). The runtime is version-pinned and sha256-verified.
+4. Start the model. When it is ready, EasyOffice automatically registers its loopback endpoint in AI settings, so every editor and the home AI can use it without typing a URL or API key.
+
+Useful switches: **local-first** is the default provider priority (local when ready, otherwise the configured cloud provider; a provider you explicitly chose is not replaced), and **local-only** keeps everything offline. **Auto-start** starts the configured model with the app. A separate **decision model** slot can be enabled for structured routing; if memory is tight, starting the chat model can stop an auto-started decision model to free memory, and you can test either slot independently.
+
+### Convenience and requirements
+
+- **No manual server setup:** the app manages the llama.cpp child process on a loopback address with a temporary API key, writes startup arguments, reports memory/context issues clearly, shows logs and refuses a start that exceeds the budget instead of crashing.
+- **Hardware-aware context:** available memory is estimated from the machine (discrete GPU: VRAM × 0.85 + RAM × 0.35; Apple Silicon unified memory: RAM × 0.65; CPU-only: RAM × 0.55). The context window is automatically fitted at 8k/16k/24k/32k steps so weights + KV cache + ~0.8 GB runtime overhead fit; low-memory machines still run at a smaller window. Estimated speed is calibrated by real measurements when available.
+- **Easy downloads:** choose ModelScope, Hugging Face, auto (domestic source first, fallback) or a custom HTTPS mirror. Downloads are resumable, sha256-verified, queued one at a time, report progress and check free disk space first (weights × 1.2 + 1 GB). A failed/missing network source does not block starting an already-downloaded model.
+- **Model catalog:** the first-wave Q4_K_M catalog covers 1.1 GB–18 GB models (Qwen3 4B/8B/14B/30B-A3B, Phi-3.5 mini, Phi-4 mini, Gemma 4 E4B/12B, DeepSeek-R1 Distill 1.5B/7B) with license and tool-calling metadata. Tool-calling models are recommended for the document agents; models marked without tool calling are still usable for chat/reasoning.
+- **Disk and OS:** weights are stored under the user data directory and are **not bundled in the installer**. Model size plus context/KV needs enough free disk. Pinned llama.cpp runtime builds are listed for Windows x64/arm64, macOS arm64/x64 and Linux x64/arm64 in `tools/llama-runtime.json`; the local-model page shows whether a runtime is available for the current platform and offers an in-app download or a custom executable path.
+- **Offline after download:** local inference stays on this machine; only model/runtime downloads need the network. Cloud providers remain available as a fallback, and nothing is silently switched between providers.
+- **Image cutout:** background removal uses the bundled ONNX Runtime with a portable **U2Net** model (about 4.4 MB) downloaded on demand from the mirror/Hugging Face and sha256-verified; weights are not shipped in the installer.
+
+## Prompt structure for local models
+
+Local models usually run with a much smaller usable context window than cloud models, and every extra instruction or tool schema is paid on every turn. EasyOffice therefore refactors the AI prompts into a compact core plus on-demand stage guides, and routes simple deterministic requests through a separate lightweight decision model instead of sending the whole handbook to the main model.
+
+### 1. Compact always-on system core
+
+For each editor, only the role, safety/discipline rules, tool overview and a short routing line stay in the system prompt. Detailed rule books are never included in it. The core is budgeted and tested to stay under **3,000 characters including the runtime preamble and language suffix** (for example Docs core ≤ 2,800 and the Sheets base prompt ~2,070 characters).
+
+### 2. Stage guides loaded on demand
+
+- Large handbooks (formatting, tables, charts, pivot tables, attachments, macros, knowledge base, HTML fragments, slide workflow, etc.) are split into named guides or capability packs.
+- `load_guide` / `load_capabilities` loads only the guides needed for the current task. Intent signals can attach a guide to that turn automatically or expose tools first; a wrong guess costs one tool turn, not an ability.
+- Loaded guides are remembered with a small sticky reminder and reset on a new chat; a guide already loaded is not injected twice. Tool lists are gated by capability (`toolsFor`) so irrelevant tools stay hidden.
+- Editor coverage: Docs uses capability packs (`apps/docs/src/renderer/ai/prompt-packs.ts`), Sheets uses `prompts/base.md` plus the 15-guide catalog in `apps/sheets/src/renderer/ai/guides.ts`, HTML/Markdown/PDF use `guides.ts`, Image keeps a compact fixed prompt, and Slides uses structured-LLM settings and workflow guides.
+
+### 3. Context is separate from instructions
+
+Document structure, current selection, attachments, loaded-guide reminders and tool results are delivered as turn context, not pasted into the system prompt. A selection is frozen for the run, citations use stable block/sheet/page anchors, and old long prompts are kept only as source material for guides with tests that assert no rule was dropped (for example `apps/docs/tests/prompt-packs.test.ts`, `apps/sheets/tests/prompt-budget.test.ts`).
+
+### 4. Local decision model routing
+
+- The optional local decision model answers the System One protocol (typed choice/score questions with probabilities and confidence). It is not asked to write content and does not generate operation parameters.
+- Skills are declarative entries (label, trigger description, risk, required state, executor). The decision prompt sees only short label/trigger text and at most a small app-scoped candidate set; it never sees full parameter schemas, so the prompt does not grow with every new operation.
+- The main model may call the single `decide(intent=…)` tool, and simple plain-text requests can pre-route before the main LLM. Both paths share one availability gate: disabled/unready/low-confidence/ask/timeout/transport error falls back to the normal LLM path; shadow mode only records routes; the automatic pre-route waits 1 second and shares a 60-second cooldown with cancellation of in-flight requests.
+- Parameters are resolved by the editor's own executors (unit/CJK font-size names, relative changes, disambiguation) rather than invented by the decision model, so a routed action runs through the same atomic command pipeline as manual edits.
+- Settings shows the prompt-budget comparison (full skill catalogue vs one routed skill; characters converted at ~4 chars per token as a planning figure).
+
+### 5. Why this helps small local models
+
+A small model no longer carries ~8k characters of instructions on every turn; it gets a compact core, only the relevant guide for the task, a smaller tool list, and — when the decision model is enabled — simple deterministic edits can be handled without the main model at all. With the hardware-fitted 8k–32k context window, there is more room for the actual document content and conversation.
 ## Applications
 
 | App | What it does |

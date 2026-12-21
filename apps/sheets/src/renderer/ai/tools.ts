@@ -21,7 +21,7 @@ import type {
 } from '@easyoffice/xlsx-gateway/domain/workbook.types'
 import { t } from '../i18n/locale'
 import { formatRangeAggregate, type RangeAggregate } from './aggregate'
-import { guideCatalogSummary, loadGuides } from './guides'
+import { GUIDE_NAMES, guideCatalogSummary, loadGuides } from './guides'
 import { modelCellValueAt, NO_REDACTIONS, type RedactionIndex } from './redact'
 import { redactGuardForOps } from './redact-guard'
 
@@ -291,6 +291,8 @@ export interface SheetsSkillDeps {
     wholeCell?: boolean
     sheetId?: string
   }): Promise<{ ok: boolean; changed: number; error?: string }>
+  /** local decision model enabled: include the decide routing line in the system prompt */
+  decisionEnabled?(): boolean
 }
 
 const MAX_READ_ADDRESSES = 100
@@ -374,7 +376,7 @@ export const WORKBOOK_TOOLS: AgentToolDef[] = [
       properties: {
         guides: {
           type: 'array',
-          items: { type: 'string' },
+          items: { type: 'string', enum: [...GUIDE_NAMES] },
           description: 'Guide names to load, e.g. ["writing","formatting"]',
         },
       },
@@ -599,24 +601,11 @@ export const WORKBOOK_TOOLS: AgentToolDef[] = [
   {
     name: 'propose_operations',
     description:
-      'Submit a batch of change operations, applied to the workbook immediately (the user can roll back with the [Undo] button or ⌘Z). Basic operations: ' +
-      '{op:"set_cell",sheetId,address,value} | {op:"set_formula",sheetId,address,formula(starts with =)} | ' +
-      '{op:"clear_cell",sheetId,address} | {op:"rename_sheet",sheetId,name}. ' +
-      'Field definitions for the remaining operations live in the guides — load_guide before using them: ' +
-      'writing(set_range/fill_range/copy_range/move_range/convert_to_values/clear_range/find_replace) | formatting(format_range) | ' +
-      'layout(sort_range/merge_cells/unmerge_cells/set_row_height/set_col_width/set_rows_hidden/set_cols_hidden/set_freeze/set_page_setup) | ' +
-      'structure(insert_rows/delete_rows/insert_cols/delete_cols/add_sheet/delete_sheet/' +
-      'duplicate_sheet/set_sheet_hidden/move_sheet/protect_sheet) | ' +
-      'charts(add_chart/edit_chart/delete_visual/add_sparkline/add_shape/edit_shape/add_image) | ' +
-      'pivot(add_pivot/refresh_pivot) | ' +
-      'table(add_table/add_table_row/add_table_column/delete_table_row/delete_table_column/delete_table) | ' +
-      'data(set_hyperlink/set_filter/clear_filter/set_filter_criteria/add_conditional_format/' +
-      'clear_conditional_formats/set_data_validation/set_note/add_defined_name/delete_defined_name). ' +
-      'Limits: structural operations (row/column insert-delete, sheet add/delete/duplicate/move/hide) cannot share a batch with other classes; at most 2000 expanded cell changes — ' +
-      'except the range-level bulk ops fill_range / copy_range / move_range / convert_to_values / clear_range / find_replace / sort_range / format_range, which handle up to 200,000 cells in one op ' +
-      '(use fill_range to fill a formula or pattern down a whole column instead of huge set_range batches, ' +
-      'copy_range to duplicate a large block once, move_range to move/cut a block — also to another sheet — instead of re-typing it cell by cell, convert_to_values to freeze formulas into their computed values); ' +
-      'sheetId must be an id returned by get_workbook_context.',
+      'Submit a batch of change operations, applied immediately (user can roll back with Undo/⌘Z). Basic ops: ' +
+      '{op:"set_cell",sheetId,address,value} | {op:"set_formula",sheetId,address,formula} | {op:"clear_cell",sheetId,address} | {op:"rename_sheet",sheetId,name}. ' +
+      'Other operations: load_guide first — writing, formatting, layout, structure, charts, pivot, table, data, shape-image. ' +
+      'Limits: structural row/column/sheet ops need their own batch (no mixing with other classes); at most 2000 expanded cell changes, ' +
+      'except range-level bulk ops (fill/copy/move/convert/clear/find/sort/format) which handle up to 200000 cells; sheetId must come from get_workbook_context.',
     inputSchema: {
       type: 'object',
       properties: {

@@ -2,12 +2,17 @@ import type { AgentSkill } from '@easyoffice/agent-core'
 import basePrompt from './prompts/base.md?raw'
 import { verifySheetsResponse } from './response-verify'
 import { placeholderInstruction } from './redact'
+import { loadedGuidesNote } from './guides'
 import {
   WORKBOOK_TOOLS,
   buildWorkbookContext,
   executeWorkbookTool,
   type SheetsSkillDeps,
 } from './tools'
+
+/** Local decision routing line: appended only while the local decision model is enabled. */
+export const SHEETS_DECIDE_LINE =
+  '- If decide is in the tool list and the user asks a simple deterministic sheet operation (freeze header, header/text/number format, alignment, explicit find-replace), call decide(intent=<verbatim request>), never invent parameters; fallback/ask/disabled -> normal tools or ask.'
 
 /**
  * The workbook DSL as an AgentSkill: mirrors createDocsSkill's shape
@@ -28,7 +33,8 @@ export function createWorkbookSkill(deps: SheetsSkillDeps): AgentSkill {
   return {
     id: 'sheets',
     get systemPrompt() {
-      return basePrompt
+      const base = basePrompt.trimEnd()
+      return deps.decisionEnabled?.() ? `${base}\n${SHEETS_DECIDE_LINE}` : base
     },
     tools: WORKBOOK_TOOLS,
     buildContext: () => {
@@ -39,7 +45,7 @@ export function createWorkbookSkill(deps: SheetsSkillDeps): AgentSkill {
         : (deps.getActiveSheetInfo().sheets.flatMap((sheet) => index?.labelsFor(sheet.id) ?? []) ??
           [])
       const redact = labels.length > 0 ? placeholderInstruction(labels) : ''
-      return redact ? `${context}\n\n${redact}` : context
+      return [context, loadedGuidesNote(), redact].filter(Boolean).join('\n\n')
     },
     executeTool: (call) => executeWorkbookTool(call, deps),
     verifyResponse: verifySheetsResponse,

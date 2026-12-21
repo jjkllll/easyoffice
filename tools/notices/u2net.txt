@@ -1,0 +1,13 @@
+U-2-Net / u2net-onnx — background removal model
+
+The Image editor can download u2netp.onnx on demand from the Heliosoph/u2net-onnx
+hosting (repo: Heliosoph/u2net-onnx; mirrors hf-mirror.com / huggingface.co / an
+npm tarball mirror; sha256-verified). Model weights are NOT bundled with EasyOffice.
+
+Upstream project: U-2-Net (https://github.com/xuebinqin/U-2-Net)
+Author: Xuebin Qin and contributors
+License: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+
+The ONNX conversion/export is hosted by Heliosoph/u2net-onnx; its model card and
+upstream repository terms should be checked before redistribution. EasyOffice does
+not redistribute the weights in its installer.

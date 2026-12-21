@@ -24,7 +24,7 @@ import {
   BorderThickOuterIcon,
   BorderTopIcon,
   CaretIcon,
-  GensparkMark,
+  EasyOfficeMark,
   PrintIcon,
   RIBBON_GLYPH_ICONS,
   RedoIcon,
@@ -1009,7 +1009,7 @@ export function ExcelShell({
             disabled={!canSaveAs}
             onClick={onNameWithAi}
           >
-            <GensparkMark />
+            <EasyOfficeMark />
           </button>
           <button
             type="button"
@@ -3767,7 +3767,7 @@ function Ribbon({
           onClick={onAiToggle}
         >
           <span className="tool-icon-row">
-            <GensparkMark size={26} />
+            <EasyOfficeMark size={26} />
           </span>
           <span>
             <strong>EasyOffice AI</strong>

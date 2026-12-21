@@ -8,7 +8,9 @@ import {
 import {
   ALL_PACKS,
   guideFor,
+  guideForMany,
   loadPack,
+  loadedStagesNote,
   pendingCapabilityGuides,
   packsFor,
   resetPacks,
@@ -27,9 +29,20 @@ describe('prompt packs', () => {
     expect(AGENT_SYSTEM_PROMPT.length).toBeLessThanOrEqual(2800)
     expect(AGENT_SYSTEM_PROMPT).toContain('docnav://block/N')
     expect(AGENT_SYSTEM_PROMPT).toContain('load_guide')
-    expect(AGENT_SYSTEM_PROMPT).toContain('decide(intent=')
   })
 
+  it('adds the decide line only while the local decision model is enabled', () => {
+    const disabled = createDocsSkill(() => ({}) as never, () => ({ bullet: null, ordered: null }))
+    const enabled = createDocsSkill(
+      () => ({}) as never,
+      () => ({ bullet: null, ordered: null }),
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+      () => true,
+    )
+    expect(disabled.systemPrompt).not.toContain('decide(intent=')
+    expect(enabled.systemPrompt).toContain('decide(intent=')
+    expect(enabled.systemPrompt.length).toBeGreaterThan(disabled.systemPrompt.length)
+  })
   it('the assembled Docs system prompt (runtime + language suffix) stays <=3,000', () => {
     const skill = createDocsSkill(
       () => ({}) as never,
@@ -87,8 +100,9 @@ describe('prompt packs', () => {
     expect(guideFor('hdrftr')).toContain('set_header_footer')
     expect(guideFor('revisions')).toContain('read_revisions')
     expect(guideFor('mindmap')).toContain('generate_mindmap')
-    expect(guideFor('media')).toContain('web_search')
-    expect(guideFor('media')).toContain('generate_image')
+    expect(guideFor('search')).toContain('web_search')
+    expect(guideFor('image')).toContain('generate_image')
+    expect(guideFor('chart')).toContain('chart')
     expect(guideFor('write')).toContain('write_document')
     expect(guideFor('write')).toContain('create_document')
     expect(guideFor('layout')).toContain('set_page_setup')
@@ -200,5 +214,63 @@ describe('pack signals', () => {
     expect([...packsFor()]).toContain('revisions')
     resetPacks()
     expect([...packsFor()]).toEqual(['core'])
+  })
+
+  it('a loaded guide is not re-injected every turn, but remains visible as a reminder', () => {
+    resetPacks()
+    setTurnText('随便改个字')
+    loadPack('ops-table')
+    expect([...packsFor()]).toContain('ops-table')
+    expect(pendingCapabilityGuides(packsFor())).toBe('')
+    setTurnText('再改一下字体')
+    expect(pendingCapabilityGuides(packsFor())).toBe('')
+    expect(loadedStagesNote()).toContain('ops-table')
+    resetPacks()
+  })
+
+  it('delivers a state guide only when its state signature changes', () => {
+    resetPacks()
+    setTurnText('总结一下')
+    const signals = { hasComments: true, stateSignatures: { comments: 'v1' } }
+    const first = pendingCapabilityGuides(packsFor(signals), signals)
+    expect(first).toContain('capability-guide id="comments"')
+    setTurnText('再总结一下')
+    expect(pendingCapabilityGuides(packsFor(signals), signals)).toBe('')
+    const changed = { hasComments: true, stateSignatures: { comments: 'v2' } }
+    expect(pendingCapabilityGuides(packsFor(changed), changed)).toContain(
+      'capability-guide id="comments"',
+    )
+    resetPacks()
+  })
+
+  it('splits media keywords and keeps template/layout separate', () => {
+    resetPacks()
+    setTurnText('搜索一下资料')
+    const search = packsFor()
+    expect(search.has('search')).toBe(true)
+    expect(search.has('image')).toBe(false)
+    setTurnText('插入一张图片')
+    const image = packsFor()
+    expect(image.has('image')).toBe(true)
+    expect(image.has('search')).toBe(false)
+    setTurnText('做一个柱状图')
+    const chart = packsFor()
+    expect(chart.has('chart')).toBe(true)
+    setTurnText('调整段落样式')
+    const style = packsFor()
+    expect(style.has('layout')).toBe(true)
+    expect(style.has('template')).toBe(false)
+    setTurnText('换成商务报告风格')
+    expect(packsFor().has('template')).toBe(true)
+    resetPacks()
+  })
+
+  it('keeps insert_picture visible from either layout or image; dedupes ops common', () => {
+    expect(toolsFor(AGENT_TOOLS, new Set(['layout'])).map((t) => t.name)).toContain('insert_picture')
+    expect(toolsFor(AGENT_TOOLS, new Set(['image'])).map((t) => t.name)).toContain('insert_picture')
+    const combined = guideForMany(['ops-format', 'ops-table'])
+    expect(combined.match(/Target \(all conditions/g)?.length).toBe(1)
+    expect(combined).toContain('setFont')
+    expect(combined).toContain('insertTableRow')
   })
 })

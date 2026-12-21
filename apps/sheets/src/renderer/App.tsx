@@ -232,6 +232,7 @@ import {
   type SheetsSkillDeps,
 } from './ai/tools'
 import { scopeLabel, type AiChatMessage } from './ai/AiChatPanel'
+import { resetLoadedGuides } from './ai/guides'
 import { setSheetsMacroRuntime } from './macros/registry'
 import { pruneFailedExchange } from './ai/retry-prune'
 import { parseSheetNavHref } from './ai/sheet-nav'
@@ -2126,6 +2127,7 @@ export function App({
 
   function handleNewChat(): void {
     agentLoopRef.current?.reset()
+    resetLoadedGuides()
     setAiRunScope(undefined)
     setAiBusy(false)
     setChat([])
@@ -2459,6 +2461,7 @@ export function App({
           return { ok: false, changed: 0, error: String(error) }
         }
       },
+      decisionEnabled: () => aiSettingsRef.current?.localLlm?.decision?.enabled === true,
     }
   }
 
