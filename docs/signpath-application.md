@@ -1,4 +1,4 @@
-# SignPath Foundation application notes
+﻿# SignPath Foundation application notes
 
 Copy-paste answers for the application at https://signpath.org/apply. Keep this file in sync with the repository before submitting.
 
@@ -14,11 +14,11 @@ Copy-paste answers for the application at https://signpath.org/apply. Keep this 
 ## Artifact to sign
 
 - **Platform:** Windows
-- **Artifact:** NSIS installer `EasyOffice.Setup.0.3.7.exe` (release asset name; built by electron-builder from `apps/shell`, productName `EasyOffice`, version 0.3.7).
+- **Artifact:** NSIS installer `EasyOffice.Setup.0.3.10.exe` (release asset name; built by electron-builder from `apps/shell`, productName `EasyOffice`, version 0.3.10).
 - **Artifact configuration slug (to create in SignPath):** `windows-nsis`
 - **Signing policy slug (recommended):** `release-signing`
 - **Build workflow:** `.github/workflows/release.yml` on tag push `v*`; builds from the tagged commit, computes SHA256SUMS, attests build provenance, submits the unsigned installer to SignPath and publishes the signed installer to the GitHub Release after approval.
-- **Release used for onboarding:** https://github.com/jjkllll/easyoffice/releases/tag/v0.3.7
+- **Release used for onboarding:** https://github.com/jjkllll/easyoffice/releases/tag/v0.3.10
 
 ## Policy links
 
