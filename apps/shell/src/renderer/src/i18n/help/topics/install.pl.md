@@ -1,6 +1,6 @@
 # Instalacja EasyOffice
 
-Każda kompilacja jest publikowana na [stronie Releases](https://example.com/easyoffice/releases/latest). Wszystkie pochodzą z `main`; instalatory dla macOS i Windows są podpisane.
+Każda kompilacja jest publikowana na [stronie Releases](https://github.com/jjkllll/easyoffice/releases/latest). Wszystkie pochodzą z `main`; instalatory dla macOS i Windows są podpisane.
 
 ## Wybierz plik dla swojego komputera
 

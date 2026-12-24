@@ -3,7 +3,7 @@
   "productName": "EasyOffice",
   "version": "0.3.10",
   "license": "Apache-2.0",
-  "homepage": "https://example.com/easyoffice",
+  "homepage": "https://github.com/jjkllll/easyoffice",
   "private": true,
   "description": "Unified EasyOffice shell: one app hosting the docs and sheets modules behind a home/launcher window",
   "main": "out/main/index.js",

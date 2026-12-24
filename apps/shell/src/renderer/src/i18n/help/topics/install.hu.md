@@ -1,6 +1,6 @@
 # A EasyOffice telepítése
 
-Minden build elérhető a [Releases oldalon](https://example.com/easyoffice/releases/latest). Mindegyik a `main` ágból készül; a macOS- és Windows-telepítők alá vannak írva.
+Minden build elérhető a [Releases oldalon](https://github.com/jjkllll/easyoffice/releases/latest). Mindegyik a `main` ágból készül; a macOS- és Windows-telepítők alá vannak írva.
 
 ## Válaszd ki a gépednek megfelelő fájlt
 

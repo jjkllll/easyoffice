@@ -1,6 +1,6 @@
 # EasyOffice installeren
 
-Elke build staat op de [Releases-pagina](https://example.com/easyoffice/releases/latest). Ze komen allemaal uit `main`; de installateurs voor macOS en Windows zijn ondertekend.
+Elke build staat op de [Releases-pagina](https://github.com/jjkllll/easyoffice/releases/latest). Ze komen allemaal uit `main`; de installateurs voor macOS en Windows zijn ondertekend.
 
 ## Kies het bestand voor je computer
 

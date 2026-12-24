@@ -1,6 +1,6 @@
 # Instalar EasyOffice
 
-Cada versión publicada está en la [página de versiones](https://example.com/easyoffice/releases/latest). Todas salen de `main`; los instaladores de macOS y Windows están firmados.
+Cada versión publicada está en la [página de versiones](https://github.com/jjkllll/easyoffice/releases/latest). Todas salen de `main`; los instaladores de macOS y Windows están firmados.
 
 ## Elija el archivo para su equipo
 

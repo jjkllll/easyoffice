@@ -3141,8 +3141,8 @@ export function SettingsModal({
                   label={t('setGithub')}
                   value={
                     githubStars === null
-                      ? 'github.com/genspark-ai/easyoffice'
-                      : `github.com/genspark-ai/easyoffice · ★ ${formatStars(githubStars)}`
+                      ? 'github.com/jjkllll/easyoffice'
+                      : `github.com/jjkllll/easyoffice · ★ ${formatStars(githubStars)}`
                   }
                   action={
                     <button

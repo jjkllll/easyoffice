@@ -1,6 +1,6 @@
 # Instalace EasyOffice
 
-Každá sestavení je zveřejněno na [stránce Releases](https://example.com/easyoffice/releases/latest). Všechna pocházejí z `main`; instalátory pro macOS a Windows jsou podepsané.
+Každá sestavení je zveřejněno na [stránce Releases](https://github.com/jjkllll/easyoffice/releases/latest). Všechna pocházejí z `main`; instalátory pro macOS a Windows jsou podepsané.
 
 ## Vyberte soubor pro svůj počítač
 

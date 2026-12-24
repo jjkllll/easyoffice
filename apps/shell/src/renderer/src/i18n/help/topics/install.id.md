@@ -1,6 +1,6 @@
 # Memasang EasyOffice
 
-Setiap build dipublikasikan di [halaman Rilis](https://example.com/easyoffice/releases/latest). Semuanya berasal dari `main`; installer untuk macOS dan Windows sudah ditandatangani.
+Setiap build dipublikasikan di [halaman Rilis](https://github.com/jjkllll/easyoffice/releases/latest). Semuanya berasal dari `main`; installer untuk macOS dan Windows sudah ditandatangani.
 
 ## Pilih berkas untuk komputer Anda
 

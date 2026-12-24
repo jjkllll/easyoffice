@@ -1,6 +1,6 @@
 # Установка EasyOffice
 
-Каждая сборка опубликована на [странице релизов](https://example.com/easyoffice/releases/latest). Все они собраны из `main`; установщики для macOS и Windows подписаны.
+Каждая сборка опубликована на [странице релизов](https://github.com/jjkllll/easyoffice/releases/latest). Все они собраны из `main`; установщики для macOS и Windows подписаны.
 
 ## Выберите файл для своего компьютера
 

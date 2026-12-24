@@ -1,6 +1,6 @@
 # EasyOffice'i yükleme
 
-Her derleme [Sürümler sayfasında](https://example.com/easyoffice/releases/latest) yayımlanır. Hepsi `main` dalından gelir; macOS ve Windows yükleyicileri imzalıdır.
+Her derleme [Sürümler sayfasında](https://github.com/jjkllll/easyoffice/releases/latest) yayımlanır. Hepsi `main` dalından gelir; macOS ve Windows yükleyicileri imzalıdır.
 
 ## Makineniz için doğru dosyayı seçin
 

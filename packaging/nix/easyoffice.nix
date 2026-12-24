@@ -18,7 +18,7 @@
 let
   version = "0.11.0";
   src = fetchurl {
-    url = "https://example.com/easyoffice/releases/download/v${version}/EasyOffice-${version}.AppImage";
+    url = "https://github.com/jjkllll/easyoffice/releases/download/v${version}/EasyOffice-${version}.AppImage";
     hash = "sha256-iYKCjYfFFe4YzfezxahhCbwMl+FvkBkogZGSnhxOQWw=";
   };
 in
@@ -60,7 +60,7 @@ appimageTools.wrapType2 {
 
   meta = with lib; {
     description = "AI-native office suite: Word, Excel, PowerPoint, PDF and Markdown in one local app";
-    homepage = "https://example.com/easyoffice";
+    homepage = "https://github.com/jjkllll/easyoffice";
     license = licenses.asl20;
     mainProgram = "easyoffice";
     platforms = [ "x86_64-linux" ];

@@ -25,8 +25,8 @@
     <name>Mainfunc, Inc.</name>
   </developer>
   <launchable type="desktop-id">com.easyoffice.app.desktop</launchable>
-  <url type="homepage">https://example.com/easyoffice</url>
-  <url type="bugtracker">https://example.com/easyoffice/issues</url>
+  <url type="homepage">https://github.com/jjkllll/easyoffice</url>
+  <url type="bugtracker">https://github.com/jjkllll/easyoffice/issues</url>
   <content_rating type="oars-1.1" />
   <provides>
     <mediatype type="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
@@ -42,7 +42,7 @@
   </provides>
   <releases>
     <release version="0.11.0" date="2026-09-28">
-      <url type="details">https://example.com/easyoffice/releases/tag/v0.11.0</url>
+      <url type="details">https://github.com/jjkllll/easyoffice/releases/tag/v0.11.0</url>
     </release>
   </releases>
 </component>

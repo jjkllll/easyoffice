@@ -1,6 +1,6 @@
 # EasyOffice のインストール
 
-すべてのビルドは [Releases ページ](https://example.com/easyoffice/releases/latest) で公開されています。すべて `main` 由来で、macOS と Windows のインストーラーは署名済みです。
+すべてのビルドは [Releases ページ](https://github.com/jjkllll/easyoffice/releases/latest) で公開されています。すべて `main` 由来で、macOS と Windows のインストーラーは署名済みです。
 
 ## 自分のマシンに合わせてファイルを選ぶ
 

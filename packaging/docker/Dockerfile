@@ -24,7 +24,7 @@ ARG EASYOFFICE_DEB_SHA256=a59241bd30dcee12314990f7d438ec2bc4a5e93c5c1c242b203361
 RUN apt-get update \
   && apt-get install -y --no-install-recommends curl ca-certificates \
   && curl -fsSL -o /tmp/easyoffice.deb \
-       "https://example.com/easyoffice/releases/download/v${EASYOFFICE_VERSION}/easyoffice_${EASYOFFICE_VERSION}_amd64.deb" \
+       "https://github.com/jjkllll/easyoffice/releases/download/v${EASYOFFICE_VERSION}/easyoffice_${EASYOFFICE_VERSION}_amd64.deb" \
   && echo "${EASYOFFICE_DEB_SHA256}  /tmp/easyoffice.deb" | sha256sum -c - \
   && apt-get install -y --no-install-recommends /tmp/easyoffice.deb \
   && rm -f /tmp/easyoffice.deb \

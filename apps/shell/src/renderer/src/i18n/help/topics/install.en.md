@@ -1,6 +1,6 @@
 # Installing EasyOffice
 
-Every build is published on the [Releases page](https://example.com/easyoffice/releases/latest). All of them come from `main`; the macOS and Windows installers are signed.
+Every build is published on the [Releases page](https://github.com/jjkllll/easyoffice/releases/latest). All of them come from `main`; the macOS and Windows installers are signed.
 
 ## Pick the file for your machine
 

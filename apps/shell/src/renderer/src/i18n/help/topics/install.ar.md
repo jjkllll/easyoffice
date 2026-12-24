@@ -1,6 +1,6 @@
 # تثبيت EasyOffice
 
-كل نسخة منشورة على [صفحة الإصدارات](https://example.com/easyoffice/releases/latest). وجميعها مبنية من `main`؛ وحزّامات التثبيت لنظامي macOS وWindows موقّعة.
+كل نسخة منشورة على [صفحة الإصدارات](https://github.com/jjkllll/easyoffice/releases/latest). وجميعها مبنية من `main`؛ وحزّامات التثبيت لنظامي macOS وWindows موقّعة.
 
 ## اختر الملف المناسب لجهازك
 

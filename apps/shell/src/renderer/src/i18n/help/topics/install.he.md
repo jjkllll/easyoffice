@@ -1,6 +1,6 @@
 # התקנת EasyOffice
 
-כל גרסה מתפרסמת ב[עמוד ההפצות](https://example.com/easyoffice/releases/latest). כולן מגיעות מ-`main`; ומתקיני macOS ו-Windows חתומים.
+כל גרסה מתפרסמת ב[עמוד ההפצות](https://github.com/jjkllll/easyoffice/releases/latest). כולן מגיעות מ-`main`; ומתקיני macOS ו-Windows חתומים.
 
 ## בחירת הקובץ למחשב שלך
 
