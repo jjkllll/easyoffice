@@ -1,10 +1,12 @@
-# EasyOffice
+<h1 align="center"><a href="https://easyoffice.top">EasyOffice</a></h1>
+
+<h2 align="center"><a href="https://easyoffice.top">官网 · easyoffice.top</a></h2>
 
 **EasyOffice 是一款开源的 AI 原生桌面办公套件**，运行于 Windows、macOS 和 Linux：文档、表格、演示、PDF、Markdown、HTML 和图片编辑统一在一个多标签页应用中，每个编辑器旁都有一个可审阅的 AI 助手。它打开并保存真正的 Office 格式（`.docx`、`.xlsx`、`.pptx`），在本地编辑 PDF 与图片，文件始终留在你的电脑上。
 
 EasyOffice 是 **[GenOffice](https://github.com/genspark-ai/genoffice)**（Apache-2.0，Copyright 2026 Mainfunc, Inc.）的衍生版本，重新品牌化、重新打包并做了扩展。本项目与 Mainfunc, Inc. 或 Genspark 无隶属或背书关系。
 
-[English](README.md) | 简体中文
+[English](README.md) | 简体中文 | [官网](https://easyoffice.top) | [GitHub 仓库](https://github.com/jjkllll/easyoffice) | [★ 点星支持](https://github.com/jjkllll/easyoffice)
 
 ## 继承自 GenOffice 的能力
 
@@ -13,7 +15,7 @@ EasyOffice 基于 GenOffice 代码库，沿用其核心架构 —— Electron、
 - **原生、尽量字节保持的 Office 编辑。** 文档（`.docx`、ODT 导入、旧版 `.doc`/`.dot`）、表格（`.xlsx`、ODS 导入、旧版 `.xls`）、演示（`.pptx`、ODP 导入、旧版 `.ppt`）只重写被修改的部分，未触及的文件内容按字节保留。旧版 Hancom `.hwp`/`.hwpx` 以转换副本方式打开。
 - **PDF、Markdown 与 HTML。** 页内 PDF 文字编辑、本地 PDF → Word/Excel/PowerPoint 转换、Markdown 与 HTML 编辑器及导出 Word。
 - **每个编辑器内置 AI 智能体。** 通过工具调用读取当前文件，并经与界面相同的命令管道执行修改，展示具体改动；支持修订、快照与一键回退。
-- **本地搜索与收藏问答。** 本地 SQLite 全文索引（支持 CJK）、可选的 TypeSafe Jev 重排，以及带来源引用的收藏文件问答。
+- **本地搜索。** 本地 SQLite 全文索引（支持 CJK）与可选的 TypeSafe Jev 重排。
 - **技能、命令行与 MCP。** `SKILL.md` 技能、无界面的 `easyoffice` 命令行和 MCP 服务，把文档引擎开放给编码智能体。
 - **主题、多语言与安全基线。** 基于语义变量的浅色/深色/跟随系统主题、多语言界面，以及 [SECURITY.md](SECURITY.md) 记录的 Electron 沙箱与 IPC 校验。
 
@@ -58,6 +60,39 @@ EasyOffice 基于 GenOffice 代码库，沿用其核心架构 —— Electron、
 - 稳定性：Markdown 与 HTML 崩溃恢复、恢复活动标签页的会话恢复、未保存新文档恢复、图片关闭保护与恢复副本。
 - 细节完善：各功能区新增“文件”页签、可见的打印按钮、图片操作面板与其它编辑器对齐、主题变量与多语言同步更新。
 
+### 6. 本地私有知识库与局域网共享（新增）
+
+- **显式来源与自动收录：** 知识库不再以「星标文件」为语料；在主页「知识库」管理页添加目录或文件来源即可。目录来源默认递归自动收录，忽略临时/锁/系统文件，启动时增量同步，文本抽取在独立 worker_threads 中执行（堆上限、超时与空闲回收），不阻塞主进程。
+- **嵌入语义检索：** 默认内置本地嵌入模型 `qwen3-embedding-0.6b-q8`（Qwen3-Embedding 0.6B Q8_0，1024 维、32k 上下文、sha256 校验），复用应用随包的 llama.cpp 运行时；也可配置 OpenAI 兼容 `/v1/embeddings` 端点。文档按 600–1000 字、约 120 字重叠切块，向量检索与 FTS5 关键词检索以 RRF 融合，嵌入未就绪或模型画像不匹配时自动降级为关键词检索。
+- **去重与近似自动合并：** 字节或规范化正文相同的文件只保留一个逻辑文档并关联多个位置（改名/复制不重复解析与嵌入）；内容修订超过相似度阈值的近似重复文档自动合并为同一文档，保留最新版本为正文、旧版本保留为位置别名，阈值可在管理页调整。
+- **AI 问答与引用：** 知识库工具 `search_knowledge_base`（支持 `auto / local / lan` 范围）与 `read_knowledge_file`（按搜索返回路径分页读取）；每轮只注入知识库摘要而非完整文件清单；引用白名单只接受搜索/读取结果实际返回的 `cite` 链接，Home 问知识库与 Docs AI 面板均已接入。
+- **管理页面：** 主界面侧边栏新增「知识库」页，展示来源、文档/位置/分块/嵌入进度与在线节点，管理来源、嵌入模型（内置模型下载、连接测试或自定义端点）、检索与合并阈值，支持 JSON 导出/导入（导出不含 API Key），并提供知识库维度与工作方式说明。
+- **局域网对等共享：** 复用现有 UDP 45991 公告（签名 HMAC、模型画像、probe/goodbye），任一终端开启共享后在本机内嵌只读 `/kb/v1` HTTP 服务（默认端口 8473，Bearer 团队密钥鉴权）；其他节点先查本地，向量相似度不足时才并行查询同密钥节点，按 RRF 合并并按 `contentHash` 去重；远程文档读取与引用打开按需缓存到本地 `kb-cache`。支持手工种子地址、节点模型兼容提示与防火墙提示。当前版本共享库只读，局域网传输为团队密钥保护的 HTTP 明文，后续可接入工作区 TLS/设备身份。
+- **设计与验证文档：** 架构与实现边界见 [docs/lan-knowledge-base-architecture.md](docs/lan-knowledge-base-architecture.md)，默认嵌入模型与阈值标定见 [docs/kb-m0-embedding-benchmark.md](docs/kb-m0-embedding-benchmark.md)。
+
+### 7. 媒体识别、会议纪要与扫描 PDF 导入（新增）
+
+- **表格媒体 → 可编辑工作簿（本地 OCR）：** Sheets 的 AI 功能区「图片/PDF 转表格」按钮通过内置平台 OCR 助手与 `pdf2xlsx` 将图片或扫描 PDF 转为新的 `.xlsx` —— 不新增 OCR 模型，也不上传云端。
+- **会议录音 → 纪要与行动项：** Sheets 与 Docs 的「会议纪要」按钮用平台 AudioContext 将录音解码为 16 kHz 单声道 PCM，在每个不超过 4 分钟的窗口内取能量最低处（静音点）切分（带 `MM:SS–MM:SS` 时间范围），再用已配置的本地语音模型（`paraformer-stream-zh-en`，经 `voiceTranscribe`）转写。转写稿保存为 `.txt` 附件；LLM 按转写稿分段提取结构化 JSON（每段约 6,000 字符，并发 2 个请求，仅当返回非法 JSON 时重试一次），再由应用本地合并去重。若所有分段都失败，转写稿仍保留为附件供继续处理，不会丢失。
+- **按编辑器确定性落盘：** Sheets 写入「行动项」工作表（原生 Excel 表格，列为序号 / 行动项 / 负责人 / 截止时间 / 优先级 / 讲话人 / 状态 / 来源片段与时间）并生成新的纪要 `.docx`。Docs 将纪要（标题、列表与行动项表格）直接插入**当前打开的文档**末尾，保留已有内容。LLM 只负责提取 JSON，表格、工作表与文档均由应用自身构建。
+- **讲话人标签与声音记录：** 未说明姓名的讲话人默认记为 讲话人1/2/3；转写稿中明确给出的姓名（自我介绍、被称呼等）会直接使用并列入 `speakers`。对每个命名讲话人，应用会把包含该姓名的转写片段保存为 16 位单声道 WAV，存放到 `userData/voice-records/<姓名>/`（Sheets 与 Docs 均新增 IPC）；Docs 还会把该文件加入知识库星标语料。当前没有专门的说话人分离模型：归属由 LLM 根据转写稿推断，样本是姓名出现的片段。
+- **扫描 PDF 按界面输出对应格式：** 本地 OCR 管线按应用重建目标格式 —— Docs 通过本地 `pdf2docx` 加平台 OCR 导入为 `.docx`，Sheets 转为 `.xlsx`，Slides 的打开对话框接受 PDF 并转为带 OCR 的可编辑 `.pptx`（由 Shell 提供转换钩子）。
+- **LLM 后端：** 会议提取通过现有 `aiChat` 单次调用接口使用已配置的 LLM API（BYOK 或本地 OpenAI 兼容端点）；图片、图表、手写识别回退到对话中已附加的多模态聊天模型。无 Genspark 依赖，也未新增 OCR、ASR 或多模态模型。
+
+### 8. 主页 AI 助手（新增）
+
+- **通用助手，而非仅知识库面板：** 主界面侧栏入口改名为 **AI 助手**（多语言同步）。系统提示词包含身份与路由规则（普通问题直接回答，只在需要时用工具）和精简的能力索引，不再把知识库指南写进每一轮用户消息；知识库操作规则通过 `load_guide` 按需加载。
+- **工具：** 知识库检索/读取（仅在请求依赖已存来源时使用）；复用各编辑器搜索服务商链路的 `web_search` 与带 SSRF 防护的 `web_fetch`（可读文本上限 20,000 字符、原始响应上限 20 MB，HTML 转纯文本；PDF 文本/OCR 与 Office 文档在本地提取；图片先做本地 OCR，并可交给已配置的多模态模型按可选提取要求分析；音频与视频 URL 在模型支持时也由该多模态模型分析）；对主页文件树可见文件的 `search_files` 与分页 `read_file`；通过 `create_document` 或受限的 `run_easyoffice` 生成文档；以及用于多步任务的 `update_plan`。
+- **已安装技能自动发现：** 能力索引列出已安装 SKILL.md 的名称与描述（有长度上限，完整目录用 `list_skills`），模型可自行用 `load_skill` 加载匹配的技能正文；输入框的技能标签仍可强制附加技能。
+- **技能兼容性提示（新增）：** 加载技能时会扫描正文中引用的工具名，并与助手实际可用工具（含已连接 MCP 工具与已开启的本地命令工具）比对，在工具结果末尾追加简洁的 `[Skill compatibility]` 说明：直接可用的工具、映射到 EasyOffice 工具的外部名称（`todo_write → update_plan`、`document_render/convert/recalculate → run_easyoffice`、开启本地命令时的 `bash/run_command → run_local_command`），以及无法在此运行的工具（`comfy_*`、`canvas_*`、`extract_frame`、未连接的 `mcp__*`），让助手如实告知用户而不是假装执行。 引用了不可用工具的技能也会在设置 → 技能列表中显示对应列表。
+- **更聪明的助手闭环（新增）：** 本地长期记忆（`remember_memory` / `recall_memory` / `forget_memory`，自动召回相关记忆并支持用户要求遗忘），安全的工作区文本文件工具（`write_file` / `edit_file` / `copy_file`，限定在助手工作目录/输出目录，绝不覆盖已有文件），兼容 DSH 的 SKILL.md 解析（YAML 多行块、`whenToUse`、调用控制字段），技能自带资源清单与受限的 `read_skill_resource`，以及把这些写入工具计入的“已保存”声明校验。
+- **外部 MCP 工具（新增）：** 设置 → 集成 → 外部 MCP 工具中配置用户提供的 stdio 或 Streamable HTTP MCP 服务器（保存于 `userData/mcp-servers.json`）。已连接服务器的工具以 `mcp__<server>__<tool>` 出现在首页 AI 助手中；只读工具（`readOnlyHint`）直接执行，其他工具每次调用都弹出允许/拒绝确认框。EasyOffice 不会安装服务器或执行市场安装；设置页会显示已禁用的服务器与连接错误。输出上限 20,000 字符，图片字节不会进入上下文。
+- **本地媒体、文档与交互（新增）：** `view_document` 通过各编辑器的无头 PDF 路径把本地 PDF/Word/Excel/PowerPoint 的选定页面（最多 6 页）渲染成图片，交给已配置的多模态模型阅读，视觉分析不可用时回退到本地文本提取；`transcribe_audio_file` 在本地解码音频，优先用已配置的本地语音引擎转写，失败时回退多模态模型；`run_js` 在独立 V8 上下文中运行 JSON 进/JSON 出的小型计算（2 秒超时，无文件系统/网络/进程访问），用于精确计算和数据变换；`ask_user_question` 显示交互卡片（最多 6 个选项、自定义回答、取消），并阻塞该轮直到用户回答。本地文件读取仍受文件树可见性校验。
+- **计划与记忆管理界面（新增）：** `update_plan` 现在按对话持久化最新计划（`userData/assistant-plans/`），首页在输入框上方显示进度、清除按钮，以及让助手从第一个未完成步骤继续的「继续执行」按钮。设置 → AI 记忆 可查看、编辑、添加和删除已保存的长期记忆。
+- **可选本地命令工具（新增）：** 设置 → 集成 → 本地命令工具 可开启 `run_local_command`（默认关闭，保存于 `userData/assistant-settings.json`）。开启后助手只能在对话工作目录内运行 shell 命令；每次执行都会显示命令与工作目录并要求「仅本次允许/拒绝」确认，超时 60 秒、输出上限 20,000 字符，超时或输出失控会被终止。输出按不可信数据处理；Office 任务仍优先走 `run_easyoffice` 与 `run_js`。
+- **提醒（新增）：** 助手可从能力索引的 `Now (local)` 获取当前本地时间，并使用 `create_reminder` / `list_reminders` / `cancel_reminder`。提醒持久化在 `userData/assistant-reminders.json`（最多 100 条），EasyOffice 运行时到期发送一次系统通知，错过的会在下次启动时补发。`create_reminder` 可选 `repeat`（`daily`、`weekdays`、`weekly`），在每次通知后按同一本地时间重新排期；仍然不会在后台运行模型。待办提醒显示在首页输入框上方并可直接取消。
+- **提示预算与界面：** 系统提示词（含能力索引与最坏情况下的本地模型段）保持在 3,000 字符以内；按需指南覆盖 `knowledge-base`、`web`、`cli` 与 `docs`/`sheets`/`slides`。主页文案在所有界面语言中改为「AI 助手」，对话以本地保存的线程形式可切换。
+
 ## 本地模型：在本机运行 AI
 
 EasyOffice 把本地推理作为一等 AI 后端集成，而不是要求用户手工搭服务器。**设置 → 本地模型** 列出所有本地模型类型（语言、图片、决策、语音、抠图）及共享的存储和下载设置；语言模型的完整生命周期——硬件探测、模型推荐、运行时安装、GGUF 下载/导入、启动/停止、测试、日志和端点登记——位于 **设置 → 大语言模型 → 本地模型 / 本地决策模型**。
@@ -94,7 +129,7 @@ EasyOffice 把本地推理作为一等 AI 后端集成，而不是要求用户�
 - 大块手册（格式、表格、图表、透视表、附件、宏、知识库、HTML 片段、演示工作流等）拆成有名字的指南或能力包（capability packs）。
 - `load_guide` / `load_capabilities` 只加载当前任务需要的指南。意图信号可以把指南自动附带到这一轮或先暴露相关工具；猜错只需多一次工具调用，不会丢失能力。
 - 已加载指南用一条轻量提醒保持粘性，并在新对话时重置；已加载的指南不会重复注入。工具列表按能力过滤（`toolsFor`），无关工具保持隐藏。
-- 各编辑器覆盖情况：Docs 使用能力包（`apps/docs/src/renderer/ai/prompt-packs.ts`）；Sheets 使用 `prompts/base.md` 加 `apps/sheets/src/renderer/ai/guides.ts` 中的 15 个指南；HTML/Markdown/PDF 使用 `guides.ts`；Image 保持紧凑固定提示；Slides 使用结构化 LLM 设置和工作流指南。
+- 各编辑器覆盖情况：Docs 使用能力包（`apps/docs/src/renderer/ai/prompt-packs.ts`）；Sheets 使用 `prompts/base.md` 加 `apps/sheets/src/renderer/ai/guides.ts` 中的 16 个指南；HTML/Markdown/PDF 使用 `guides.ts`；Image 保持紧凑固定提示；Slides 使用结构化 LLM 设置和工作流指南。
 
 ### 3. 上下文与指令分离
 
@@ -122,7 +157,7 @@ EasyOffice 把本地推理作为一等 AI 后端集成，而不是要求用户�
 | **Markdown** | 基于块编辑器的 `.md` 编辑器，支持预览、导出与问答。 |
 | **HTML** | 实时页面/UI 编辑器与生成器，支持预览、改版和导出 Word。 |
 | **Image** | 基于图层的图片编辑器，支持调整、标记、抠图、批量转换和 AI 工具。 |
-| **Shell** | 多标签窗口、主页、搜索、收藏问答、设置、本地模型面板和集成设置。 |
+| **Shell** | 多标签窗口、主页、搜索、知识库管理与问答、设置、本地模型面板和集成设置。 |
 | **CLI / MCP** | 无界面 `easyoffice` 命令行、智能体技能与 stdio/HTTP MCP 服务。 |
 
 ## 从源码构建
