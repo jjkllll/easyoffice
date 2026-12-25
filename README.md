@@ -8,6 +8,11 @@ EasyOffice is a **fork of [GenOffice](https://github.com/genspark-ai/genoffice)*
 
 English | [简体中文](README.zh-CN.md) | [Homepage](https://easyoffice.top) | [GitHub repository](https://github.com/jjkllll/easyoffice) | [★ Star the project](https://github.com/jjkllll/easyoffice)
 
+## Highlights
+
+- **Local models, integrated end to end.** EasyOffice detects the machine's CPU, RAM, GPU/VRAM and free model-disk space, recommends a runnable model with reasons and alternatives, downloads or imports GGUF weights (resumable, sha256-verified), fits the context window to the available memory, manages a pinned llama.cpp runtime, and automatically registers the local endpoint in AI settings. A separate local decision-model slot provides lightweight routing, and local-first is the default provider priority.
+- **Free Token catalog.** The **免费 Token** page in the Home sidebar aggregates third-party official free-tier model APIs (for example SiliconFlow, Zhipu, ModelScope, Google AI Studio and Groq; the catalog is updated from the service), with official claim links, step-by-step instructions, free-tier descriptions and model lists. Users claim a key on the provider's official site and paste it locally; keys stay on the device with owner-only permissions (encrypted through the OS keystore when Electron safeStorage is available) and are never uploaded. Connected providers are exposed through a unified **Free model (auto)** endpoint that tries candidates in order and fails over automatically on rate limiting, authentication, server or network errors.
+- **A prompt and agent loop designed around the local LLM context window.** The whole loop is budget-first rather than prompt-stuffed: a compact always-on system core (≤ 3,000 characters including runtime preamble and language suffix), detailed capability guides loaded only when needed, tools gated by capability, document context kept separate from instructions, and an optional local System One decision pre-route. The same loop works with user-configured cloud providers, but its default budget and structure are sized for 8k–32k local windows so the model can still complete editing tasks while keeping real document content in context.
 ## Inherited from GenOffice
 
 EasyOffice starts from the GenOffice codebase and keeps its core architecture — Electron, React, TypeScript, a pure-TypeScript engine layer and a Rust `.xlsx` sidecar — along with:
@@ -116,9 +121,27 @@ Useful switches: **local-first** is the default provider priority (local when re
 - **Offline after download:** local inference stays on this machine; only model/runtime downloads need the network. Cloud providers remain available as a fallback, and nothing is silently switched between providers.
 - **Image cutout:** background removal uses the bundled ONNX Runtime with a portable **U2Net** model (about 4.4 MB) downloaded on demand from the mirror/Hugging Face and sha256-verified; weights are not shipped in the installer.
 
-## Prompt structure for local models
+## Free tokens: one local pool for official free-tier APIs
 
-Local models usually run with a much smaller usable context window than cloud models, and every extra instruction or tool schema is paid on every turn. EasyOffice therefore refactors the AI prompts into a compact core plus on-demand stage guides, and routes simple deterministic requests through a separate lightweight decision model instead of sending the whole handbook to the main model.
+The **免费 Token** page in the Home sidebar is a client for a periodically updated catalog of third-party official free-tier model APIs. EasyOffice does not issue free credits or run a hosted model proxy; the catalog and gateway only organize keys you obtain from each provider.
+
+### What the page shows
+
+- Each provider entry lists its region (domestic / international), whether it is usually directly reachable from mainland China, protocol (OpenAI-compatible, Anthropic or Gemini), free-tier description, rate limits when published, model list and official claim steps/links.
+- Refreshing the catalog also probes network reachability and marks each provider as reachable or unreachable on the current network; the last catalog is cached locally for offline use.
+
+### How keys and automatic routing work
+
+1. Open the provider's official claim page from the page, obtain your free key, and paste it into the provider detail panel. Connecting verifies the key before adding it to the local pool; a key can also be saved locally without verification, and can be removed at any time.
+2. Keys are stored only under the app's local user-data directory (`free-tokens/pool.json`) with owner-only permissions; Electron safeStorage encrypts them when available, with a local fallback otherwise. Keys are never uploaded to EasyOffice servers, and the catalog is fetched without any key material.
+3. Connected sources are registered as a local OpenAI-compatible gateway and exposed as the custom endpoint **Free model (auto)** (`auto`, 32k context, 4k output). Candidate order follows provider priority, each provider's default model first, then its other advertised models; a request naming a specific free model tries providers that offer it first.
+4. If a candidate fails with rate limiting, authentication/permission errors, 5xx responses or a network error, the gateway moves on to the next candidate. Failing providers cool down temporarily, but a cooldown never hard-locks the pool; when all sources fail the error lists the attempts without exposing keys.
+5. The page can set **Free model (auto)** as the current model with one explicit action; adding or verifying keys updates the endpoint option but never hijacks the provider you currently selected.
+
+Free-tier quotas, registration requirements, model availability and terms of service belong to each provider and may change; check the provider's official page. Requests go directly from your machine to the selected provider, not through an EasyOffice proxy.
+## Prompt and agent loop designed around the local LLM context window
+
+The end-to-end prompt-and-tool loop is architected around the usable context window of a local LLM. Rather than sending a large fixed system prompt and a full tool catalog on every turn, EasyOffice composes a compact always-on instruction core, lazily loaded capability guides, capability-gated tools and a separate lightweight local decision path. The same architecture applies to user-configured cloud providers, but its default budgets are sized for 8k–32k local windows: fine-grained rules are loaded only when required, and simple deterministic requests can be routed through the local System One decision model instead of sending the entire handbook to the main model.
 
 ### 1. Compact always-on system core
 
@@ -146,6 +169,7 @@ Document structure, current selection, attachments, loaded-guide reminders and t
 ### 5. Why this helps small local models
 
 A small model no longer carries ~8k characters of instructions on every turn; it gets a compact core, only the relevant guide for the task, a smaller tool list, and — when the decision model is enabled — simple deterministic edits can be handled without the main model at all. With the hardware-fitted 8k–32k context window, there is more room for the actual document content and conversation.
+
 ## Applications
 
 | App | What it does |
