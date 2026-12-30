@@ -129,7 +129,10 @@ describe('基础接口与后台管理页', () => {
 
     const homeJs = await app.request('/home/app.js')
     expect(homeJs.status).toBe(200)
-    expect(await homeJs.text()).toContain('/api/site/meta')
+    const homeJsText = await homeJs.text()
+    expect(homeJsText).toContain('/api/site/meta')
+    // 主页只展示管理端设置的网盘下载列表，下载按钮不再指向站内直链。
+    expect(homeJsText).not.toContain('downloadUrl')
 
     const homeRedirect = await app.request('/home')
     expect(homeRedirect.status).toBe(302)

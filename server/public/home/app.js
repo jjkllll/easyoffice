@@ -27,7 +27,6 @@ function renderDownloads(meta) {
     list.append(li)
   }
   if (list.children.length > 0) list.classList.remove('hidden')
-  return downloads[0] && typeof downloads[0].url === 'string' ? downloads[0].url : ''
 }
 
 function renderVideos(meta) {
@@ -99,17 +98,10 @@ async function loadMeta() {
   const versionEl = $('#site-version')
   if (versionEl) versionEl.textContent = meta.version ? `v${meta.version}` : '即将发布'
 
-  const firstDownload = renderDownloads(meta)
-  const downloadTarget = meta.downloadUrl || firstDownload
-  if (downloadTarget) {
-    for (const sel of ['#download-btn', '#nav-download', '#hero-download']) {
-      const node = $(sel)
-      if (!node) continue
-      node.href = downloadTarget
-      node.target = '_blank'
-      node.rel = 'noopener'
-    }
-  }
+  // Only the admin-configured download list (Baidu netdisk links) is shown;
+  // the top buttons stay as in-page anchors to #version instead of linking to
+  // the site-hosted direct download page.
+  renderDownloads(meta)
 
   renderVideos(meta)
 }
