@@ -19,7 +19,7 @@ English | [简体中文](README.zh-CN.md) | [Homepage](https://easyoffice.top) |
 
 - **Local models, integrated end to end.** EasyOffice detects the machine's CPU, RAM, GPU/VRAM and free model-disk space, recommends a runnable model with reasons and alternatives, downloads or imports GGUF weights (resumable, sha256-verified), fits the context window to the available memory, manages a pinned llama.cpp runtime, and automatically registers the local endpoint in AI settings. A separate local decision-model slot provides lightweight routing, and local-first is the default provider priority.
 - **Free Token catalog.** The **免费 Token** page in the Home sidebar aggregates third-party official free-tier model APIs (for example SiliconFlow, Zhipu, ModelScope, Google AI Studio and Groq; the catalog is updated from the service), with official claim links, step-by-step instructions, free-tier descriptions and model lists. Users claim a key on the provider's official site and paste it locally; keys stay on the device with owner-only permissions (encrypted through the OS keystore when Electron safeStorage is available) and are never uploaded. Connected providers are exposed through a unified **Free model (auto)** endpoint that tries candidates in order and fails over automatically on rate limiting, authentication, server or network errors.
-- **A prompt and agent loop designed around the local LLM context window.** The whole loop is budget-first rather than prompt-stuffed: a compact always-on system core (≤ 3,000 characters including runtime preamble and language suffix), detailed capability guides loaded only when needed, tools gated by capability, document context kept separate from instructions, and an optional local System One decision pre-route. The same loop works with user-configured cloud providers, but its default budget and structure are sized for 8k–32k local windows so the model can still complete editing tasks while keeping real document content in context.
+- **A prompt and agent loop designed around the local LLM context window (a core advantage).** The loop is budget-first rather than prompt-stuffed: a compact always-on system core (≤ 3,000 characters including runtime preamble and language suffix), detailed capability guides loaded only when needed, tools gated by capability, document context kept separate from instructions, and an optional local System One decision pre-route. Each turn therefore carries only what the task actually needs — lowering token usage and cloud API cost, keeping small 8k–32k local models reliable, and leaving more of the context window for real document content.
 ## Inherited from GenOffice
 
 EasyOffice starts from the GenOffice codebase and keeps its core architecture — Electron, React, TypeScript, a pure-TypeScript engine layer and a Rust `.xlsx` sidecar — along with:
@@ -152,6 +152,15 @@ Free-tier quotas, registration requirements, model availability and terms of ser
 
 The end-to-end prompt-and-tool loop is architected around the usable context window of a local LLM. Rather than sending a large fixed system prompt and a full tool catalog on every turn, EasyOffice composes a compact always-on instruction core, lazily loaded capability guides, capability-gated tools and a separate lightweight local decision path. The same architecture applies to user-configured cloud providers, but its default budgets are sized for 8k–32k local windows: fine-grained rules are loaded only when required, and simple deterministic requests can be routed through the local System One decision model instead of sending the entire handbook to the main model.
 
+**Advantages at a glance**
+
+- **Lower cost on every turn:** ordinary turns carry a compact system core instead of the full handbook; detailed guides and tools are fetched only when the task needs them, cutting input tokens for both local inference and paid cloud APIs.
+- **Small local models stay usable:** the always-on core is budgeted and tested at ≤ 3,000 characters, so models with 8k–32k windows can spend their context on real document content and conversation instead of static instructions.
+- **Full capability without prompt bloat:** long rule books are split into named guides and capability packs; loading one on demand costs a tool turn, and a wrong guess never removes a capability.
+- **Better accuracy and safer edits:** document context is separate from instructions, tool lists expose only what the current capability needs, parameters are resolved by the editor's own executors, and the decision path uses a small structured protocol with automatic fallback on low confidence, timeout or errors.
+- **Cheaper to run and easier to extend:** guides are modular and covered by prompt-budget tests; adding a feature loads its rules on demand instead of inflating every prompt.
+- **One loop for local and cloud models:** user-configured BYOK providers use the same prompt discipline, while local-first and free-model routing make low-cost operation the default.
+
 ### 1. Compact always-on system core
 
 For each editor, only the role, safety/discipline rules, tool overview and a short routing line stay in the system prompt. Detailed rule books are never included in it. The core is budgeted and tested to stay under **3,000 characters including the runtime preamble and language suffix** (for example Docs core ≤ 2,800 and the Sheets base prompt ~2,070 characters).
@@ -175,9 +184,9 @@ Document structure, current selection, attachments, loaded-guide reminders and t
 - Parameters are resolved by the editor's own executors (unit/CJK font-size names, relative changes, disambiguation) rather than invented by the decision model, so a routed action runs through the same atomic command pipeline as manual edits.
 - Settings shows the prompt-budget comparison (full skill catalogue vs one routed skill; characters converted at ~4 chars per token as a planning figure).
 
-### 5. Why this helps small local models
+### 5. Why this is a core advantage for cost and ease of use
 
-A small model no longer carries ~8k characters of instructions on every turn; it gets a compact core, only the relevant guide for the task, a smaller tool list, and — when the decision model is enabled — simple deterministic edits can be handled without the main model at all. With the hardware-fitted 8k–32k context window, there is more room for the actual document content and conversation.
+A small model no longer carries ~8k characters of instructions on every turn; it gets a compact core, only the relevant guide for the task, a smaller tool list, and — when the decision model is enabled — simple deterministic edits can be handled without the main model at all. With the hardware-fitted 8k–32k context window, there is more room for the actual document content and conversation. For the user this means lower token bills and less waiting without losing capabilities: whether paying per token for a cloud provider or running a small local model, the same prompt discipline lowers the cost of everyday AI-assisted office work.
 
 ## Applications
 
@@ -195,10 +204,12 @@ A small model no longer carries ~8k characters of instructions on every turn; it
 
 ## Releases
 
-- **Latest release:** [EasyOffice v0.3.10](https://github.com/jjkllll/easyoffice/releases/latest) — published 2026-12-21.
-  - `EasyOffice.Setup.0.3.10.exe` — Windows installer
+- **Latest release:** [EasyOffice v0.3.22](https://github.com/jjkllll/easyoffice/releases/latest) — published 2026-12-30.
+  - `EasyOffice.Setup.0.3.22.exe` — Windows installer
+  - `EasyOffice-0.3.22.AppImage` — Linux AppImage
+  - `easyoffice_0.3.22_amd64.deb` — Debian/Ubuntu package
   - `SHA256SUMS.txt` — checksums
-- macOS and Linux artifacts are not attached to this release yet; build from source below or use the release workflows in `.github/workflows/`.
+- macOS artifacts are not attached to this release yet; build from source below or use the release workflows in `.github/workflows/`.
 - Source repository: [github.com/jjkllll/easyoffice](https://github.com/jjkllll/easyoffice)
 
 ## Build from source
@@ -246,4 +257,4 @@ See [docs/build.md](docs/build.md) for platform notes and [CONTRIBUTING.md](CONT
 - **Contributions:** [CONTRIBUTING.md](CONTRIBUTING.md) explains the development setup, checks and conventions; [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) applies to all community spaces.
 - **Security:** report vulnerabilities privately through GitHub's private vulnerability reporting on this repository; see [SECURITY.md](SECURITY.md).
 - **Privacy:** EasyOffice keeps documents on your machine; see [PRIVACY.md](PRIVACY.md).
-- **Releases:** the latest prebuilt Windows installer is attached to the [GitHub release](https://github.com/jjkllll/easyoffice/releases/latest); macOS and Linux builds can be made from source or with the workflows in `.github/workflows/`.
+- **Releases:** the latest prebuilt Windows installer and Linux packages are attached to the [GitHub release](https://github.com/jjkllll/easyoffice/releases/latest); macOS builds can be made from source or with the workflows in `.github/workflows/`.
