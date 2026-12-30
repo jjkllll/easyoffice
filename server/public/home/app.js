@@ -29,6 +29,22 @@ function renderDownloads(meta) {
   if (list.children.length > 0) list.classList.remove('hidden')
 }
 
+const GITHUB_REPO_URL = 'https://github.com/jjkllll/easyoffice'
+
+// Client installers published on the GitHub Release of the current version.
+// These are appended after the admin-configured (Baidu netdisk) downloads so
+// every release asset stays one click away from the download section.
+function githubDownloads(version) {
+  const raw = typeof version === 'string' ? version.trim().replace(/^v/i, '') : ''
+  if (!raw) return []
+  const base = `${GITHUB_REPO_URL}/releases/download/${encodeURIComponent(`v${raw}`)}`
+  return [
+    { name: 'Windows 安装包（GitHub）', url: `${base}/${encodeURIComponent(`EasyOffice.Setup.${raw}.exe`)}` },
+    { name: 'Ubuntu AppImage（GitHub）', url: `${base}/${encodeURIComponent(`EasyOffice-${raw}.AppImage`)}` },
+    { name: 'Ubuntu deb（GitHub）', url: `${base}/${encodeURIComponent(`easyoffice_${raw}_amd64.deb`)}` },
+  ]
+}
+
 function renderVideos(meta) {
   const list = $('#video-list')
   const placeholder = $('#video-placeholder')
@@ -98,10 +114,11 @@ async function loadMeta() {
   const versionEl = $('#site-version')
   if (versionEl) versionEl.textContent = meta.version ? `v${meta.version}` : '即将发布'
 
-  // Only the admin-configured download list (Baidu netdisk links) is shown;
+  // Show the admin-configured netdisk links plus the GitHub Release clients;
   // the top buttons stay as in-page anchors to #version instead of linking to
   // the site-hosted direct download page.
-  renderDownloads(meta)
+  const adminDownloads = Array.isArray(meta.downloads) ? meta.downloads : []
+  renderDownloads({ downloads: [...adminDownloads, ...githubDownloads(meta.version)] })
 
   renderVideos(meta)
 }

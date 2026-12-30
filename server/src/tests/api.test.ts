@@ -131,8 +131,15 @@ describe('基础接口与后台管理页', () => {
     expect(homeJs.status).toBe(200)
     const homeJsText = await homeJs.text()
     expect(homeJsText).toContain('/api/site/meta')
-    // 主页只展示管理端设置的网盘下载列表，下载按钮不再指向站内直链。
+    // 主页展示管理端设置的网盘下载列表 + GitHub Release 客户端下载链接，
+    // 下载按钮不再指向站内直链。
     expect(homeJsText).not.toContain('downloadUrl')
+    expect(homeJsText).toContain("const GITHUB_REPO_URL = 'https://github.com/jjkllll/easyoffice'")
+    expect(homeJsText).toContain('/releases/download/')
+    expect(homeJsText).toContain('githubDownloads(meta.version)')
+    expect(homeJsText).toContain('EasyOffice.Setup.')
+    expect(homeJsText).toContain('.AppImage')
+    expect(homeJsText).toContain('_amd64.deb')
 
     const homeRedirect = await app.request('/home')
     expect(homeRedirect.status).toBe(302)
