@@ -47,11 +47,11 @@ Die Einstellungen können EasyOffice als Programm für .docx / .xlsx / .pptx / .
 - Hilfe ▸ Hinweise zu Drittanbietersoftware: das vollständige Verzeichnis der mitgelieferten Open-Source-Lizenzen.
 - Hilfe ▸ Nach Updates suchen: löst eine manuelle Prüfung aus; bei einer neueren Version werden Sie zur Installation aufgefordert.
 
-## Bei Genspark anmelden
+## Bei EasyOffice anmelden
 
 - Der Anmeldeeinstieg (Einstellungen oder Liste der Cloud-Projekte) nutzt ein **Gerätecode**-Verfahren: EasyOffice zeigt einen Code und öffnet die Anmeldung im Browser; danach geht es automatisch weiter.
-- Die Anmeldung wird nur genutzt für: die Liste der Cloud-Projekte und die gehosteten Modelle von Genspark. Ohne sie funktionieren alle lokalen Funktionen und benutzerdefinierten Modelle weiter.
-- Beim Abmelden wird zuerst nachgefragt; danach werden alle Genspark-gestützten KI-Funktionen (Cloud-Projekte und gehostete Modelle) abgemeldet. Lokale Funktionen bleiben nutzbar.
+- Die Anmeldung wird nur genutzt für: die Liste der Cloud-Projekte und die gehosteten Modelle von EasyOffice. Ohne sie funktionieren alle lokalen Funktionen und benutzerdefinierten Modelle weiter.
+- Beim Abmelden wird zuerst nachgefragt; danach werden alle EasyOffice-gestützten KI-Funktionen (Cloud-Projekte und gehostete Modelle) abgemeldet. Lokale Funktionen bleiben nutzbar.
 
 ## MCP-Integration (für erfahrene Anwender / KI-Clients)
 

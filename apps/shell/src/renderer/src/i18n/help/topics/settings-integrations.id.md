@@ -47,11 +47,11 @@ Pengaturan dapat mendaftarkan EasyOffice sebagai aplikasi penangan .docx / .xlsx
 - Bantuan ▸ Pemberitahuan Perangkat Lunak Pihak Ketiga: inventaris lengkap lisensi OSS yang disertakan dengan aplikasi.
 - Bantuan ▸ Periksa Pembaruan…: memicu pemeriksaan manual; versi yang lebih baru menawarkan dipasang.
 
-## Masuk dengan Genspark
+## Masuk dengan EasyOffice
 
 - Jalur masuk (di pengaturan atau di daftar proyek cloud) memakai alur **device-code**: EasyOffice menampilkan kode dan membuka login di browser; prosesnya dilanjutkan otomatis setelah selesai.
-- Login hanya dipakai untuk: daftar proyek cloud dan model terkelola Genspark. Tanpa login, semua fitur lokal dan model kustom tetap berfungsi.
-- Keluar akan meminta konfirmasi lebih dulu, lalu mengeluarkan semua fitur AI berbasis akun Genspark (proyek cloud dan model terhosting); fitur lokal tetap berfungsi.
+- Login hanya dipakai untuk: daftar proyek cloud dan model terkelola EasyOffice. Tanpa login, semua fitur lokal dan model kustom tetap berfungsi.
+- Keluar akan meminta konfirmasi lebih dulu, lalu mengeluarkan semua fitur AI berbasis akun EasyOffice (proyek cloud dan model terhosting); fitur lokal tetap berfungsi.
 
 ## Integrasi MCP (untuk pengguna lanjutan / klien AI)
 

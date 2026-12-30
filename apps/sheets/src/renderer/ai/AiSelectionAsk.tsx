@@ -1,5 +1,10 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useAiPanelPrefs, useImeEnterGuard } from '@easyoffice/ui'
+import {
+  AI_VOICE_LABELS,
+  AiComposer,
+  useAiPanelPrefs,
+  useVoiceSettings,
+} from '@easyoffice/ui'
 import { useI18n } from '../i18n/locale'
 import {
   selectionAskPosition,
@@ -17,7 +22,7 @@ interface Props {
 const WIDTH = 340
 const GAP = 8
 const EDGE = 8
-const EST_HEIGHT = 166
+const EST_HEIGHT = 206
 const MAX_INSTRUCTION = 2000
 
 /** Grid-selection Ask AI trigger and its send-now popover. */
@@ -27,8 +32,9 @@ export function AiSelectionAsk({
   onSend,
   onDismiss,
 }: Props): React.JSX.Element | null {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const showAskTrigger = useAiPanelPrefs().showAiAskTrigger
+  const voiceSettings = useVoiceSettings(window.desktopApi)
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   const [triggerPlacement, setTriggerPlacement] = useState<{
@@ -38,8 +44,7 @@ export function AiSelectionAsk({
   } | null>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const boxRef = useRef<HTMLDivElement>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
-  const ime = useImeEnterGuard()
+  const inputRef = useRef<HTMLTextAreaElement>(null)
   const askLabel = t('aiAskBtn')
 
   useLayoutEffect(() => {
@@ -47,7 +52,7 @@ export function AiSelectionAsk({
     const width = triggerRef.current.offsetWidth
     const height = triggerRef.current.offsetHeight
     setTriggerPlacement({
-      position: selectionAskPosition(anchor.pointer, anchor.bounds, width, height),
+      position: selectionAskPosition(anchor.selection, anchor.bounds, width, height),
       width,
       height,
     })
@@ -71,8 +76,8 @@ export function AiSelectionAsk({
         type="button"
         className="ai-ask-trigger"
         style={{
-          left: triggerPlacement?.position.left ?? anchor.pointer.x,
-          top: triggerPlacement?.position.top ?? anchor.pointer.y,
+          left: triggerPlacement?.position.left ?? anchor.bounds.left + 8,
+          top: triggerPlacement?.position.top ?? anchor.bounds.top + 8,
           visibility: triggerPlacement ? 'visible' : 'hidden',
         }}
         onMouseDown={(event) => event.preventDefault()}
@@ -90,8 +95,8 @@ export function AiSelectionAsk({
   }
 
   const height = boxRef.current?.offsetHeight ?? EST_HEIGHT
-  const triggerLeft = triggerPlacement?.position.left ?? anchor.pointer.x
-  const triggerTop = triggerPlacement?.position.top ?? anchor.pointer.y
+  const triggerLeft = triggerPlacement?.position.left ?? anchor.bounds.right
+  const triggerTop = triggerPlacement?.position.top ?? anchor.bounds.top
   const triggerWidth = triggerPlacement?.width ?? 0
   const triggerHeight = triggerPlacement?.height ?? 0
   const below = triggerTop + triggerHeight + GAP
@@ -106,12 +111,46 @@ export function AiSelectionAsk({
     Math.max(EDGE, triggerLeft + triggerWidth / 2 - WIDTH / 2),
     Math.max(EDGE, window.innerWidth - WIDTH - EDGE),
   )
-  const canSubmit = text.trim().length > 0
   const submit = () => {
-    if (!canSubmit) return
-    onSend(text.trim())
+    const instruction = text.trim().slice(0, MAX_INSTRUCTION)
+    if (!instruction) return
+    onSend(instruction)
     onDismiss()
   }
+  const voice = voiceSettings.enabled
+    ? {
+        labels: AI_VOICE_LABELS[lang],
+        autoStart: voiceSettings.autoStart,
+        continuous: voiceSettings.continuous,
+        idleSleepMin: voiceSettings.idleSleepMin,
+        transcribe: (take: Parameters<typeof window.desktopApi.voiceTranscribe>[0]) =>
+          window.desktopApi.voiceTranscribe(take),
+        onText: (recognized: string) =>
+          setText((previous) => (previous.trim() ? `${previous} ${recognized}` : recognized)),
+        ...(voiceSettings.autoCommit
+          ? {
+              sendAfterText: (recognized: string) => {
+                setText(recognized)
+                onSend(recognized)
+                onDismiss()
+              },
+            }
+          : {}),
+        ...(voiceSettings.engine === 'local' && voiceSettings.mode === 'streaming'
+          ? {
+              stream: {
+                start: () => window.desktopApi.voiceStreamStart(),
+                push: (sessionId: string, pcm: Float32Array, sampleRate: number) =>
+                  window.desktopApi.voiceStreamPush(sessionId, pcm, sampleRate),
+                stop: (sessionId: string) => window.desktopApi.voiceStreamStop(sessionId),
+                cancel: (sessionId: string) => {
+                  void window.desktopApi.voiceStreamCancel(sessionId)
+                },
+              },
+            }
+          : {}),
+      }
+    : undefined
 
   return (
     <div
@@ -129,24 +168,9 @@ export function AiSelectionAsk({
     >
       <div className="ai-ask-pop-title">{askLabel}</div>
       <div className="ai-ask-pop-sub">{range}</div>
-      <input
-        ref={inputRef}
-        className="ai-ask-pop-input"
-        value={text}
-        maxLength={MAX_INSTRUCTION}
-        placeholder={t('aiComposerPlaceholder')}
-        onChange={(event) => setText(event.target.value)}
-        onCompositionStart={ime.handleCompositionStart}
-        onCompositionEnd={ime.handleCompositionEnd}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && !ime.isImeConfirm(event.nativeEvent)) {
-            event.preventDefault()
-            submit()
-          }
-        }}
-      />
       <div className="ai-ask-pop-chips">
         <button
+          type="button"
           className="ai-ask-chip"
           onClick={() => {
             setText(t('aiAnalyzePrompt'))
@@ -156,6 +180,7 @@ export function AiSelectionAsk({
           {t('aiAnalyzeBtn')}
         </button>
         <button
+          type="button"
           className="ai-ask-chip"
           onClick={() => {
             setText(t('aiCheckPrompt'))
@@ -165,14 +190,27 @@ export function AiSelectionAsk({
           {t('aiCheckBtn')}
         </button>
       </div>
-      <div className="ai-ask-pop-foot">
-        <button className="ai-ask-cancel" onClick={onDismiss}>
-          {t('aiCancel')}
-        </button>
-        <button className="ai-ask-confirm" disabled={!canSubmit} onClick={submit}>
-          {t('aiSend')}
-        </button>
-      </div>
+      <AiComposer
+        value={text}
+        busy={false}
+        placeholder={t('aiComposerPlaceholder')}
+        hintIdle={t('aiHintIdle')}
+        hintBusy={t('aiHintBusy')}
+        sendLabel={t('aiSend')}
+        stopLabel={t('aiStop')}
+        ariaLabel={t('aiInstructionAria')}
+        iconOnly
+        textareaRef={inputRef}
+        onChange={(next) => setText(next.slice(0, MAX_INSTRUCTION))}
+        onSend={submit}
+        onStop={() => undefined}
+        footerStart={
+          <button type="button" className="ai-ask-cancel" onClick={onDismiss}>
+            {t('aiCancel')}
+          </button>
+        }
+        voice={voice}
+      />
     </div>
   )
 }

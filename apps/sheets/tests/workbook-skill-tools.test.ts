@@ -363,6 +363,7 @@ describe('executeWorkbookTool: aggregate_range', () => {
     expect(aggregateRange).toHaveBeenCalledWith(
       'sheet-1',
       expect.objectContaining({ startRow: 1, endRow: 88_587, startColumn: 3, endColumn: 3 }),
+      { includeHiddenRows: false },
     )
     expect(result.output).toContain('distinct values: 312')
     expect(result.output).toContain('供应商A: 900')
@@ -378,6 +379,85 @@ describe('executeWorkbookTool: aggregate_range', () => {
     )
     expect(result.isError).toBe(true)
     expect(result.output).toContain('still indexing')
+  })
+})
+
+describe('executeWorkbookTool: query_table', () => {
+  it('dispatches to the deterministic query dependency with the requested spec', async () => {
+    const queryTable = vi.fn().mockResolvedValue({
+      ok: true,
+      output: 'Table query: range A1:F8 on sheet sheet-1',
+      summary: 'query',
+      truncated: false,
+      rowCount: 2,
+      matchedRows: 5,
+      groupedRows: 2,
+      hiddenRowsSkipped: 1,
+      withheldCells: 0,
+    })
+    const result = await executeWorkbookTool(
+      call('query_table', {
+        range: 'A1:F8',
+        sheetId: 'sheet-1',
+        groupBy: ['Region'],
+        metrics: [{ op: 'sum', column: 'Sales' }],
+      }),
+      fakeDeps({ queryTable }),
+    )
+    expect(result.isError).toBeUndefined()
+    expect(result.output).toContain('Table query')
+    expect(queryTable).toHaveBeenCalledWith(
+      'sheet-1',
+      expect.objectContaining({ range: 'A1:F8', groupBy: ['Region'] }),
+    )
+  })
+
+  it('turns a query failure into a tool error and needs the dependency', async () => {
+    const failed = await executeWorkbookTool(
+      call('query_table', { range: 'A1:F8' }),
+      fakeDeps({
+        queryTable: vi.fn().mockResolvedValue({ ok: false, error: 'Unknown column "Nope".' }),
+      }),
+    )
+    expect(failed.isError).toBe(true)
+    expect(failed.output).toContain('Unknown column')
+    const missing = await executeWorkbookTool(call('query_table', { range: 'A1:F8' }), fakeDeps())
+    expect(missing.isError).toBe(true)
+    expect(missing.output).toContain('query_table is not available')
+  })
+})
+
+describe('executeWorkbookTool: run_analysis_script', () => {
+  it('dispatches the script and reports its bounded output', async () => {
+    const runScript = vi.fn().mockResolvedValue({
+      ok: true,
+      output: 'Local JavaScript analysis\nRegion\ttotal\nEast\t350',
+      summary: 'script',
+      rowCount: 1,
+      truncated: false,
+      tables: [],
+    })
+    const result = await executeWorkbookTool(
+      call('run_analysis_script', { range: 'A1:D5', script: 'return 1' }),
+      fakeDeps({ runScript }),
+    )
+    expect(result.isError).toBeUndefined()
+    expect(result.output).toContain('Local JavaScript analysis')
+    expect(runScript).toHaveBeenCalledWith(
+      expect.objectContaining({ range: 'A1:D5', script: 'return 1' }),
+    )
+  })
+
+  it('needs a non-empty script and reports failures', async () => {
+    const missing = await executeWorkbookTool(call('run_analysis_script', { script: ' ' }), fakeDeps())
+    expect(missing.isError).toBe(true)
+    expect(missing.output).toContain('script')
+    const failed = await executeWorkbookTool(
+      call('run_analysis_script', { range: 'A1:D5', script: 'throw new Error("bad")' }),
+      fakeDeps({ runScript: vi.fn().mockResolvedValue({ ok: false, error: 'Local script failed: bad' }) }),
+    )
+    expect(failed.isError).toBe(true)
+    expect(failed.output).toContain('bad')
   })
 })
 

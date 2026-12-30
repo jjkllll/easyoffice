@@ -2,7 +2,7 @@ import {
   DECISION_CATALOG,
   LLM_CATALOG,
   type ModelSpec,
-} from '../../../../../packages/local-models/src'
+} from '@easyoffice/local-models'
 import { VOICE_MODEL_CATALOG, type VoiceModelMeta } from '@easyoffice/ai-provider'
 import { cachedCloudLocalCatalog, type RawCatalog } from './cloud-catalog'
 import { IMAGE_MODEL_CATALOG, type ImageModelDef } from '../local-image/models'

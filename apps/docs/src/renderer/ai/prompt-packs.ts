@@ -440,12 +440,14 @@ export const LOAD_CAPABILITIES_TOOL = LOAD_GUIDE_TOOL
 let turnText = ''
 const loaded = new Set<PromptPack>()
 let deliveredGuides = new Set<PromptPack>()
+/** Guides auto-delivered into turn context this session (keyword-triggered ones are not repeated). */
+const deliveredSession = new Set<PromptPack>()
 /** state-triggered stages: last signature whose guide was already delivered */
 const deliveredState = new Map<PromptPack, string>()
 
 export function setTurnText(text: string): void {
   turnText = text
-  // A new user turn starts with a fresh context delivery (loaded stages stay sticky).
+  // Each user turn gets fresh delivery tracking; keyword guides stay sticky for the session via deliveredSession.
   deliveredGuides = new Set()
 }
 
@@ -463,6 +465,7 @@ export function loadedPacks(): PromptPack[] {
 export function resetPacks(): void {
   loaded.clear()
   deliveredGuides = new Set()
+  deliveredSession.clear()
   deliveredState.clear()
   turnText = ''
 }
@@ -551,9 +554,11 @@ export function pendingCapabilityGuides(
       if (deliveredState.get(pack) === stateSignature) continue
       deliveredState.set(pack, stateSignature)
     } else {
+      if (deliveredSession.has(pack)) continue
       if (deliveredGuides.has(pack)) continue
     }
     deliveredGuides.add(pack)
+    deliveredSession.add(pack)
     const body = (GUIDES[pack] ?? '').trim()
     if (!body) continue
     if (OPS_PACKS.has(pack)) {
@@ -569,7 +574,9 @@ export function pendingCapabilityGuides(
 
 /** One compact line listing stages whose full guides were loaded earlier this session. */
 export function loadedStagesNote(): string {
-  const stages = ALL_PACKS.filter((pack) => pack !== 'core' && loaded.has(pack))
+  const stages = ALL_PACKS.filter(
+    (pack) => pack !== 'core' && (loaded.has(pack) || deliveredSession.has(pack)),
+  )
   if (stages.length === 0) return ''
   return `<loaded-stages>${stages.join(', ')} (rules loaded earlier; call load_guide again if needed)</loaded-stages>`
 }

@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import type { AppConfig } from '../config.js'
 import { COLLECTIONS, type Database, type Doc, type Where } from '../db.js'
+import { randomId } from '../lib/crypto.js'
 import { Errors } from '../lib/errors.js'
 import { getPagination, parseJson } from '../lib/validate.js'
 import { getAuth } from '../middleware/auth.js'
@@ -28,6 +29,38 @@ import {
   saveFeatureConfig,
 } from '../services/feature-settings.js'
 import {
+  getHomeContent,
+  homeContentInputSchema,
+  saveHomeContent,
+} from '../services/home-content.js'
+import {
+  automationJobInputSchema,
+  automationLlmInputSchema,
+  getAutomationStatus,
+  runAutomationJob,
+  saveAutomationJobSettings,
+  saveAutomationLlmSettings,
+  testAutomationLlm,
+} from '../services/automation.js'
+import {
+  adminApiModelsState,
+  apiImageModelInputSchema,
+  apiModelsConfigInputSchema,
+  apiProviderKeyInputSchema,
+  getApiModelsConfig,
+  saveApiModelsConfig,
+  saveApiProviderKey,
+} from '../services/api-models.js'
+import { testImageUpstream, testLlmUpstream } from '../services/api-gateway.js'
+import { findUserByEmail } from '../services/auth.js'
+import { adjustBalance, reconcileBilling, sweepExpiredModelHolds } from '../services/billing.js'
+import {
+  fileBedSettingsInputSchema,
+  getFileBedConfig,
+  publicFileBedState,
+  saveFileBedConfig,
+} from '../services/file-bed.js'
+import {
   freeTokenCatalogInputSchema,
   getFreeTokenCatalog,
   invalidateFreeTokenCatalogCache,
@@ -35,7 +68,6 @@ import {
 } from '../services/free-tokens.js'
 import {
   getLocalModelCatalog,
-  invalidateLocalModelCatalogCache,
   localModelCatalogSchema,
   saveLocalModelCatalog,
 } from '../services/local-models.js'
@@ -58,7 +90,9 @@ const DATA_LABELS: Record<string, string> = {
   accounts: '账户余额',
   orders: '订单',
   ledger: '费用流水',
+  adjustments: '调账记录',
   model_calls: '模型调用',
+  image_jobs: '图片任务明细',
   prices: '价目表',
   quota_daily: '每日额度',
   files: '用户文件',
@@ -94,7 +128,10 @@ async function resolveDataTable(db: Database, raw: string): Promise<DataTable> {
 
 function dataDocIdOrThrow(raw: unknown): string {
   const id = typeof raw === 'string' ? raw.trim() : ''
-  if (!id || id.length > 200 || /[\u0000-\u001f\u007f]/.test(id)) {
+  const hasControlChar = Array.from(id).some(
+    (ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f,
+  )
+  if (!id || id.length > 200 || hasControlChar) {
     throw Errors.badRequest('invalid_request', '文档 _id 需为 1~200 个字符且不能包含控制字符')
   }
   return id
@@ -416,6 +453,144 @@ export function adminRoutes(deps: { db: Database; config: AppConfig }) {
     const body = await parseJson(c, featureConfigSchema)
     const item = await saveFeatureConfig(db, body, auth.user.email)
     return c.json({ ok: true, item, cosConfigured: config.cos.enabled })
+  })
+
+  // ---------- 主页管理：版本与下载 / Bilibili 视频 ----------
+
+  app.get('/api/admin/home-content', async (c) => {
+    const item = await getHomeContent(db)
+    return c.json({ item })
+  })
+
+  app.put('/api/admin/home-content', async (c) => {
+    const auth = getAuth(c)
+    const body = await parseJson(c, homeContentInputSchema)
+    const item = await saveHomeContent(db, body, auth.user.email)
+    return c.json({ ok: true, item })
+  })
+
+  // ---------- 自动运行：LLM（MiMo）配置与定时任务 ----------
+
+  app.get('/api/admin/automation', async (c) => {
+    return c.json(await getAutomationStatus(db))
+  })
+
+  app.put('/api/admin/automation/llm', async (c) => {
+    const auth = getAuth(c)
+    const body = await parseJson(c, automationLlmInputSchema)
+    const llm = await saveAutomationLlmSettings(db, config, body, auth.user.email)
+    return c.json({ ok: true, llm })
+  })
+
+  app.post('/api/admin/automation/llm/test', async (c) => {
+    const result = await testAutomationLlm(db, config)
+    return c.json(result)
+  })
+
+  app.put('/api/admin/automation/jobs/:id', async (c) => {
+    const body = await parseJson(c, automationJobInputSchema)
+    const status = await saveAutomationJobSettings(db, c.req.param('id'), body)
+    return c.json({ ok: true, ...status })
+  })
+
+  app.post('/api/admin/automation/jobs/:id/run', async (c) => {
+    const run = await runAutomationJob(db, c.req.param('id'), 'manual')
+    return c.json({ ok: run.status === 'ok', run })
+  })
+
+  // ---------- API 模型管理：服务器托管的 LLM / 图片模型 ----------
+
+  app.get('/api/admin/api-models', async (c) => {
+    const modelsConfig = await getApiModelsConfig(db)
+    return c.json({ item: adminApiModelsState(modelsConfig, config) })
+  })
+
+  app.put('/api/admin/api-models', async (c) => {
+    const auth = getAuth(c)
+    const body = await parseJson(c, apiModelsConfigInputSchema)
+    const saved = await saveApiModelsConfig(db, config, body, auth.user.email)
+    return c.json({ ok: true, item: adminApiModelsState(saved, config) })
+  })
+
+  app.put('/api/admin/api-models/provider-key', async (c) => {
+    const body = await parseJson(c, apiProviderKeyInputSchema)
+    const saved = await saveApiProviderKey(db, config, body)
+    return c.json({ ok: true, item: adminApiModelsState(saved, config) })
+  })
+
+  const apiModelTestLlmSchema = z.object({
+    id: z.string().trim().max(64).optional(),
+    provider: z.string().trim().min(1).max(64),
+    upstreamModel: z.string().trim().min(1).max(160),
+    baseUrl: z.string().trim().max(500).optional(),
+    apiKey: z.string().trim().max(500).optional(),
+  })
+
+  app.post('/api/admin/api-models/test-llm', async (c) => {
+    const body = await parseJson(c, apiModelTestLlmSchema)
+    const modelsConfig = await getApiModelsConfig(db)
+    const result = await testLlmUpstream(config, modelsConfig, body)
+    return c.json(result)
+  })
+
+  app.post('/api/admin/api-models/test-image', async (c) => {
+    const body = await parseJson(c, apiImageModelInputSchema)
+    const result = await testImageUpstream(body, config)
+    return c.json(result)
+  })
+
+  app.get('/api/admin/file-bed', async (c) => {
+    const settings = await getFileBedConfig(db)
+    return c.json({ item: publicFileBedState(config, settings) })
+  })
+
+  app.put('/api/admin/file-bed', async (c) => {
+    const body = await parseJson(c, fileBedSettingsInputSchema)
+    const saved = await saveFileBedConfig(db, body)
+    return c.json({ ok: true, item: publicFileBedState(config, saved) })
+  })
+
+  const apiBalanceAdjustSchema = z.object({
+    email: z.string().trim().email('请输入正确的邮箱地址'),
+    amountYuan: z.number().min(-100000).max(100000),
+    note: z.string().trim().max(200).optional(),
+    /** 可选幂等键：同一次调账重试传同一个值，避免重复入账 */
+    requestId: z.string().trim().max(100).optional(),
+  })
+
+  app.post('/api/admin/api-models/credit', async (c) => {
+    const auth = getAuth(c)
+    const body = await parseJson(c, apiBalanceAdjustSchema)
+    const amountMicros = Math.round(body.amountYuan * 1_000_000)
+    if (amountMicros === 0) throw Errors.badRequest('invalid_request', '调账金额不能为 0')
+    const user = await findUserByEmail(db, body.email.toLowerCase())
+    if (!user) throw Errors.notFound('用户不存在')
+    const result = await adjustBalance(db, {
+      userId: user._id,
+      amountMicros,
+      refId: body.requestId || randomId('adj'),
+      reason: body.note || '管理员调账',
+      note: body.note || '管理员调账',
+      operator: auth.user.email,
+    })
+    return c.json({
+      ok: true,
+      email: user.email,
+      adjustmentId: result.adjustmentId,
+      balanceMicros: result.balanceMicros,
+      availableMicros: result.availableMicros,
+      heldMicros: result.heldMicros,
+    })
+  })
+
+  app.get('/api/admin/billing/reconcile', async (c) => {
+    const report = await reconcileBilling(db)
+    return c.json({ ok: true, report })
+  })
+
+  app.post('/api/admin/billing/sweep', async (c) => {
+    const released = await sweepExpiredModelHolds(db)
+    return c.json({ ok: true, released })
   })
 
   // ---------- 免费 Token 目录（纯数据更新，与客户端版本无关） ----------

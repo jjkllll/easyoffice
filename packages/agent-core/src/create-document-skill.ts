@@ -41,19 +41,10 @@ export const CREATE_DOCUMENT_TOOL = 'create_document'
 export const CREATE_DOCUMENT_MAX_CHARS = 2_000_000
 
 const CREATE_SYSTEM_PROMPT = `## Creating documents
-When the user asks for a file — a report, summary, memo, notes, "save this",
-"export this", "make a document / markdown / Word file" — write the complete
-content and call create_document; do not paste the document into the chat and
-do not describe what the file would contain.
-- Write the content in Markdown (headings, lists, tables, bold). format "docx"
-  gives a Word document, "md" a Markdown file; pick what the user asked for,
-  default to "docx" when they only said "document" and "md" when they said
-  Markdown.
-- Keep the knowledge-base citations inside the document as plain text (file
-  name and folder), not as cite links.
-- The tool returns the saved path with a cite link: reply briefly and link the
-  file as [file name](cite link), copying the link exactly.
-- Only claim a file was saved when create_document returned ok.`
+When the user asks for a file (report, memo, notes, "save/export this", Word/Markdown), write the complete content and call create_document; don't paste it into chat.
+- Markdown content; format "docx" for Word or "md" for Markdown.
+- Keep knowledge-base citations inside the document as plain file names, not cite links.
+- Reply briefly with [file name](cite link) to the saved path; only claim saved when create_document returned ok.`
 
 // save-only phrasing: "created" / "generated" also describe corpus facts
 // ("the file was created in 2019"), so they are not claims here

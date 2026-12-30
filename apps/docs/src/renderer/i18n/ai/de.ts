@@ -127,7 +127,7 @@ export const de = {
   aiNetworkError:
     'Netzwerkproblem: Der KI-Dienst ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut',
   aiCreditsExhausted:
-    'Deine EasyOffice-Credits sind aufgebraucht. Lade unter genspark.ai/pricing auf und versuche es erneut',
+    'Deine EasyOffice-Credits sind aufgebraucht. Lade unter easyoffice.top/pricing auf und versuche es erneut',
   aiSumReadAttachment: 'Anlage lesen',
   aiSumImageAttachment: 'Bildanlage {name}',
   aiSumRead: '{name} lesen',
@@ -218,4 +218,16 @@ export const de = {
   aiMindMapToggleLayout: 'Layout wechseln',
   aiMindMapLayoutTopDown: 'Auf das Layout von oben nach unten umstellen',
   aiMindMapLayoutLeftRight: 'Auf das Layout von links nach rechts umstellen',
+  aiMeetingBtn: 'Meeting minutes',
+  aiMeetingTranscribing: 'Transcribing the recording locally…',
+  aiMeetingTranscribeFailed: 'Audio transcription failed; check the voice input model/settings',
+  aiMeetingOrganizing: 'Organising the minutes in chunks…',
+  aiMeetingDone: 'Minutes inserted into the current document',
+  aiMeetingDateLabel: 'Date',
+  aiMeetingAttendeesLabel: 'Attendees',
+  aiMeetingSpeakersLabel: 'Speakers',
+  aiMeetingTopics: 'Topics and discussion',
+  aiMeetingDecisions: 'Decisions',
+  aiMeetingActions: 'Action items',
+  aiMeetingUncertainties: 'Open items',
 } satisfies Record<keyof typeof zh, string>

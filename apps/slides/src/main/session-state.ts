@@ -44,6 +44,8 @@ export interface RuntimePaths {
     bytes: Uint8Array,
     ext: string,
   ) => Promise<{ png: Uint8Array; widthPt: number; heightPt: number } | null>
+  /** Local OCR: convert a PDF into PPTX bytes (shell/runtime provides the pipeline). */
+  convertPdfToPptx?: (pdfPath: string) => Promise<{ bytes: Uint8Array; warnings?: string[] }>
 }
 
 export const runtime: RuntimePaths = {
@@ -58,6 +60,7 @@ export function configureSlidesRuntime(paths: RuntimePaths): void {
   runtime.rendererFilePath = paths.rendererFilePath
   runtime.openGeneratedPath = paths.openGeneratedPath
   runtime.renderObjectPreview = paths.renderObjectPreview
+  runtime.convertPdfToPptx = paths.convertPdfToPptx
 }
 
 // One session per renderer process (standalone window or shell tab), keyed by webContents.id
@@ -117,6 +120,12 @@ export interface Session {
   opSeq?: number
   /** Applied-op journal, capped ring — the attachment point for a future sync transport */
   opLog?: OpLogEntry[]
+  /** Generated page landings already applied in this session (idempotency keys → landing result). */
+  generatedLandings?: Map<string, {
+    appendedFrom?: number
+    replacedIndex?: number
+    insertedIndex?: number
+  }>
 }
 export const sessions = new Map<number, Session>()
 

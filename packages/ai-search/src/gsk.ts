@@ -1,5 +1,5 @@
 /**
- * Wrapper around gsk (Genspark CLI, @genspark/cli) — search / image generation /
+ * Wrapper around gsk (EasyOffice CLI, @easyoffice/cli) — search / image generation /
  * media analysis / upload / transcription.
  *
  * Execution: the main process spawns the CLI's JS entry with
@@ -42,19 +42,19 @@ const MAX_BUFFER = 32 * 1024 * 1024
 
 let cachedEntry: string | null | undefined
 
-/** JS entry of @genspark/cli (null if not found). Can be overridden via GSK_CLI_PATH. */
+/** JS entry of @easyoffice/cli (null if not found). Can be overridden via GSK_CLI_PATH. */
 export function resolveGskEntry(): string | null {
   if (process.env.GSK_CLI_PATH) return process.env.GSK_CLI_PATH
   if (cachedEntry !== undefined) return cachedEntry
   try {
     const require = createRequire(import.meta.url)
-    cachedEntry = require.resolve('@genspark/cli/dist/index.js')
+    cachedEntry = require.resolve('@easyoffice/cli/dist/index.js')
   } catch {
     // The packaged app has no node_modules; electron-builder extraResources
     // copies the CLI into Resources/gsk/
     const resourcesPath = (process as { resourcesPath?: string }).resourcesPath
     const packed = resourcesPath
-      ? join(resourcesPath, 'gsk', 'node_modules', '@genspark', 'cli', 'dist', 'index.js')
+      ? join(resourcesPath, 'gsk', 'node_modules', '@easyoffice', 'cli', 'dist', 'index.js')
       : null
     cachedEntry = packed && existsSync(packed) ? packed : null
   }
@@ -86,7 +86,7 @@ function electronCompatArgs(): string[] {
 }
 
 /**
- * API key for Genspark LLM proxy / tool_cli auth; '' when not logged in.
+ * API key for EasyOffice LLM proxy / tool_cli auth; '' when not logged in.
  * Priority: explicit GSK_API_KEY env → EasyOffice's own login.
  * Never borrow the shared CLI login: it can belong to another app or account,
  * and must not silently undo EasyOffice sign-out.
@@ -136,7 +136,7 @@ export function noteGskKeyRejected(
 }
 
 /**
- * For callers that used the gsk key outside this module (the Genspark LLM
+ * For callers that used the gsk key outside this module (the EasyOffice LLM
  * proxy chat/stream): when `error` reports a 401, drop the key and start the
  * recovery in the background. Returns whether it was an auth failure.
  */
@@ -207,7 +207,7 @@ export function hasGskAuth(): boolean {
 // ── Child-process proxy plumbing ────────────────────────────────────
 
 // The main process's undici dispatcher (see the apps' proxy bootstraps) never
-// reaches child processes: without forwarding they dial genspark.ai directly.
+// reaches child processes: without forwarding they dial easyoffice.top directly.
 export { setGskProxyUrl, gskProxyUrl } from './shared'
 
 /**
@@ -364,7 +364,7 @@ function runGsk(
   passive = false,
 ): Promise<unknown> {
   const entry = resolveGskEntry()
-  if (!entry) return Promise.reject(new Error('@genspark/cli is not installed'))
+  if (!entry) return Promise.reject(new Error('@easyoffice/cli is not installed'))
   return withKeyRecovery((key) => runGskOnce(entry, key, args, timeoutMs, signal), {
     allowLogin: !passive,
   })
@@ -378,7 +378,7 @@ function runGskOnce(
   signal?: AbortSignal,
 ): Promise<unknown> {
   // With no injected key the CLI would independently load its shared login.
-  if (!key) return Promise.reject(new GskAuthError('Sign in to EasyOffice to use Genspark'))
+  if (!key) return Promise.reject(new GskAuthError('Sign in to EasyOffice to use EasyOffice'))
   // inject the resolved key so the CLI bills the same identity as our direct HTTP calls
   return new Promise((resolve, reject) => {
     execFile(
@@ -553,15 +553,15 @@ export async function gskGenerateImage(
   if (options.imageSize) args.push('--image_size', options.imageSize)
   const raw = await runGsk(args, GENERATE_TIMEOUT_MS, signal)
   const result = parseGskGeneratedImage(raw)
-  // Bare genspark file URLs (/api/files/) return 403; swap for a signed direct link with a token
+  // Bare easyoffice file URLs (/api/files/) return 403; swap for a signed direct link with a token
   // so later plain fetch downloads (e.g. insert_web_image) need no auth
   result.url = await gskResolveDownloadUrl(result.url)
   return result
 }
 
 /**
- * Swaps a genspark file wrapper URL for an anonymously downloadable signed direct link (`gsk download`).
- * Non-genspark file URLs are returned as-is; on swap failure the URL is also returned as-is
+ * Swaps a easyoffice file wrapper URL for an anonymously downloadable signed direct link (`gsk download`).
+ * Non-easyoffice file URLs are returned as-is; on swap failure the URL is also returned as-is
  * (callers handle download failures themselves).
  */
 export async function gskResolveDownloadUrl(url: string): Promise<string> {
@@ -640,7 +640,7 @@ export async function gskTranscribe(
   return extractGskText(raw)
 }
 
-// ── Past projects (Genspark web) ────────────────────────────────────
+// ── Past projects (EasyOffice web) ────────────────────────────────────
 
 export interface GskPastProject {
   projectId: string
@@ -649,7 +649,7 @@ export interface GskPastProject {
   title: string
   /** creation time, ISO-like string from the API */
   ctime: string
-  /** relative web URL, e.g. '/agents?id=...' — join with https://www.genspark.ai */
+  /** relative web URL, e.g. '/agents?id=...' — join with https://easyoffice.top */
   projectUrl: string
 }
 
@@ -708,7 +708,7 @@ export interface GskListPastProjectsOptions {
   signal?: AbortSignal
 }
 
-/** Lists the user's own past Genspark web projects, newest first (`gsk projects`). */
+/** Lists the user's own past EasyOffice web projects, newest first (`gsk projects`). */
 export async function gskListPastProjects(
   options: GskListPastProjectsOptions = {},
 ): Promise<GskPastProjectsPage> {

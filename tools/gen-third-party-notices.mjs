@@ -76,8 +76,8 @@ const NOTE = {
     'Copyright (c) Microsoft Corporation. Licensed under the MIT License.\nhttps://github.com/microsoft/fluentui-system-icons',
   '@fluentui/svg-icons':
     'Copyright (c) 2020 Microsoft Corporation. Licensed under the MIT License.\nhttps://github.com/microsoft/fluentui-system-icons',
-  '@genspark/cli':
-    'Copyright (c) Genspark. Licensed under the MIT License.\nhttps://www.npmjs.com/package/@genspark/cli',
+  '@easyoffice/cli':
+    'Copyright (c) EasyOffice. Licensed under the MIT License.\nhttps://www.npmjs.com/package/@easyoffice/cli',
 }
 
 /**

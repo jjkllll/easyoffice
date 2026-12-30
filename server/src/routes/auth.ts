@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { AppConfig } from '../config.js'
 import type { Database } from '../db.js'
 import { getClientIp } from '../lib/ip.js'
-import { Errors } from '../lib/errors.js'
+import { ApiError, Errors } from '../lib/errors.js'
 import { parseJson, UUID_RE } from '../lib/validate.js'
 import { getAuth, requireSession } from '../middleware/auth.js'
 import type { RateLimiter } from '../middleware/rate-limit.js'
@@ -12,10 +12,18 @@ import {
   loginWithEmail,
   loginWithPassword,
   registerWithPassword,
+  resetPasswordWithCode,
   revokeSession,
   toPublicUser,
 } from '../services/auth.js'
-import { issueLoginCode, verifyLoginCode, type EmailSender } from '../services/email-code.js'
+import {
+  clearEmailCodes,
+  issueLoginCode,
+  issuePasswordResetCode,
+  verifyLoginCode,
+  verifyPasswordResetCode,
+  type EmailSender,
+} from '../services/email-code.js'
 
 const emailSchema = z
   .string()
@@ -38,6 +46,30 @@ const loginSchema = z.object({
 
 const passwordAuthSchema = z.object({
   email: emailSchema,
+  password: z
+    .string()
+    .min(6, '密码至少 6 位')
+    .max(128, '密码过长')
+    .refine((s) => !/\s/.test(s), '密码不能包含空格'),
+  deviceId: z.string().trim().regex(UUID_RE, 'deviceId 格式不正确').optional(),
+})
+
+const passwordResetRequestSchema = z.object({ email: emailSchema })
+
+const passwordResetVerifySchema = z.object({
+  email: emailSchema,
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{4}$/, '验证码应为 4 位数字'),
+})
+
+const passwordResetConfirmSchema = z.object({
+  email: emailSchema,
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{4}$/, '验证码应为 4 位数字'),
   password: z
     .string()
     .min(6, '密码至少 6 位')
@@ -125,6 +157,60 @@ export function authRoutes(deps: {
       ip,
       userAgent: c.req.header('user-agent')?.slice(0, 200),
     })
+    const isAdmin = config.adminEmails.includes(user.email.toLowerCase())
+    return c.json({ token, user: toPublicUser(user, isAdmin) })
+  })
+
+  // 密码找回：发送重置验证码；未知/禁用邮箱同样返回通用成功响应，防止枚举
+  app.post('/api/auth/password-reset/request', async (c) => {
+    if (!config.emailPasswordResetEnabled) {
+      throw new ApiError(403, 'password_reset_disabled', '密码找回暂未开放')
+    }
+    const body = await parseJson(c, passwordResetRequestSchema)
+    const ip = getClientIp(c, config.trustedIpHeader)
+    const result = await issuePasswordResetCode({
+      db,
+      config,
+      limiter,
+      sender,
+      email: body.email,
+      ip,
+    })
+    return c.json({ ok: true, ttlMin: config.loginCodeTtlMin, ...result })
+  })
+
+  // 第一步：验证邮箱验证码（不消费验证码，不修改密码），验证通过后前端进入重置密码界面
+  app.post('/api/auth/password-reset/verify', async (c) => {
+    if (!config.emailPasswordResetEnabled) {
+      throw new ApiError(403, 'password_reset_disabled', '密码找回暂未开放')
+    }
+    const body = await parseJson(c, passwordResetVerifySchema)
+    const ip = getClientIp(c, config.trustedIpHeader)
+    if (!limiter.hit(`pw-reset-verify:ip:${ip}`, 30, 10 * 60_000)) {
+      throw Errors.rateLimited('操作过于频繁，请稍后再试')
+    }
+    await verifyPasswordResetCode({ db, config }, body.email, body.code, false)
+    return c.json({ ok: true })
+  })
+
+  app.post('/api/auth/password-reset/confirm', async (c) => {
+    if (!config.emailPasswordResetEnabled) {
+      throw new ApiError(403, 'password_reset_disabled', '密码找回暂未开放')
+    }
+    const body = await parseJson(c, passwordResetConfirmSchema)
+    const ip = getClientIp(c, config.trustedIpHeader)
+    if (!limiter.hit(`pw-reset-confirm:ip:${ip}`, 20, 10 * 60_000)) {
+      throw Errors.rateLimited('操作过于频繁，请稍后再试')
+    }
+    await verifyPasswordResetCode({ db, config }, body.email, body.code)
+    const { token, user } = await resetPasswordWithCode(db, config, {
+      email: body.email,
+      password: body.password,
+      deviceId: body.deviceId,
+      ip,
+      userAgent: c.req.header('user-agent')?.slice(0, 200),
+    })
+    await clearEmailCodes({ db, config }, body.email)
     const isAdmin = config.adminEmails.includes(user.email.toLowerCase())
     return c.json({ token, user: toPublicUser(user, isAdmin) })
   })

@@ -1,10 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DecisionRouteResult } from '@easyoffice/agent-core'
-import { runtimePreamble } from '@easyoffice/agent-core'
+import {
+  preRouteEditorTurn,
+  resetDecisionRouteState,
+  runtimePreamble,
+} from '@easyoffice/agent-core'
 import { aiLangDirective } from '../src/renderer/i18n/locale'
 import type { RenderSlide, ShapeRenderNode } from '@easyoffice/pptx-render'
 import { createSlidesSkill, type DeckAccess } from '../src/renderer/ai/slides-skill'
-import { executeSlidesIntent, slidesPreRoute } from '../src/renderer/ai/slides-decide'
+import {
+  executeSlidesIntent,
+  matchSlidesQuickIntent,
+} from '../src/renderer/ai/slides-decide'
 import { runLayoutScript } from '../src/renderer/ai/layout-script'
 
 const node = (id: string, text: string, x: number, y: number, w = 200, h = 80) =>
@@ -379,30 +386,41 @@ describe('slides prompt and decision route', () => {
   })
 
   it('pre-route helper gates non-eligible turns and records shadow without executing', async () => {
-    const route = vi.fn(async () => ({ outcome: 'fallback' }))
+    const route = vi.fn(async () => ({
+      outcome: 'fallback' as const,
+      reason: 'none',
+      skill: null,
+      confidence: 0,
+      alternatives: [],
+      latencyMs: 0,
+    }))
     const executeIntent = vi.fn(async () => ({ output: 'ran', handled: false }))
     const context = { hasDocument: true, hasSelection: false }
-    expect(
-      slidesPreRoute({
-        instruction: '把背景改成深蓝色',
-        allowed: false,
-        shadow: false,
-        context,
-        tool: { executeIntent },
-        bridge: { route },
-      }),
-    ).toBeNull()
+    const denied = await preRouteEditorTurn({
+      app: 'slides',
+      intent: '把背景改成深蓝色',
+      quickAllowed: false,
+      routeAllowed: false,
+      enabled: true,
+      context,
+      tool: { executeIntent },
+      bridge: { decisionReady: async () => true, route },
+    })
+    expect(denied.result).toBeNull()
     expect(route).not.toHaveBeenCalled()
-    expect(
-      slidesPreRoute({
-        instruction: '把背景改成深蓝色',
-        allowed: true,
-        shadow: true,
-        context,
-        tool: { executeIntent },
-        bridge: { route },
-      }),
-    ).toBeNull()
+    const shadowed = await preRouteEditorTurn({
+      app: 'slides',
+      intent: '把背景改成深蓝色',
+      quickAllowed: true,
+      routeAllowed: true,
+      enabled: true,
+      shadow: true,
+      context,
+      tool: { executeIntent },
+      bridge: { decisionReady: async () => true, route },
+    })
+    expect(shadowed.result).toBeNull()
+    await new Promise((resolve) => setTimeout(resolve, 0))
     expect(route).toHaveBeenCalledWith(
       expect.objectContaining({ app: 'slides', shadow: true, context }),
     )
@@ -410,7 +428,7 @@ describe('slides prompt and decision route', () => {
   })
 
   it('normal pre-route executes a quick skill through agent-core end to end', async () => {
-    const route = vi.fn(async () => routed('slides.background.set', '设置页面背景'))
+    const route = vi.fn(async (_input: unknown) => routed('slides.background.set', '设置页面背景'))
     ;(globalThis as { localModels?: unknown }).localModels = {
       decisionReady: async () => true,
       route,
@@ -422,35 +440,73 @@ describe('slides prompt and decision route', () => {
     }))
     ;(globalThis as { window?: unknown }).window = { slidesApi: { applyTxn } }
     const skill = createSlidesSkill(access([blankSlide(), blankSlide()]))
-    const res = await slidesPreRoute({
-      instruction: '把所有页背景改成深蓝色',
-      allowed: true,
+    const outcome = await preRouteEditorTurn({
+      app: 'slides',
+      intent: '把所有页背景改成深蓝色',
+      quickAllowed: false,
+      routeAllowed: true,
+      enabled: true,
       shadow: false,
       context: { hasDocument: true, hasSelection: false },
       tool: skill,
-      bridge: { route },
+      bridge: { decisionReady: async () => true, route },
     })
+    const res = outcome.result
     expect(res).not.toBeNull()
-    expect(res?.mutated).toBe(true)
-    expect(res?.output).toContain('Applied 2 op(s)')
+    expect(res && 'mutated' in res ? res.mutated : false).toBe(true)
+    expect(res && 'output' in res ? res.output : '').toContain('Applied 2 op(s)')
     expect(applyTxn).toHaveBeenCalledTimes(1)
   })
 
   it('pre-route times out quickly to the main LLM and never runs a late route', async () => {
     const route = vi.fn(() => new Promise<never>(() => {}))
     const executeIntent = vi.fn(async () => ({ output: 'late', handled: true }))
-    const res = await slidesPreRoute({
-      instruction: '把选中的文字加粗',
-      allowed: true,
+    const outcome = await preRouteEditorTurn({
+      app: 'slides',
+      intent: '把选中的文字加粗',
+      quickAllowed: false,
+      routeAllowed: true,
+      enabled: true,
       shadow: false,
       context: { hasDocument: true, hasSelection: true },
       tool: { executeIntent },
-      bridge: { route },
+      bridge: { decisionReady: async () => true, route },
       timeoutMs: 20,
     })
-    expect(res).toBeNull()
+    expect(outcome.result).toBeNull()
     expect(route).toHaveBeenCalledTimes(1)
     expect(executeIntent).not.toHaveBeenCalled()
+  })
+
+  it('pre-route returns the prompt plan when the route does not execute a skill', async () => {
+    resetDecisionRouteState()
+    const executeIntent = vi.fn(async () => ({ output: 'ran', handled: true }))
+    const route = vi.fn(async (_input: unknown): Promise<DecisionRouteResult> => ({
+      outcome: 'fallback',
+      reason: 'none',
+      skill: null,
+      confidence: 0,
+      alternatives: [],
+      latencyMs: 1,
+      plan: { mode: 'chat', includeAppPrompt: false, includeContext: false, confidence: 0.9 },
+    }))
+    const outcome = await preRouteEditorTurn({
+      app: 'slides',
+      intent: '你好',
+      quickAllowed: false,
+      routeAllowed: true,
+      enabled: true,
+      shadow: false,
+      context: { hasDocument: true, hasSelection: false },
+      tool: { executeIntent },
+      bridge: { decisionReady: async () => true, route },
+    })
+    expect(outcome.result).toEqual({
+      plan: { mode: 'chat', includeAppPrompt: false, includeContext: false, confidence: 0.9 },
+      execution: null,
+    })
+    expect(executeIntent).not.toHaveBeenCalled()
+    expect(route.mock.calls[0]![0]).toMatchObject({ app: 'slides', plan: true })
   })
 
   it('decide tool bounds the route wait and falls back when the local model stalls', async () => {
@@ -495,5 +551,134 @@ describe('slides prompt and decision route', () => {
     expect(res.output).toContain('决策模型不确定')
     expect(res.output).toContain('设置文字样式')
     expect(runTool).not.toHaveBeenCalled()
+  })
+})
+
+describe('Slides zero-model quick command', () => {
+  afterEach(() => {
+    delete (globalThis as { localModels?: unknown }).localModels
+    delete (globalThis as { window?: unknown }).window
+  })
+
+  it('matches whole-sentence slide commands and leaves questions/ambiguous wording to the model', () => {
+    expect(matchSlidesQuickIntent('把所有页背景改成深蓝色')).toEqual({
+      skillId: 'slides.background.set',
+      label: '设置页面背景',
+    })
+    expect(matchSlidesQuickIntent('把选中的文字加粗')?.skillId).toBe('slides.text.format')
+    expect(matchSlidesQuickIntent('把选中的元素左对齐')?.skillId).toBe('slides.layout.align')
+    expect(matchSlidesQuickIntent('把选中的文字左对齐')).toBeNull()
+    expect(matchSlidesQuickIntent('把选中的字体改成微软雅黑')).toBeNull()
+    expect(matchSlidesQuickIntent('把所有页背景改成深蓝色并解释原因')).toBeNull()
+    expect(matchSlidesQuickIntent('把每一页都刷成深蓝色')).toBeNull()
+    expect(matchSlidesQuickIntent('帮我设计一套新的版式')).toBeNull()
+  })
+
+  it('runs the real slide tool in shadow/disabled mode without asking either route', async () => {
+    const route = vi.fn(async () => routed('slides.background.set', '设置页面背景'))
+    ;(globalThis as { localModels?: unknown }).localModels = {
+      decisionReady: async () => true,
+      route,
+    }
+    const applyTxn = vi.fn(async (req: { ops: unknown[] }) => ({
+      applied: true,
+      records: req.ops.map((_, i) => ({ op: 'setBackground', target: String(i) })),
+      slides: [blankSlide(), blankSlide()],
+    }))
+    ;(globalThis as { window?: unknown }).window = { slidesApi: { applyTxn } }
+    const skill = createSlidesSkill({
+      ...access([blankSlide(), blankSlide()], false),
+      decisionShadow: () => true,
+    } as DeckAccess)
+    const quick = await skill.executeQuickIntent('把所有页背景改成深蓝色')
+    expect(quick?.command.skillId).toBe('slides.background.set')
+    expect(quick?.execution.handled).toBe(true)
+    expect(route).not.toHaveBeenCalled()
+    expect(applyTxn).toHaveBeenCalledTimes(1)
+    const ops = (applyTxn.mock.calls[0]![0] as { ops: unknown[] }).ops
+    expect(ops).toEqual([
+      { op: 'setBackground', target: { slide: 0 }, kind: 'solid', color: '#1F3864' },
+      { op: 'setBackground', target: { slide: 1 }, kind: 'solid', color: '#1F3864' },
+    ])
+  })
+
+  it('pre-route with the shared LLM fallback inputs still executes the local route', async () => {
+    const route = vi.fn(async (_input: unknown) => routed('slides.background.set', '设置页面背景'))
+    ;(globalThis as { localModels?: unknown }).localModels = {
+      decisionReady: async () => true,
+      route,
+    }
+    const applyTxn = vi.fn(async (req: { ops: unknown[] }) => ({
+      applied: true,
+      records: req.ops.map((_, i) => ({ op: 'setBackground', target: String(i) })),
+      slides: [blankSlide(), blankSlide()],
+    }))
+    ;(globalThis as { window?: unknown }).window = { slidesApi: { applyTxn } }
+    const skill = createSlidesSkill(access([blankSlide(), blankSlide()], true))
+    const outcome = await preRouteEditorTurn({
+      app: 'slides',
+      intent: '把每一页都刷成深蓝色',
+      quickAllowed: false,
+      routeAllowed: true,
+      enabled: true,
+      shadow: false,
+      context: { hasDocument: true, hasSelection: false },
+      tool: skill,
+      transport: { stream: () => ({ cancel: () => {} }) } as never,
+      candidates: [{ id: 'slides.background.set', label: '设置页面背景', when: '背景' }],
+    })
+    const res = outcome.result
+    expect(res).not.toBeNull()
+    expect(res && 'mutated' in res ? res.mutated : false).toBe(true)
+    expect(applyTxn).toHaveBeenCalledTimes(1)
+    expect(route).toHaveBeenCalledTimes(1)
+    expect(route.mock.calls[0]?.[0]).toMatchObject({ app: 'slides' })
+    expect('shadow' in (route.mock.calls[0]?.[0] as object)).toBe(false)
+  })
+
+  it('targets the named page, resolves last-page moves, scoped replace and notes wording', async () => {
+    const runTool = vi.fn(async (_name: string, _input: unknown) => ({
+      output: 'Applied',
+      mutated: true,
+    }))
+    const base = {
+      slides: () => [blankSlide(), blankSlide(), blankSlide()],
+      current: () => 0,
+      selectedElements: () => [],
+      runTool: runTool as never,
+    }
+    await executeSlidesIntent({
+      intent: '把第2页背景改成深蓝色',
+      routed: routed('slides.background.set', '设置页面背景'),
+      ...base,
+    })
+    expect(runTool.mock.calls[0]?.[1]).toEqual({
+      ops: [{ op: 'setBackground', target: { slide: 1 }, kind: 'solid', color: '#1F3864' }],
+    })
+    runTool.mockClear()
+    await executeSlidesIntent({
+      intent: '把最后一页移到最前',
+      routed: routed('slides.page.move', '移动页面'),
+      ...base,
+    })
+    expect(runTool.mock.calls[0]?.[1]).toEqual({
+      ops: [{ op: 'moveSlide', target: { slide: 2 }, to: 0 }],
+    })
+    runTool.mockClear()
+    await executeSlidesIntent({
+      intent: '把演示文稿里的 alpha 换成 gamma',
+      routed: routed('slides.find_replace', '查找替换'),
+      ...base,
+    })
+    expect(runTool.mock.calls[0]).toEqual(['find_replace', { find: 'alpha', replace: 'gamma' }])
+    runTool.mockClear()
+    await executeSlidesIntent({
+      intent: '给当前页添加备注：你好',
+      routed: routed('slides.notes.set', '设置演讲者备注'),
+      ...base,
+    })
+    expect(runTool.mock.calls[0]?.[1]).toEqual({
+      ops: [{ op: 'setNotes', target: { slide: 0 }, text: '你好' }],
+    })
   })
 })

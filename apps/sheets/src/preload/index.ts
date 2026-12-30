@@ -7,7 +7,7 @@ import type {
   AiChatResponse,
   AiSettings,
   AiStreamChunk,
-  GenSparkAccountStatus,
+  EasyOfficeAccountStatus,
   VoiceStreamPushResult,
   VoiceStreamStartResult,
   VoiceStreamStopResult,
@@ -655,6 +655,111 @@ const desktopApi: DesktopApi = {
     }
     return result as { ok: boolean; path?: string; error?: string }
   },
+  async analyzeMedia(op) {
+    if (
+      !isRecord(op) ||
+      !Array.isArray(op.mediaUrls) ||
+      op.mediaUrls.length === 0 ||
+      op.mediaUrls.length > 12 ||
+      op.mediaUrls.some((url: unknown) => typeof url !== 'string' || url.length === 0) ||
+      typeof op.requirements !== 'string' ||
+      op.requirements.length === 0
+    ) {
+      throw new Error('Invalid analyze-media request.')
+    }
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.analyzeMedia, {
+      mediaUrls: op.mediaUrls,
+      requirements: op.requirements,
+    })
+    if (
+      !isRecord(result) ||
+      (result.text !== undefined && typeof result.text !== 'string') ||
+      (result.error !== undefined && typeof result.error !== 'string')
+    ) {
+      throw new Error('Invalid analyze-media response.')
+    }
+    return result as { text?: string; error?: string }
+  },
+  async importMediaWorkbook() {
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.importMediaWorkbook)
+    if (
+      !isRecord(result) ||
+      typeof result.ok !== 'boolean' ||
+      (result.canceled !== undefined && typeof result.canceled !== 'boolean') ||
+      (result.path !== undefined && typeof result.path !== 'string') ||
+      (result.error !== undefined && typeof result.error !== 'string') ||
+      (result.warnings !== undefined &&
+        (!Array.isArray(result.warnings) ||
+          result.warnings.some((w: unknown) => typeof w !== 'string')))
+    ) {
+      throw new Error('Invalid import-media response.')
+    }
+    return result as {
+      ok: boolean
+      canceled?: boolean
+      path?: string
+      warnings?: string[]
+      error?: string
+    }
+  },
+  async pickMeetingAudio() {
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.pickMeetingAudio)
+    return result === null ? null : parseAttachmentAddResult(result)
+  },
+  async readAttachmentAudio(path) {
+    if (typeof path !== 'string' || path.length === 0 || path.length > 1024) {
+      throw new Error('Invalid audio attachment path.')
+    }
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.readAttachmentAudio, path)
+    if (!isRecord(result) || typeof result.ok !== 'boolean') {
+      throw new Error('Invalid audio attachment response.')
+    }
+    if (result.ok) {
+      if (result.data instanceof ArrayBuffer) return { ok: true, data: result.data }
+      if (ArrayBuffer.isView(result.data)) {
+        const view = result.data
+        return {
+          ok: true,
+          data: view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength) as ArrayBuffer,
+        }
+      }
+      throw new Error('Invalid audio attachment response.')
+    }
+    if (typeof result.error !== 'string') throw new Error('Invalid audio attachment response.')
+    return { ok: false, error: result.error }
+  },
+  async saveMeetingTranscript(text) {
+    if (typeof text !== 'string' || text.length === 0 || text.length > 2_000_000) {
+      throw new Error('Invalid transcript text.')
+    }
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.saveMeetingTranscript, text)
+    return parseAttachmentAddResult(result)
+  },
+  async saveVoiceRecord(request) {
+    if (
+      !isRecord(request) ||
+      typeof request.speaker !== 'string' ||
+      !request.speaker.trim() ||
+      typeof request.wavBase64 !== 'string' ||
+      !request.wavBase64
+    ) {
+      throw new Error('Invalid voice record request.')
+    }
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.saveVoiceRecord, {
+      speaker: request.speaker,
+      wavBase64: request.wavBase64,
+      ...(typeof request.source === 'string' ? { source: request.source } : {}),
+    })
+    if (!isRecord(result) || typeof result.ok !== 'boolean') {
+      throw new Error('Invalid voice record response.')
+    }
+    if (result.ok) {
+      if (typeof result.path !== 'string') throw new Error('Invalid voice record response.')
+      return { ok: true, path: result.path }
+    }
+    if (typeof result.error !== 'string') throw new Error('Invalid voice record response.')
+    return { ok: false, error: result.error }
+  },
   async closeWorkbook(sessionId) {
     if (!isUuid(sessionId)) throw new Error('Invalid workbook session.')
     await ipcRenderer.invoke(IPC_CHANNELS.closeWorkbook, sessionId)
@@ -811,9 +916,9 @@ const desktopApi: DesktopApi = {
   async aiGskStatus(withEmail) {
     const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.aiGskStatus, withEmail)
     if (!isRecord(result) || typeof result.loggedIn !== 'boolean') {
-      throw new Error('Invalid Genspark account status response.')
+      throw new Error('Invalid EasyOffice account status response.')
     }
-    return result as unknown as GenSparkAccountStatus
+    return result as unknown as EasyOfficeAccountStatus
   },
   async aiGskLogin() {
     await ipcRenderer.invoke(IPC_CHANNELS.aiGskLogin)

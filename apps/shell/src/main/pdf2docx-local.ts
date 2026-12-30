@@ -8,8 +8,8 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { convertPdfToDocx, PdfLoadError } from '../../../../packages/pdf2docx/src'
-import type { ConvertResult, OcrEngine, PdfiumModule } from '../../../../packages/pdf2docx/src'
+import { convertPdfToDocx, convertPdfToXlsx, PdfLoadError } from '../../../../packages/pdf2docx/src'
+import type { ConvertResult, ConvertXlsxResult, OcrEngine, PdfiumModule } from '../../../../packages/pdf2docx/src'
 import { buildImagePdfBytes } from '../../../../packages/pdf2docx/src/image-pdf'
 import { createUnderlayOcrEngine, type NativeImageLike } from './image-underlay'
 import {
@@ -32,7 +32,7 @@ export { PdfLoadError } from '../../../../packages/pdf2docx/src'
  * Dev: the compiled helper in the repo (packages/pdf2docx/ocr-helper/).
  */
 let ocrEngine: OcrEngine | null | undefined
-function ensureOcrEngine(): OcrEngine | null {
+export function ensureOcrEngine(): OcrEngine | null {
   if (ocrEngine !== undefined) return ocrEngine
   const here = dirname(fileURLToPath(import.meta.url))
   const helper = process.platform === 'darwin' ? 'vision-ocr' : 'win-ocr.exe'
@@ -97,6 +97,16 @@ export async function convertPdfFileToDocxLocal(
   })
 }
 
+/** Convert in-memory PDF bytes to DOCX locally (platform OCR included). */
+export async function convertPdfBytesToDocxLocal(pdfBytes: Uint8Array): Promise<ConvertResult> {
+  const pdfium = await ensurePdfium()
+  const ocr = ensureOcrEngine()
+  return convertPdfToDocx(pdfBytes, {
+    pdfium,
+    ...(ocr ? { ocr } : {}),
+  })
+}
+
 /**
  * Convert one image file (scan/screenshot) to DOCX, fully locally: wrap it in a
  * single-page PDF and run the same PDF pipeline, so scanned-page OCR, layout
@@ -127,6 +137,30 @@ export async function convertImageFileToDocxLocal(imagePath: string): Promise<Co
   })
 }
 
+/**
+ * Convert one image file (scan/screenshot) to XLSX, fully locally: wrap it in a
+ * single-page PDF and run the same OCR + layout + table pipeline used by
+ * PDF → Excel. Text/tables recovered by OCR become editable cells.
+ */
+export async function convertImageFileToXlsxLocal(imagePath: string): Promise<ConvertXlsxResult> {
+  const { nativeImage } = await import('electron')
+  const image = nativeImage.createFromPath(imagePath)
+  if (image.isEmpty()) throw new Error('unsupported or unreadable image file')
+  const { width, height } = image.getSize()
+  if (width < 1 || height < 1) throw new Error('the image has no pixels')
+  const jpeg = image.toJPEG(92)
+  const pdfBytes = buildImagePdfBytes(
+    new Uint8Array(jpeg.buffer, jpeg.byteOffset, jpeg.byteLength),
+    width,
+    height,
+  )
+  const pdfium = await ensurePdfium()
+  const ocr = ensureOcrEngine()
+  return convertPdfToXlsx(pdfBytes, {
+    pdfium,
+    ...(ocr ? { ocr } : {}),
+  })
+}
 /**
  * Password retry loop around a conversion attempt (P23). Runs `convert`
  * without a password first; on PdfLoadError('password-required') asks

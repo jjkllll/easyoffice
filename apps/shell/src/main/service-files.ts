@@ -74,20 +74,23 @@ export async function getServiceFilesSnapshot(): Promise<ServiceFilesSnapshot> {
   const base = updateServiceBaseUrl()
   if (!headers || !base) return notLoggedIn
   try {
-    const [storageRes, filesRes] = await Promise.all([
-      fetch(`${base.replace(/\/+$/, '')}/api/me/storage`, {
-        headers,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      }),
-      fetch(`${base.replace(/\/+$/, '')}/api/me/files`, {
-        headers,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      }),
-    ])
-    if (storageRes.status === 401 || filesRes.status === 401) return notLoggedIn
+    // 先读存储状态：云文档功能关闭时不请求文件列表，直接以空列表返回。
+    const storageRes = await fetch(`${base.replace(/\/+$/, '')}/api/me/storage`, {
+      headers,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    })
+    if (storageRes.status === 401) return notLoggedIn
     if (!storageRes.ok) return { ...notLoggedIn, error: await readError(storageRes) }
-    if (!filesRes.ok) return { ...notLoggedIn, error: await readError(filesRes) }
     const storage = (await storageRes.json()) as ServiceStorageUsage
+    if (storage.cloudFilesEnabled === false) {
+      return { loggedIn: true, storage, files: [] }
+    }
+    const filesRes = await fetch(`${base.replace(/\/+$/, '')}/api/me/files`, {
+      headers,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    })
+    if (filesRes.status === 401) return notLoggedIn
+    if (!filesRes.ok) return { loggedIn: true, storage, files: [], error: await readError(filesRes) }
     const files = ((await filesRes.json()) as { items: ServiceFileItem[] }).items ?? []
     return {
       loggedIn: true,
@@ -133,6 +136,9 @@ export async function pickAndUploadServiceFile(
   if (!headers) return { ok: false, message: '请先登录账号后再上传文件' }
   const snapshot = await getServiceFilesSnapshot()
   const storage = snapshot.storage
+  if (storage && storage.cloudFilesEnabled === false) {
+    return { ok: false, message: '云文档功能未开启', snapshot }
+  }
   if (storage && !storage.cosConfigured) {
     return { ok: false, message: '云存储尚未配置，暂时无法上传文件', snapshot }
   }

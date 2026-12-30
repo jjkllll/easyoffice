@@ -332,14 +332,14 @@ for (const layout of LAYOUTS) {
       expect(box.x).toBeGreaterThanOrEqual(0)
       expect(box.x + box.width).toBeLessThanOrEqual(width)
       await expect(panel.locator('button')).toHaveText([
-        'Genspark AI',
+        'EasyOffice AI',
         'AI Beautify',
         'AI Fact Check',
         'AI Image',
       ])
       await expect(panel.locator('button', { hasText: 'AI Beautify' })).toBeEnabled()
       // a pick closes the folded group, as a menu does
-      await panel.locator('button', { hasText: 'Genspark AI' }).click()
+      await panel.locator('button', { hasText: 'EasyOffice AI' }).click()
       await expect(panel).toHaveCount(0)
     } finally {
       app.process().kill('SIGKILL')

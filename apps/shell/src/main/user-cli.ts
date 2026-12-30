@@ -92,10 +92,12 @@ export function registerUserSkillsIpc(deps: UserSkillsDeps): void {
 
   ipcMain.handle('ai:skills-list', async (): Promise<UserSkillEntry[]> => {
     const skills = await usableSkills(app.getPath('userData'))
-    return skills.map(({ name, description, relevance }) => ({
+    return skills.map(({ name, description, relevance, modelInvocable, userInvocable }) => ({
       name,
       description,
       relevant: relevance.relevant,
+      ...(modelInvocable === false ? { modelInvocable: false } : {}),
+      ...(userInvocable === false ? { userInvocable: false } : {}),
     }))
   })
 

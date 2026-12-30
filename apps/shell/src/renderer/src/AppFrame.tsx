@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Home } from './Home'
 import { StarPromptCard } from './StarPromptCard'
 import { TabBar } from './TabBar'
+import { ModelAutoSetupCard } from './ModelAutoSetupCard'
 
 export function AppFrame() {
   const [homeActive, setHomeActive] = useState(true)
@@ -39,6 +40,7 @@ export function AppFrame() {
       {starPromptDocOpens !== null && homeActive && (
         <StarPromptCard docOpens={starPromptDocOpens} onClose={() => setStarPromptDocOpens(null)} />
       )}
+      <ModelAutoSetupCard />
     </div>
   )
 }

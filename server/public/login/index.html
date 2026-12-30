@@ -14,6 +14,7 @@
           ><span class="brand-mark" aria-hidden="true">EO</span><span>EasyOffice</span></a
         >
         <a class="nav-link" href="/">返回主页</a>
+        <a class="nav-link" href="/groups/">工作组</a>
       </div>
     </header>
 
@@ -29,19 +30,25 @@
             注册
           </button>
         </div>
+        <p id="reset-back" class="hidden">
+          <button id="back-login" class="link-btn" type="button">← 返回登录</button>
+        </p>
         <form id="auth-form" novalidate>
-          <label
-            >邮箱
-            <input
-              id="email"
-              type="email"
-              required
-              autocomplete="email"
-              placeholder="you@example.com"
-            />
-          </label>
-          <label
-            >密码
+          <div class="email-row">
+            <label
+              >邮箱
+              <input
+                id="email"
+                type="email"
+                required
+                autocomplete="email"
+                placeholder="you@example.com"
+              />
+            </label>
+            <button id="send-code-btn" class="btn send-btn hidden" type="button">获取验证码</button>
+          </div>
+          <label id="password-field"
+            ><span id="password-label">密码</span>
             <input
               id="password"
               type="password"
@@ -52,8 +59,23 @@
               placeholder="至少 6 位，不含空格"
             />
           </label>
+          <button id="forgot-btn" class="link-btn forgot" type="button">忘记密码？</button>
+          <div id="code-row" class="code-row hidden">
+            <label
+              >验证码
+              <input
+                id="code"
+                type="text"
+                inputmode="numeric"
+                maxlength="4"
+                autocomplete="one-time-code"
+                placeholder="4 位验证码"
+              />
+            </label>
+            <button id="verify-code-btn" class="btn" type="button">确认</button>
+          </div>
           <label id="confirm-row" class="hidden"
-            >确认密码
+            ><span id="confirm-label">确认密码</span>
             <input
               id="password2"
               type="password"
@@ -62,11 +84,11 @@
               placeholder="再输入一次密码"
             />
           </label>
-          <button id="submit-btn" class="btn primary block" type="submit">登录</button>
+          <button id="submit-btn" class="btn primary block hidden" type="submit">登录</button>
         </form>
         <p id="message" class="message hidden" role="status"></p>
         <p class="hint">
-          登录状态不会自动过期，除非你主动退出登录。邮箱验证码登录待邮件服务开通后再提供。
+          登录状态不会自动过期，除非你主动退出登录。忘记密码时可通过邮箱验证码重置密码。
         </p>
       </section>
 
@@ -83,7 +105,7 @@
           <dd id="acc-count"></dd>
         </dl>
         <button id="logout-btn" class="btn block" type="button">退出登录</button>
-        <p class="hint">桌面端登录方式：在 EasyOffice 左侧「云文件」页输入同一邮箱与密码。</p>
+        <p class="hint">桌面端登录方式：在 EasyOffice 的「设置 → 账户」页输入同一邮箱与密码。</p>
       </section>
     </main>
     <script src="/login/app.js" type="module"></script>

@@ -70,6 +70,7 @@ export async function cosPutObject(
   key: string,
   body: Buffer,
   contentType: string,
+  acl?: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
   const path = `/${key}`
@@ -79,6 +80,7 @@ export async function cosPutObject(
     'Content-Type': contentType,
     'Content-Length': String(body.length),
     'x-cos-server-side-encryption': 'AES256',
+    ...(acl ? { 'x-cos-acl': acl } : {}),
   }
   const authorization = buildAuth(cos, 'put', path, headers, 900)
   const res = await fetchImpl(cosObjectUrl(cos, key), {

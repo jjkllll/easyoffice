@@ -124,7 +124,7 @@ export const cs = {
   aiNetworkError:
     'Problém se sítí: nepodařilo se připojit ke službě AI. Zkontrolujte připojení a zkuste to znovu',
   aiCreditsExhausted:
-    'Vaše kredity EasyOffice byly vyčerpány. Navštivte genspark.ai/pricing pro dobití a zkuste to znovu',
+    'Vaše kredity EasyOffice byly vyčerpány. Navštivte easyoffice.top/pricing pro dobití a zkuste to znovu',
   aiSumReadAttachment: 'Přečtena příloha',
   aiSumImageAttachment: 'Obrázková příloha {name}',
   aiSumRead: 'Přečteno {name}',
@@ -213,4 +213,16 @@ export const cs = {
   aiMindMapToggleLayout: 'Přepnout rozvržení',
   aiMindMapLayoutTopDown: 'Přepnout na rozvržení shora dolů',
   aiMindMapLayoutLeftRight: 'Přepnout na rozvržení zleva doprava',
+  aiMeetingBtn: 'Meeting minutes',
+  aiMeetingTranscribing: 'Transcribing the recording locally…',
+  aiMeetingTranscribeFailed: 'Audio transcription failed; check the voice input model/settings',
+  aiMeetingOrganizing: 'Organising the minutes in chunks…',
+  aiMeetingDone: 'Minutes inserted into the current document',
+  aiMeetingDateLabel: 'Date',
+  aiMeetingAttendeesLabel: 'Attendees',
+  aiMeetingSpeakersLabel: 'Speakers',
+  aiMeetingTopics: 'Topics and discussion',
+  aiMeetingDecisions: 'Decisions',
+  aiMeetingActions: 'Action items',
+  aiMeetingUncertainties: 'Open items',
 } satisfies Record<keyof typeof zh, string>

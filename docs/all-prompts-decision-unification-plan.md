@@ -198,7 +198,7 @@
 5. **工具暴露一致**：所有界面使用共享 `withDecideTool`；只暴露 `{name, description, inputSchema}`；调用走本地 `executeTool` 拦截，绝不把执行函数放进模型工具列表。
 6. **参数读取一致**：所有 `executeTool` 使用 `AgentToolCall` 并读 `call.input.intent`；参数由各界面宿主 resolver 确定性解析，解析不了就 ask/fallback，不让决策模型生成参数。
 7. **预路由条件一致**：仅决策 enabled/ready、纯文本、没有附件/图片/附加技能、非队列内部协议、displayText 与 instruction 一致时才自动 pre-route；否则直接主 LLM。
-8. **决策请求轻量一致**：`/v1/systemone` 仅发送用户原话（state 截断 ≤512）+ 当前应用快速技能候选（≤10 条、`id`/label/one-line when ≤80）+ `none` 逃生项 + 固定短指令；不发送主 system/阶段指南/工具 schema/历史；移除未使用的 `danger` 问题；整包预算测试 ≤1,200。
+8. **决策请求轻量一致**：`/v1/systemone` 仅发送用户原话（state 截断 ≤512）+ 当前应用快速技能候选（≤10 条、`id`/label/one-line when ≤80）+ `none` 逃生项 + 固定短指令；不发送主 system/阶段指南/工具 schema/历史；移除未使用的 `danger` 问题。整包（state + 计划问题 + 全部候选）实测 0.5–1.6 K 字符、≤3.5 KB，上限 **4 KB**（`SYSTEMONE_LIMITS.routingBytes`，超限即回退主 LLM）；文件重排整包上限 **24 KB**（`rerankBytes`）。两个上限由 `packages/local-models/tests/decision-budget.test.ts` 与 `apps/shell/tests/file-index-decision.test.ts` 全界面守卫。
 9. **目录/执行一致**：本地 `SKILL_PACKS` 只保留每个界面**实际可执行**的快速技能；复杂/生成/narrate 技能不进入本地候选，由主 LLM 按原能力处理；每个快速技能必须同时有宿主参数解析与执行路径，不留“尚未接入”死路（或一律在路由前过滤）。
 
 ### 3.6 Docs / Sheets / PDF 收尾统一项
@@ -229,7 +229,7 @@
 | P2 Markdown | 重写核心 ~2.4–2.6k；新增 7 个阶段指南 + `load_guide`；IMAGE_GEN_OFF_NOTE/脱敏/search 移出 system；工具保留 | 同 P1；所有 MARKDOWN_RULES、frontmatter/模板/写作/心智图/图片规则可从指南恢复 |
 | P3 Slides | 清空 files-skill system 提示，附件说明走共享上下文；确认 system+files+runtime+语言 ≤3,000（目标 ~2,880） | 组合预算测试通过；原花 `load_guide` 指南与工具不丢失 |
 | P4 决策统一 | HTML/Markdown/Image 用共享 `withDecideTool`；修正 `call.input.intent`；pre-route + decide shadow、1s 超时 + 共享 60s 冷却；纯文本条件补全；Slides 换用共享 pre-route/withDecideTool；目录只留快速技能、候选 ≤10；`slides.page.delete` 二选一收口；Docs 文案统一 | 各界面 shadow 只记录；正常 pre-route 与主 LLM 调 decide 均可执行；超时不执行迟到结果；工具定义可 JSON 序列化；无“尚未接入”候选死路 |
-| P5 决策预算 | 各界面 `buildSkillQuestion`/整包决策请求 ≤1,200（state≤512、候选≤10、when≤80）；确认 `/v1/systemone` 不携带主提示/指南/schema/历史 | 预算测试通过；Slides 18→≤10 |
+| P5 决策预算 | 所有决策请求统一受 `SYSTEMONE_LIMITS` 约束：state≤512、候选≤10、when≤80、摘录≤1,200、整包路由 ≤4 KB、整包重排 ≤24 KB；`buildSystemOneRequest` 同时校验问题格式（空集合 / 未知类型 / 无选项 / 空 levels 直接拒绝）；确认 `/v1/systemone` 不携带主提示/指南/schema/历史 | 8 个界面的短句与 512 字长意图全部 ≤4 KB（实测 2.5–3.5 KB）；CJK 摘录重排 ≤24 KB；格式非法请求被拒绝；Slides 18→≤10 |
 | P6 回归与打包 | 全界面 AI 定向测试（prompt/guide/decision/工具）；Electron e2e（若环境允许）；类型检查、构建、重打包与快捷方式 | 无能力回归；≤3,000 与决策契约全部通过 |
 
 ## 6. 能力完整性清单

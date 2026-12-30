@@ -9,7 +9,7 @@ import { t } from '../i18n/locale'
  */
 
 /**
- * `imageGen` is a live predicate (Genspark login + cloud-tools toggle, or a
+ * `imageGen` is a live predicate (EasyOffice login + cloud-tools toggle, or a
  * BYOK media key); the loop re-reads tools and systemPrompt before every
  * request, so generate_image appears and disappears without rebuilding the loop.
  */

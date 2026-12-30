@@ -1,7 +1,7 @@
 import type { AgentMessage, AgentToolCall, AgentToolDef } from '@easyoffice/agent-core'
 import { aiFetch } from '../fetch'
 import { httpBodyDetail } from '../http-error'
-import { gensparkAttributionHeaders, opencodeSessionHeaders } from '../providers'
+import { easyofficeAttributionHeaders, opencodeSessionHeaders } from '../providers'
 import { modelEchoesReasoning } from '../registry'
 import type { AiChatResponse, AiProviderConfig } from '../types'
 import { createStreamWatchdog, type StreamWatchdog } from '../watchdog'
@@ -47,10 +47,23 @@ function openAiMessages(
           role: 'user',
           content: [
             ...(m.text ? [{ type: 'text', text: m.text }] : []),
-            ...m.images.map((img) => ({
-              type: 'image_url',
-              image_url: { url: `data:${img.mime};base64,${img.base64}` },
-            })),
+            ...m.images.map((img) => {
+              const url = `data:${img.mime};base64,${img.base64}`
+              // OpenAI-compatible multimodal vendors (e.g. MiMo) take video and
+              // audio as their own content parts; images keep the standard one.
+              if (img.mime.startsWith('video/')) {
+                return {
+                  type: 'video_url',
+                  video_url: { url },
+                  fps: 2,
+                  media_resolution: 'default',
+                }
+              }
+              if (img.mime.startsWith('audio/')) {
+                return { type: 'input_audio', input_audio: { data: url } }
+              }
+              return { type: 'image_url', image_url: { url } }
+            }),
           ],
         })
       }
@@ -225,7 +238,7 @@ async function openAiCompatibleTurn(
     headers: {
       'Content-Type': 'application/json',
       ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
-      ...gensparkAttributionHeaders(baseUrl),
+      ...easyofficeAttributionHeaders(baseUrl),
       ...opencodeSessionHeaders(baseUrl, cb.sessionId),
       // user-hosted endpoints may route on static headers; merged last so a
       // deliberate profile header beats an inferred one
@@ -421,7 +434,7 @@ export async function chatOpenAiCompatible(
     headers: {
       'Content-Type': 'application/json',
       ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
-      ...gensparkAttributionHeaders(baseUrl),
+      ...easyofficeAttributionHeaders(baseUrl),
       ...opencodeSessionHeaders(baseUrl),
       ...options.headers,
     },

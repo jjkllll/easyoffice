@@ -93,7 +93,15 @@ describe('createDocumentSkill', () => {
   it('the knowledge-base citation guard accepts a path the document skill wrote', async () => {
     const { skill } = makeSkill()
     const kb = createKnowledgeBaseSkill({
-      listFiles: () => [],
+      summary: () => ({
+        sources: 0,
+        documents: 0,
+        chunks: 0,
+        embedded: 0,
+        pending: 0,
+        failed: 0,
+        embeddingState: 'idle',
+      }),
       search: async () => [],
       read: async () => ({ text: '', totalChars: 0, offset: 0 }),
       alsoCitable: () => skill.createdPaths(),

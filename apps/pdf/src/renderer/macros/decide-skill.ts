@@ -3,7 +3,7 @@ import { getPdfMacroRuntime } from './registry'
 import { resolvePdfSkill, type PdfSkillId } from './skill-params'
 import type { MacroDoc } from '../../../../../packages/macros/src'
 import type { AgentToolCall } from '@easyoffice/agent-core'
-import { DECISION_ROUTE_TIMEOUT_MS } from '@easyoffice/agent-core'
+import { DECISION_ROUTE_TIMEOUT_MS, looksLikeSimpleCommand } from '@easyoffice/agent-core'
 
 /**
  * The `decide` tool for PDF: the local decision model chooses a simple
@@ -50,6 +50,78 @@ const fallback = (output: string, summary = 'fallback'): PdfDecideExecution => (
   summary,
   handled: false,
 })
+
+export interface PdfQuickIntent {
+  skillId: PdfSkillId
+  label: string
+}
+
+/** Whole-sentence rotate/delete page commands; anything ambiguous waits for the normal route. */
+export function matchPdfQuickIntent(intent: string): PdfQuickIntent | null {
+  if (!looksLikeSimpleCommand(intent)) return null
+  const text = intent.trim()
+  if (!/(PDF|pdf|页面|页码|页)/.test(text)) return null
+  if (/(转成|转为|转换|导出|另存)/.test(text)) return null
+  if (/(删除|删掉|去掉)/.test(text) && /(页|page)/i.test(text)) {
+    return { skillId: 'pdf.delete-pages', label: '删除指定页面' }
+  }
+  if (/(旋转|顺时针|逆时针|右转|左转|转\s*\d+(?:\.\d+)?\s*度)/.test(text)) {
+    if (/(所有|全部|整份|整个|每一页)/.test(text)) {
+      return { skillId: 'pdf.rotate-all', label: '旋转所有页面' }
+    }
+    return { skillId: 'pdf.rotate-pages', label: '旋转指定页面' }
+  }
+  return null
+}
+
+async function executePdfSkill(
+  deps: PdfDecideDeps,
+  skillId: string,
+  intent: string,
+  label: string,
+  beforeExecute?: () => void,
+): Promise<PdfDecideExecution> {
+  if (!WIRED.has(skillId)) {
+    return fallback(`识别为「${label}」，该请求需要主模型按常规工具/生成流程处理：请按常规方式完成，或向用户确认。`)
+  }
+  const pageCount = deps.pageCount?.()
+  const resolved = resolvePdfSkill(skillId as PdfSkillId, intent, {
+    ...(deps.currentPage ? { currentPage: deps.currentPage() } : {}),
+    ...(pageCount !== undefined ? { pageCount } : {}),
+  })
+  if (resolved.ops.length === 0) {
+    return {
+      output: `还缺参数：${resolved.needsInput?.[0]?.options.join(' / ') ?? resolved.needsInput?.[0]?.label ?? '参数'}`,
+      summary: 'needs input',
+      handled: false,
+    }
+  }
+  const runtime = getPdfMacroRuntime()
+  if (!runtime) return { output: '没有打开的 PDF', summary: 'no pdf', handled: false }
+  beforeExecute?.()
+  const macro = {
+    id: `skill.${skillId}`,
+    app: 'pdf',
+    name: resolved.explanation,
+    version: 1,
+    scope: 'document',
+    steps: [{ kind: 'pdfOps', ops: resolved.ops }],
+    origin: 'model',
+  } as unknown as MacroDoc
+  const issues = validatePdfMacro(macro)
+  if (issues.length > 0)
+    return { output: `校验失败：${issues.join('；')}`, summary: 'invalid', handled: false }
+  const report = await runPdfMacro(macro, runtime)
+  if (!report.ok) {
+    return { output: `执行失败：${report.stop?.message ?? '未知错误'}`, summary: 'failed', handled: false }
+  }
+  return {
+    output: `已执行：${resolved.explanation}（改动 ${report.changed} 处，可一次撤销）。`,
+    summary: label,
+    mutated: report.changed > 0,
+    handled: report.changed > 0,
+  }
+}
 
 async function executeIntent(
   deps: PdfDecideDeps,
@@ -102,40 +174,12 @@ async function executeIntent(
       `识别为「${routed.skill.label}」，该请求需要主模型按常规工具/生成流程处理：请按常规方式完成，或向用户确认。`,
     )
   }
-  const pageCount = deps.pageCount?.()
-  const resolved = resolvePdfSkill(routed.skill.id as PdfSkillId, intent, {
-    ...(deps.currentPage ? { currentPage: deps.currentPage() } : {}),
-    ...(pageCount !== undefined ? { pageCount } : {}),
-  })
-  if (resolved.ops.length === 0) {
-    return {
-      output: `还缺参数：${resolved.needsInput?.[0]?.options.join(' / ') ?? resolved.needsInput?.[0]?.label ?? '参数'}`,
-      summary: 'needs input',
-    }
-  }
-  const runtime = getPdfMacroRuntime()
-  if (!runtime) return { output: '没有打开的 PDF', summary: 'no pdf' }
-  const macro = {
-    id: `skill.${routed.skill.id}`,
-    app: 'pdf',
-    name: resolved.explanation,
-    version: 1,
-    scope: 'document',
-    steps: [{ kind: 'pdfOps', ops: resolved.ops }],
-    origin: 'model',
-  } as unknown as MacroDoc
-  const issues = validatePdfMacro(macro)
-  if (issues.length > 0) return { output: `校验失败：${issues.join('；')}`, summary: 'invalid' }
-  const report = await runPdfMacro(macro, runtime)
-  if (!report.ok) {
-    return { output: `执行失败：${report.stop?.message ?? '未知错误'}`, summary: 'failed' }
-  }
-  return {
-    output: `已执行：${resolved.explanation}（改动 ${report.changed} 处，可一次撤销）。`,
-    summary: routed.skill.label,
-    mutated: report.changed > 0,
-    handled: true,
-  }
+  return executePdfSkill(deps, routed.skill.id, intent, routed.skill.label)
+}
+
+export interface PdfQuickIntentResult {
+  command: PdfQuickIntent
+  execution: PdfDecideExecution
 }
 
 export function createPdfDecideSkill(deps: PdfDecideDeps): {
@@ -144,6 +188,7 @@ export function createPdfDecideSkill(deps: PdfDecideDeps): {
   inputSchema: Record<string, unknown>
   executeTool: (call: AgentToolCall) => Promise<PdfDecideExecution & { summary: string }>
   executeIntent: (intent: string, routed?: PdfRouteResult) => Promise<PdfDecideExecution>
+  executeQuickIntent: (intent: string, beforeExecute?: () => void) => Promise<PdfQuickIntentResult | null>
 } {
   return {
     name: 'decide',
@@ -158,6 +203,14 @@ export function createPdfDecideSkill(deps: PdfDecideDeps): {
       required: ['intent'],
     },
     executeIntent: (intent, routed) => executeIntent(deps, intent, routed),
+    executeQuickIntent: async (intent, beforeExecute) => {
+      const command = matchPdfQuickIntent(intent)
+      if (!command) return null
+      return {
+        command,
+        execution: await executePdfSkill(deps, command.skillId, intent.trim(), command.label, beforeExecute),
+      }
+    },
     executeTool: async (call: AgentToolCall) => {
       const result = await executeIntent(
         deps,

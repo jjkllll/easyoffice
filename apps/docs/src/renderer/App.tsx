@@ -14,7 +14,18 @@ import {
   type SpacingControl,
 } from './editor/cjk-punct-shrink'
 import { runWhenInputIdle } from './input-idle'
-import { resetDecisionRouteState } from '@easyoffice/agent-core'
+import {
+  resetDecisionRouteState,
+  bytesToBase64,
+  decodeAudioToSpeech,
+  encodeSpeechWav,
+  renderMinutesHtml,
+  runMeetingExtraction,
+  slicePcmBySeconds,
+  SPEECH_SAMPLE_RATE,
+  transcribePcm,
+} from '@easyoffice/agent-core'
+import { insertBlocksAfter, parseHtmlFragment } from './ai/protocol'
 import { justifyShrinkPluginKey } from './editor/justify-shrink'
 import { flushDeferredMeasures } from './editor/settled-measure'
 import { setPaperBox } from './editor/paper-box'
@@ -3560,7 +3571,7 @@ export function App() {
         bootHandledRef.current = true
         // A failed open (corrupt file etc.) falls back to a blank document —
         // otherwise the tab shows "Opening…" forever with only a status-bar
-        // line explaining why (github.com/genspark-ai/easyoffice issue #102).
+        // line explaining why (github.com/jjkllll/easyoffice issue #102).
         // 'password': the prompt is up; its cancel path lands on blank instead.
         const outcome = pending ? await loadFile(pending) : 'canceled'
         if (outcome === 'canceled') await resetFile()
@@ -4149,6 +4160,81 @@ export function App() {
   )
   const restartNumbering = useCallback(() => restartNumberingImpl(numberingCtxRef.current), [])
   const continueNumbering = useCallback(() => continueNumberingImpl(numberingCtxRef.current), [])
+
+  /** Local audio transcription + chunked LLM minutes, inserted into the current document. */
+  async function runMeetingMinutesInDoc(): Promise<void> {
+    const ed = editorRef.current
+    if (!ed) return
+    try {
+      const picked = await window.desktop.pickMeetingAudio()
+      if (!picked.ok || !picked.path) {
+        if (!picked.canceled && picked.error) setStatus(picked.error)
+        return
+      }
+      setStatus(t('aiMeetingTranscribing'))
+      const loaded = await window.desktop.readAudioAttachment(picked.path)
+      if (!loaded.ok || !loaded.data) throw new Error(loaded.error ?? t('aiMeetingTranscribeFailed'))
+      const pcm = await decodeAudioToSpeech(loaded.data)
+      const transcript = await transcribePcm(
+        pcm,
+        (payload) => window.desktop.voiceTranscribe(payload),
+        {
+          onProgress: ({ index, total }) =>
+            setStatus(`${t('aiMeetingTranscribing')} ${index}/${total}`),
+        },
+      )
+      if (!transcript.ok) throw new Error(transcript.error)
+      if (!transcript.text.trim()) throw new Error(t('aiMeetingTranscribeFailed'))
+      setStatus(t('aiMeetingOrganizing'))
+      const settings = await window.desktop.getAiSettings()
+      const extracted = await runMeetingExtraction(transcript.text, {
+        settings,
+        title: t('aiMeetingBtn'),
+        callChat: (request) => window.desktop.aiChat(request),
+        onProgress: ({ completed, total }) =>
+          setStatus(`${t('aiMeetingOrganizing')} ${completed}/${total}`),
+      })
+      if (!extracted.ok) throw new Error(extracted.error)
+      // Named speakers: keep a local voice sample (also starred into the knowledge base).
+      for (const name of extracted.minutes.speakers) {
+        if (/^\u8bb2\u8bdd\u4eba\d+$/.test(name)) continue
+        const segment = transcript.segments.find((entry) => entry.text.includes(name))
+        if (!segment) continue
+        const sample = slicePcmBySeconds(pcm, SPEECH_SAMPLE_RATE, segment.startSeconds, segment.endSeconds)
+        if (sample.length === 0) continue
+        await window.desktop
+          .saveVoiceRecord({
+            speaker: name,
+            wavBase64: bytesToBase64(encodeSpeechWav(sample)),
+            ...(picked.name ? { source: picked.name } : {}),
+          })
+          .catch(() => undefined)
+      }
+      const html = renderMinutesHtml(extracted.minutes, {
+        missing: 'TBD',
+        dateLabel: t('aiMeetingDateLabel'),
+        attendeesLabel: t('aiMeetingAttendeesLabel'),
+        speakersLabel: t('aiMeetingSpeakersLabel'),
+        sections: {
+          topics: t('aiMeetingTopics'),
+          decisions: t('aiMeetingDecisions'),
+          actions: t('aiMeetingActions'),
+          uncertainties: t('aiMeetingUncertainties'),
+        },
+      })
+      const numIds = {
+        bullet: firstListNumId(doc?.parsed.blocks ?? [], 'bullet') ?? allocateListNumId('bullet'),
+        ordered: firstListNumId(doc?.parsed.blocks ?? [], 'ordered') ?? allocateListNumId('ordered'),
+      }
+      const nodes = parseHtmlFragment(html, numIds)
+      if (nodes.length === 0) throw new Error('meeting minutes produced no content')
+      insertBlocksAfter(ed, ed.state.doc.childCount - 1, nodes)
+      setStatus(t('aiMeetingDone'))
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      setStatus(message)
+    }
+  }
 
   /** which list dialog is open (ribbon galleries and the right-click menu open them) */
   const [listDialog, setListDialog] = useState<ListDialogKind | null>(null)
@@ -9059,6 +9145,9 @@ export function App() {
     aiPreset: (text) => {
       setShowAi(true)
       setAiPreset({ text, nonce: Date.now(), autoRun: true })
+    },
+    aiMeetingMinutes: () => {
+      void runMeetingMinutesInDoc()
     },
     applyHeadingLevel: (level) => {
       if (editor) applyParagraphStyle(editor, level ? `h${level}` : 'p', ribbonStylesRef.current)

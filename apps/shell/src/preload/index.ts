@@ -15,11 +15,33 @@ import {
 import type { AiSettings, CodexModelCatalog } from '@easyoffice/ai-provider/browser'
 import { installDropOpenBridge } from '@easyoffice/electron-utils/drop-open'
 import type { UpdateUiState } from '../shared/update-api'
+import { FEEDBACK_CHANNELS } from '../shared/feedback-api'
+import type { FeedbackContext, FeedbackResult, FeedbackTarget } from '../shared/feedback-api'
 import { FREE_TOKEN_CHANNELS } from '../shared/free-tokens-api'
 import { SERVICE_FILE_CHANNELS } from '../shared/service-files-api'
 import { FILE_TRANSFER_CHANNELS } from '../shared/file-transfer-api'
-import type { TransferSnapshot } from '../shared/file-transfer-api'
+import type {
+  TransferDownloadResult,
+  TransferShareScope,
+  TransferSnapshot,
+} from '../shared/file-transfer-api'
 import { SERVICE_AUTH_CHANNELS } from '../shared/service-auth-api'
+import { SERVER_AI_CHANNELS } from '../shared/server-ai-api'
+import { SERVICE_GROUP_CHANNELS } from '../shared/service-groups-api'
+import type {
+  ServiceGroupList,
+  ServiceGroupResult,
+  ServiceGroupUpdate,
+} from '../shared/service-groups-api'
+import { SERVICE_CONTACT_CHANNELS } from '../shared/service-contacts-api'
+import type {
+  ContactActionResult,
+  ContactOverviewResult,
+  ContactSharesResult,
+  LlmShareInput,
+  LlmShareListResult,
+  LlmSharePatch,
+} from '../shared/service-contacts-api'
 import type { ServiceAuthResult, ServiceAuthSnapshot } from '../shared/service-auth-api'
 import type {
   ServiceFileActionResult,
@@ -148,6 +170,13 @@ ipcRenderer.on(HOME_CHANNELS.openSettings, (_event, target: { section: string })
   if (ipcRenderer.listenerCount(HOME_CHANNELS.openSettings) === 1) pendingOpenSettings.push(target)
 })
 
+// a feedback request (Help menu click or crash prompt) can land before Home has subscribed
+const pendingOpenFeedback: FeedbackTarget[] = []
+ipcRenderer.on(FEEDBACK_CHANNELS.openFeedback, (_event, target: FeedbackTarget) => {
+  if (ipcRenderer.listenerCount(FEEDBACK_CHANNELS.openFeedback) === 1)
+    pendingOpenFeedback.push(target)
+})
+
 const homeApi: HomeApi = {
   async recents(query) {
     return asRecentPage(await ipcRenderer.invoke(HOME_CHANNELS.recents, query))
@@ -216,6 +245,187 @@ const homeApi: HomeApi = {
   },
   async kbSearch(query) {
     return ipcRenderer.invoke('kb:search', query)
+  },
+  async readLocalFile(path, offset, maxChars) {
+    return ipcRenderer.invoke(HOME_CHANNELS.readLocalFile, { path, offset, maxChars })
+  },
+  async readAudioFile(path) {
+    return ipcRenderer.invoke(HOME_CHANNELS.readAudioFile, { path })
+  },
+  async analyzeMediaFile(path, requirements) {
+    return ipcRenderer.invoke(HOME_CHANNELS.analyzeMediaFile, { path, requirements })
+  },
+  async aiMediaModels() {
+    return ipcRenderer.invoke(HOME_CHANNELS.aiMediaModels)
+  },
+  async aiGenerateImage(input) {
+    return ipcRenderer.invoke(HOME_CHANNELS.aiGenerateImage, input)
+  },
+  async aiGenerateVideo(input) {
+    return ipcRenderer.invoke(HOME_CHANNELS.aiGenerateVideo, input)
+  },
+  async aiCancelMediaGeneration() {
+    await ipcRenderer.invoke(HOME_CHANNELS.aiCancelMediaGeneration)
+  },
+  async viewDocument(path, options) {
+    return ipcRenderer.invoke(HOME_CHANNELS.viewDocument, { path, ...(options ?? {}) })
+  },
+  async runJs(code, input) {
+    return ipcRenderer.invoke(HOME_CHANNELS.runJs, { code, input })
+  },
+  async listReminders() {
+    return ipcRenderer.invoke(HOME_CHANNELS.reminderList)
+  },
+  async addReminder(request) {
+    return ipcRenderer.invoke(HOME_CHANNELS.reminderAdd, request)
+  },
+  async cancelReminder(id) {
+    return ipcRenderer.invoke(HOME_CHANNELS.reminderCancel, { id })
+  },
+  onRemindersChanged(handler) {
+    const listener = () => handler()
+    ipcRenderer.on(HOME_CHANNELS.reminderChanged, listener)
+    return () => ipcRenderer.removeListener(HOME_CHANNELS.reminderChanged, listener)
+  },
+  async getAssistantSettings() {
+    return ipcRenderer.invoke(HOME_CHANNELS.assistantSettingsGet)
+  },
+  async setAssistantSettings(patch) {
+    return ipcRenderer.invoke(HOME_CHANNELS.assistantSettingsSet, patch)
+  },
+  async runLocalCommand(request) {
+    return ipcRenderer.invoke(HOME_CHANNELS.runLocalCommand, request)
+  },
+  async getPlan(sessionId) {
+    return ipcRenderer.invoke(HOME_CHANNELS.planGet, { sessionId })
+  },
+  async savePlan(sessionId, items) {
+    return ipcRenderer.invoke(HOME_CHANNELS.planSave, { sessionId, items })
+  },
+  async listMemories() {
+    return ipcRenderer.invoke(HOME_CHANNELS.memoryList)
+  },
+  async rememberMemory(content) {
+    return ipcRenderer.invoke(HOME_CHANNELS.memoryAdd, { content })
+  },
+  async updateMemory(id, content) {
+    return ipcRenderer.invoke(HOME_CHANNELS.memoryUpdate, { id, content })
+  },
+  async forgetMemory(id) {
+    return ipcRenderer.invoke(HOME_CHANNELS.memoryDelete, { id })
+  },
+  async searchMemories(query, limit) {
+    return ipcRenderer.invoke(HOME_CHANNELS.memorySearch, { query, limit })
+  },
+  async writeWorkspaceFile(sessionId, request) {
+    return ipcRenderer.invoke(HOME_CHANNELS.writeFile, { sessionId, ...request })
+  },
+  async editWorkspaceFile(sessionId, request) {
+    return ipcRenderer.invoke(HOME_CHANNELS.editFile, { sessionId, ...request })
+  },
+  async copyWorkspaceFile(sessionId, request) {
+    return ipcRenderer.invoke(HOME_CHANNELS.copyFile, { sessionId, ...request })
+  },
+  async skillResources(name) {
+    return ipcRenderer.invoke(HOME_CHANNELS.skillResources, name)
+  },
+  async readSkillResource(name, path, offset, maxChars) {
+    return ipcRenderer.invoke(HOME_CHANNELS.readSkillResource, { name, path, offset, maxChars })
+  },
+  async mcpSnapshot() {
+    return ipcRenderer.invoke(HOME_CHANNELS.mcpSnapshot)
+  },
+  async mcpRefresh() {
+    return ipcRenderer.invoke(HOME_CHANNELS.mcpRefresh)
+  },
+  async mcpGetConfig() {
+    return ipcRenderer.invoke(HOME_CHANNELS.mcpGetConfig)
+  },
+  async mcpSaveConfig(servers) {
+    return ipcRenderer.invoke(HOME_CHANNELS.mcpSaveConfig, { servers })
+  },
+  async mcpCallTool(name, input) {
+    return ipcRenderer.invoke(HOME_CHANNELS.mcpCallTool, { name, input })
+  },
+  async confirmMcpTool(name, description) {
+    return ipcRenderer.invoke(HOME_CHANNELS.mcpConfirm, { name, description })
+  },
+  async dshPluginsSnapshot() {
+    return ipcRenderer.invoke(HOME_CHANNELS.dshPluginsSnapshot)
+  },
+  async dshPluginRefresh() {
+    return ipcRenderer.invoke(HOME_CHANNELS.dshPluginRefresh)
+  },
+  async dshPluginInstall(request) {
+    return ipcRenderer.invoke(HOME_CHANNELS.dshPluginInstall, request)
+  },
+  async dshPluginUninstall(packageName, packageManager, removeSkills) {
+    return ipcRenderer.invoke(HOME_CHANNELS.dshPluginUninstall, {
+      packageName,
+      packageManager,
+      removeSkills,
+    })
+  },
+  async dshPluginSetEnabled(packageName, enabled) {
+    return ipcRenderer.invoke(HOME_CHANNELS.dshPluginSetEnabled, { packageName, enabled })
+  },
+  async dshPluginSetConfig(packageName, config) {
+    return ipcRenderer.invoke(HOME_CHANNELS.dshPluginSetConfig, { packageName, config })
+  },
+  async dshPluginLogs(maxChars) {
+    return ipcRenderer.invoke(HOME_CHANNELS.dshPluginLogs, { maxChars })
+  },
+  async dshPluginCallTool(name, input) {
+    return ipcRenderer.invoke(HOME_CHANNELS.dshPluginCallTool, { name, input })
+  },
+  async webSearch(query, maxResults) {
+    return ipcRenderer.invoke('ai:web-search', query, maxResults)
+  },
+  async webFetch(url, maxChars, requirements) {
+    return ipcRenderer.invoke('ai:web-fetch', {
+      url,
+      maxChars,
+      ...(typeof requirements === 'string' ? { requirements } : {}),
+    })
+  },
+  async kbSummary() {
+    return ipcRenderer.invoke('kb:summary')
+  },
+  async kbGetSettings() {
+    return ipcRenderer.invoke('kb:settings-get')
+  },
+  async kbSetSettings(patch) {
+    return ipcRenderer.invoke('kb:settings-set', patch)
+  },
+  async kbAddSource(kind) {
+    return ipcRenderer.invoke('kb:source-add', kind)
+  },
+  async kbRemoveSource(id) {
+    return ipcRenderer.invoke('kb:source-remove', id)
+  },
+  async kbStatus() {
+    return ipcRenderer.invoke('kb:status')
+  },
+  async kbDocuments() {
+    return ipcRenderer.invoke('kb:documents')
+  },
+  async kbRefreshIndex() {
+    return ipcRenderer.invoke('kb:refresh-index')
+  },
+  async kbReembedAll() {
+    return ipcRenderer.invoke('kb:reembed-all')
+  },
+  async kbTestEmbedding() {
+    return ipcRenderer.invoke('kb:embedding-test')
+  },
+  async kbInstallEmbeddingModel() {
+    return ipcRenderer.invoke('kb:embedding-install')
+  },
+  async kbExport() {
+    return ipcRenderer.invoke('kb:export')
+  },
+  async kbImport() {
+    return ipcRenderer.invoke('kb:import')
   },
   async kbRead(path, offset) {
     return ipcRenderer.invoke('kb:read', { path, offset })
@@ -418,6 +628,25 @@ const homeApi: HomeApi = {
     ipcRenderer.on(HOME_CHANNELS.openSettings, listener)
     for (const target of pendingOpenSettings.splice(0)) handler(target)
     return () => ipcRenderer.removeListener(HOME_CHANNELS.openSettings, listener)
+  },
+  async getFeedbackContext() {
+    return (await ipcRenderer.invoke(FEEDBACK_CHANNELS.getContext)) as FeedbackContext
+  },
+  async submitFeedback(input) {
+    const result = (await ipcRenderer.invoke(
+      FEEDBACK_CHANNELS.submit,
+      input,
+    )) as Partial<FeedbackResult> | null
+    return {
+      ok: result?.ok === true,
+      message: typeof result?.message === 'string' ? result.message : '',
+    }
+  },
+  onOpenFeedback(handler) {
+    const listener = (_event: IpcRendererEvent, target: FeedbackTarget) => handler(target)
+    ipcRenderer.on(FEEDBACK_CHANNELS.openFeedback, listener)
+    for (const target of pendingOpenFeedback.splice(0)) handler(target)
+    return () => ipcRenderer.removeListener(FEEDBACK_CHANNELS.openFeedback, listener)
   },
   onAccountLogin(handler) {
     const listener = (_event: IpcRendererEvent, ev: AccountLoginEvent) => handler(ev)
@@ -789,6 +1018,16 @@ const homeApi: HomeApi = {
       apiKey,
     )) as FreeTokenActionResult
   },
+  async saveFreeTokenKeyOnly(providerId, apiKey) {
+    if (typeof providerId !== 'string' || !providerId || typeof apiKey !== 'string') {
+      throw new Error('Invalid free token key input.')
+    }
+    return (await ipcRenderer.invoke(
+      FREE_TOKEN_CHANNELS.saveKeyOnly,
+      providerId,
+      apiKey,
+    )) as FreeTokenActionResult
+  },
   async removeFreeTokenKey(providerId) {
     if (typeof providerId !== 'string' || !providerId)
       throw new Error('Invalid free token provider.')
@@ -840,12 +1079,19 @@ const homeApi: HomeApi = {
   async getFileTransferState() {
     return (await ipcRenderer.invoke(FILE_TRANSFER_CHANNELS.state)) as TransferSnapshot
   },
-  async pickFileTransferFiles() {
-    return (await ipcRenderer.invoke(FILE_TRANSFER_CHANNELS.pickFiles)) as TransferSnapshot
+  async refreshFileTransferAccount() {
+    return (await ipcRenderer.invoke(FILE_TRANSFER_CHANNELS.refreshAccount)) as TransferSnapshot
   },
-  async addFileTransferPaths(paths: string[]) {
+  async pickFileTransferFiles(scope?: TransferShareScope) {
+    return (await ipcRenderer.invoke(FILE_TRANSFER_CHANNELS.pickFiles, scope)) as TransferSnapshot
+  },
+  async addFileTransferPaths(paths: string[], scope?: TransferShareScope) {
     const list = Array.isArray(paths) ? paths.filter((p) => typeof p === 'string') : []
-    return (await ipcRenderer.invoke(FILE_TRANSFER_CHANNELS.addPaths, list)) as TransferSnapshot
+    return (await ipcRenderer.invoke(
+      FILE_TRANSFER_CHANNELS.addPaths,
+      list,
+      scope,
+    )) as TransferSnapshot
   },
   async removeFileTransferOutbox(id: string) {
     return (await ipcRenderer.invoke(FILE_TRANSFER_CHANNELS.removeOutbox, id)) as TransferSnapshot
@@ -855,6 +1101,13 @@ const homeApi: HomeApi = {
   },
   async revealFileTransferReceived(id: string) {
     await ipcRenderer.invoke(FILE_TRANSFER_CHANNELS.revealReceived, id)
+  },
+  async downloadFileTransferShare(nodeId: string, shareId: string) {
+    return (await ipcRenderer.invoke(
+      FILE_TRANSFER_CHANNELS.downloadShare,
+      nodeId,
+      shareId,
+    )) as TransferDownloadResult
   },
   async getServiceAuthStatus() {
     return (await ipcRenderer.invoke(SERVICE_AUTH_CHANNELS.getStatus)) as ServiceAuthSnapshot
@@ -873,14 +1126,161 @@ const homeApi: HomeApi = {
       password,
     )) as ServiceAuthResult
   },
+  async getServerAiStatus() {
+    return (await ipcRenderer.invoke(
+      SERVER_AI_CHANNELS.status,
+    )) as import('../shared/server-ai-api').ServerAiModelsSnapshot
+  },
+  async getCachedServerAiStatus() {
+    return (await ipcRenderer.invoke(
+      SERVER_AI_CHANNELS.get,
+    )) as import('../shared/server-ai-api').ServerAiModelsSnapshot
+  },
+  async getServerBilling() {
+    return (await ipcRenderer.invoke(
+      SERVER_AI_CHANNELS.billing,
+    )) as import('../shared/server-ai-api').ServerBillingSummary
+  },
+  async createWechatRecharge(amountYuan: number) {
+    return (await ipcRenderer.invoke(
+      SERVER_AI_CHANNELS.createRecharge,
+      amountYuan,
+    )) as import('../shared/server-ai-api').WechatRechargeOrderResult
+  },
+  async getWechatRechargeStatus(orderId: string) {
+    return (await ipcRenderer.invoke(
+      SERVER_AI_CHANNELS.rechargeStatus,
+      orderId,
+    )) as import('../shared/server-ai-api').WechatRechargeStatusResult
+  },
   async serviceLogout() {
     return (await ipcRenderer.invoke(SERVICE_AUTH_CHANNELS.logout)) as ServiceAuthResult
+  },
+  async serviceRequestPasswordReset(email: string) {
+    return (await ipcRenderer.invoke(
+      SERVICE_AUTH_CHANNELS.requestPasswordReset,
+      email,
+    )) as ServiceAuthResult
+  },
+  async serviceVerifyPasswordReset(email: string, code: string) {
+    return (await ipcRenderer.invoke(
+      SERVICE_AUTH_CHANNELS.verifyPasswordReset,
+      email,
+      code,
+    )) as ServiceAuthResult
+  },
+  async serviceConfirmPasswordReset(email: string, code: string, password: string) {
+    return (await ipcRenderer.invoke(
+      SERVICE_AUTH_CHANNELS.confirmPasswordReset,
+      email,
+      code,
+      password,
+    )) as ServiceAuthResult
+  },
+  async getServiceGroups() {
+    return (await ipcRenderer.invoke(SERVICE_GROUP_CHANNELS.list)) as ServiceGroupList
+  },
+  async createServiceGroup(name: string, lanVisible?: boolean) {
+    return (await ipcRenderer.invoke(
+      SERVICE_GROUP_CHANNELS.create,
+      name,
+      lanVisible === true,
+    )) as ServiceGroupResult
+  },
+  async updateServiceGroup(id: string, patch: ServiceGroupUpdate) {
+    return (await ipcRenderer.invoke(
+      SERVICE_GROUP_CHANNELS.update,
+      id,
+      patch,
+    )) as ServiceGroupResult
+  },
+  async deleteServiceGroup(id: string) {
+    return (await ipcRenderer.invoke(SERVICE_GROUP_CHANNELS.remove, id)) as ServiceGroupResult
+  },
+  async addServiceGroupMember(groupId: string, email: string, role: string) {
+    return (await ipcRenderer.invoke(
+      SERVICE_GROUP_CHANNELS.addMember,
+      groupId,
+      email,
+      role,
+    )) as ServiceGroupResult
+  },
+  async setServiceGroupMemberRole(groupId: string, userId: string, role: string) {
+    return (await ipcRenderer.invoke(
+      SERVICE_GROUP_CHANNELS.setMemberRole,
+      groupId,
+      userId,
+      role,
+    )) as ServiceGroupResult
+  },
+  async removeServiceGroupMember(groupId: string, userId: string) {
+    return (await ipcRenderer.invoke(
+      SERVICE_GROUP_CHANNELS.removeMember,
+      groupId,
+      userId,
+    )) as ServiceGroupResult
+  },
+  async getContacts() {
+    return (await ipcRenderer.invoke(SERVICE_CONTACT_CHANNELS.getContacts)) as ContactOverviewResult
+  },
+  async sendContactRequest(email: string, message?: string) {
+    return (await ipcRenderer.invoke(
+      SERVICE_CONTACT_CHANNELS.sendRequest,
+      email,
+      message,
+    )) as ContactActionResult
+  },
+  async acceptContactRequest(id: string) {
+    return (await ipcRenderer.invoke(
+      SERVICE_CONTACT_CHANNELS.acceptRequest,
+      id,
+    )) as ContactActionResult
+  },
+  async rejectContactRequest(id: string) {
+    return (await ipcRenderer.invoke(
+      SERVICE_CONTACT_CHANNELS.rejectRequest,
+      id,
+    )) as ContactActionResult
+  },
+  async removeContact(userId: string) {
+    return (await ipcRenderer.invoke(
+      SERVICE_CONTACT_CHANNELS.removeContact,
+      userId,
+    )) as ContactActionResult
+  },
+  async getLlmShares() {
+    return (await ipcRenderer.invoke(SERVICE_CONTACT_CHANNELS.listLlmShares)) as LlmShareListResult
+  },
+  async createLlmShare(input: LlmShareInput) {
+    return (await ipcRenderer.invoke(
+      SERVICE_CONTACT_CHANNELS.createLlmShare,
+      input,
+    )) as ContactActionResult
+  },
+  async updateLlmShare(id: string, patch: LlmSharePatch) {
+    return (await ipcRenderer.invoke(
+      SERVICE_CONTACT_CHANNELS.updateLlmShare,
+      id,
+      patch,
+    )) as ContactActionResult
+  },
+  async deleteLlmShare(id: string) {
+    return (await ipcRenderer.invoke(
+      SERVICE_CONTACT_CHANNELS.deleteLlmShare,
+      id,
+    )) as ContactActionResult
+  },
+  async getContactShares(contactUserId: string) {
+    return (await ipcRenderer.invoke(
+      SERVICE_CONTACT_CHANNELS.getContactShares,
+      contactUserId,
+    )) as ContactSharesResult
   },
   getAiProviders() {
     return AI_PROVIDERS.map((meta) => {
       let defaultBaseUrl = ''
-      // genspark routes by model and custom has no default — both stay ''
-      if (meta.id !== 'genspark' && !meta.needsBaseUrl && !meta.needsCliPath) {
+      // easyoffice routes by model and custom has no default — both stay ''
+      if (meta.id !== 'easyoffice' && !meta.needsBaseUrl && !meta.needsCliPath) {
         defaultBaseUrl = getProviderAdapter(meta.id).resolveEndpoint({
           apiKey: '',
           model: meta.defaultModel,
@@ -949,6 +1349,11 @@ function asCloudProjectsSnapshot(result: unknown): CloudProjectsSnapshot | null 
 
 contextBridge.exposeInMainWorld('aiOffice', homeApi)
 contextBridge.exposeInMainWorld('macroApi', createMacroBridge(ipcRenderer))
+// Let renderer-side first-launch setup skip model downloads in automated E2E runs.
+if (process.env.EASYOFFICE_E2E === '1') {
+  contextBridge.exposeInMainWorld('easyofficeE2E', true)
+}
+
 contextBridge.exposeInMainWorld('localModels', {
   machine: () => ipcRenderer.invoke('local-models:machine'),
   reprobe: () => ipcRenderer.invoke('local-models:reprobe'),
@@ -973,7 +1378,7 @@ contextBridge.exposeInMainWorld('localModels', {
     ipcRenderer.invoke('local-models:runtime-stop', role),
   runtimeLog: () => ipcRenderer.invoke('local-models:runtime-log'),
   runtimeInfo: () => ipcRenderer.invoke('local-models:runtime-info'),
-  fetchRuntime: () => ipcRenderer.invoke('local-models:fetch-runtime'),
+  fetchRuntime: (variant?: string) => ipcRenderer.invoke('local-models:fetch-runtime', variant),
   pickRuntime: () => ipcRenderer.invoke('local-models:pick-runtime'),
   onRuntimeProgress: (handler: (event: unknown) => void) => {
     const listener = (_event: unknown, payload: unknown): void => handler(payload)
@@ -1005,7 +1410,7 @@ contextBridge.exposeInMainWorld('localModels', {
   imageRuntimeProbe: () => ipcRenderer.invoke('local-image:probe'),
   startImageRuntime: (modelId?: string) => ipcRenderer.invoke('local-image:start', modelId),
   stopImageRuntime: () => ipcRenderer.invoke('local-image:stop'),
-  fetchImageRuntime: () => ipcRenderer.invoke('local-image:fetch-runtime'),
+  fetchImageRuntime: (variant?: string) => ipcRenderer.invoke('local-image:fetch-runtime', variant),
   onImageRuntimeChanged: (handler: () => void) => {
     const listener = (): void => handler()
     ipcRenderer.on('local-image:changed', listener)
@@ -1017,6 +1422,19 @@ contextBridge.exposeInMainWorld('localModels', {
     return () => ipcRenderer.removeListener('local-image:runtime-progress', listener)
   },
   imageModels: () => ipcRenderer.invoke('local-image:models'),
+  imageTextDecoders: () => ipcRenderer.invoke('local-image:text-decoders'),
+  downloadImageTextDecoder: (modelId: string) =>
+    ipcRenderer.invoke('local-image:text-decoder-download', modelId),
+  cancelImageTextDecoder: (modelId: string) =>
+    ipcRenderer.invoke('local-image:text-decoder-cancel', modelId),
+  importImageTextDecoder: () => ipcRenderer.invoke('local-image:text-decoder-import'),
+  removeImageTextDecoder: (modelId: string) =>
+    ipcRenderer.invoke('local-image:text-decoder-remove', modelId),
+  onImageTextDecoderProgress: (handler: (progress: unknown) => void) => {
+    const listener = (_event: unknown, progress: unknown): void => handler(progress)
+    ipcRenderer.on('local-image:text-decoder-progress', listener)
+    return () => ipcRenderer.removeListener('local-image:text-decoder-progress', listener)
+  },
   imageDownloadState: () => ipcRenderer.invoke('local-image:download-state'),
   imageActiveConfig: () => ipcRenderer.invoke('local-image:active-config'),
   setImageDefaultModel: (modelId: string) =>
@@ -1035,6 +1453,44 @@ contextBridge.exposeInMainWorld('localModels', {
   cancelImageModel: (modelId: string) => ipcRenderer.invoke('local-image:model-cancel', modelId),
   removeImageModel: (modelId: string) => ipcRenderer.invoke('local-image:model-remove', modelId),
   importImageModel: () => ipcRenderer.invoke('local-image:model-import'),
+  testGenerateImage: (request: unknown) => ipcRenderer.invoke('local-image:test-generate', request),
+  testCancelImageGenerate: () => ipcRenderer.invoke('local-image:test-cancel'),
+  videoState: () => ipcRenderer.invoke('local-video:state'),
+  setVideoRecipe: (recipe: string) => ipcRenderer.invoke('local-video:set-recipe', recipe),
+  selectVideoComponent: (slotId: string, fileId: string) =>
+    ipcRenderer.invoke('local-video:select-component', slotId, fileId),
+  resetRecommendedVideoConfig: () => ipcRenderer.invoke('local-video:reset-recommended'),
+  importVideoComponent: (slotId: string) =>
+    ipcRenderer.invoke('local-video:import-component', slotId),
+  removeVideoFile: (fileId: string) => ipcRenderer.invoke('local-video:remove-file', fileId),
+  importVideoLora: () => ipcRenderer.invoke('local-video:import-lora'),
+  removeVideoLora: (id: string) => ipcRenderer.invoke('local-video:remove-lora', id),
+  downloadVideoComponent: (slotId: string, componentId: string) =>
+    ipcRenderer.invoke('local-video:download-component', slotId, componentId),
+  downloadRecommendedVideo: () => ipcRenderer.invoke('local-video:download-recommended'),
+  cancelVideoDownload: () => ipcRenderer.invoke('local-video:download-cancel'),
+  videoRuntimeStart: () => ipcRenderer.invoke('local-video:runtime-start'),
+  videoRuntimeStop: () => ipcRenderer.invoke('local-video:runtime-stop'),
+  videoSelfCheck: () => ipcRenderer.invoke('local-video:self-check'),
+  testPickVideoImage: () => ipcRenderer.invoke('local-video:test-pick-image'),
+  testGenerateVideo: (request: unknown) => ipcRenderer.invoke('local-video:test-generate', request),
+  testCancelVideoGenerate: () => ipcRenderer.invoke('local-video:test-cancel'),
+  testSaveVideo: (payload: unknown) => ipcRenderer.invoke('local-video:test-save', payload),
+  onVideoChanged: (handler: () => void) => {
+    const listener = (): void => handler()
+    ipcRenderer.on('local-video:changed', listener)
+    return () => ipcRenderer.removeListener('local-video:changed', listener)
+  },
+  onVideoProgress: (handler: (progress: unknown) => void) => {
+    const listener = (_event: unknown, progress: unknown): void => handler(progress)
+    ipcRenderer.on('local-video:progress', listener)
+    return () => ipcRenderer.removeListener('local-video:progress', listener)
+  },
+  onVideoDownloadProgress: (handler: (progress: unknown) => void) => {
+    const listener = (_event: unknown, progress: unknown): void => handler(progress)
+    ipcRenderer.on('local-video:download-progress', listener)
+    return () => ipcRenderer.removeListener('local-video:download-progress', listener)
+  },
   catalog: () => ipcRenderer.invoke('local-models:catalog'),
   refreshCatalog: () => ipcRenderer.invoke('local-models:catalog-refresh'),
   onImageModelProgress: (handler: (event: unknown) => void) => {
@@ -1051,8 +1507,12 @@ contextBridge.exposeInMainWorld('localModels', {
     ipcRenderer.on('image:ai-model-progress', listener)
     return () => ipcRenderer.removeListener('image:ai-model-progress', listener)
   },
-  test: (input: { modelId: string; context?: number }) =>
-    ipcRenderer.invoke('local-models:test', input),
+  test: (input: {
+    modelId: string
+    context?: number
+    role?: 'chat' | 'decision'
+    message?: string
+  }) => ipcRenderer.invoke('local-models:test', input),
   onProgress: (handler: (event: unknown) => void) => {
     const listener = (_event: unknown, payload: unknown): void => handler(payload)
     ipcRenderer.on('local-models:progress', listener)

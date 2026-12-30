@@ -17,14 +17,16 @@ import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from 
 import {
   AgentLoop,
   composeSkills,
-  preRouteWithDecision,
   preRouteAllowed,
+  preRouteEditorTurn,
+  preRouteQuickAllowed,
   streamText,
   withAttachedSkills,
   withDecideTool,
   resetDecisionRouteState,
   type MindMapTreeNode,
 } from '@easyoffice/agent-core'
+import { candidateSkills } from '@easyoffice/local-models'
 import { imageGenerationAvailable, type AiSettings } from '@easyoffice/ai-provider/browser'
 import {
   AI_VOICE_LABELS,
@@ -216,7 +218,7 @@ export function AiPanel({
     busy,
     submit: (text) => {
       const loop = loopRef.current
-      if (!loop || loop.busy) return false
+      if (!loop || loop.busy || runStartingRef.current) return false
       send(text, text, null)
       return true
     },
@@ -418,8 +420,14 @@ export function AiPanel({
 
   // The loop is built once; every mutable value goes through a ref getter
   const loopRef = useRef<AgentLoop<DocSnapshot> | null>(null)
+  const markdownSkillRef = useRef<ReturnType<typeof createMarkdownSkill> | null>(null)
+  const runStartingRef = useRef(0)
+  /** Incremented by Stop / a newer send; stale pre-run sends must not start or clear a newer lock. */
+  const sendSeqRef = useRef(0)
   const decideToolRef = useRef<ReturnType<typeof createMarkdownDecideSkill> | null>(null)
   const preRouteAllowedRef = useRef(false)
+  const decisionUnavailableRef = useRef(false)
+  const quickAllowedRef = useRef(false)
   if (!decideToolRef.current) {
     decideToolRef.current = createMarkdownDecideSkill({
       enabled: () => settingsRef.current?.localLlm?.decision?.enabled === true,
@@ -449,42 +457,54 @@ export function AiPanel({
     })
   }
   if (!loopRef.current) {
+    const markdownSkill = createMarkdownSkill(
+      () => depsRef.current.getEditor(),
+      {
+        read: () => depsRef.current.getFrontmatter(),
+        write: (inner) => depsRef.current.setFrontmatter(inner),
+      },
+      () => imageGenerationAvailable(settingsRef.current, gskLoggedInRef.current),
+      () => ({
+        write: (spec, onProgress, signal) => runDocWriterRef.current(spec, onProgress, signal),
+      }),
+      () =>
+        settingsRef.current?.localLlm?.decision?.enabled === true &&
+        !decisionUnavailableRef.current,
+    )
+    markdownSkillRef.current = markdownSkill
     loopRef.current = new AgentLoop<DocSnapshot>({
       transport: transportRef.current,
       skill: withDecideTool(
-        composeSkills('markdown+search', '', [
-          createMarkdownSkill(
-            () => depsRef.current.getEditor(),
-            {
-              read: () => depsRef.current.getFrontmatter(),
-              write: (inner) => depsRef.current.setFrontmatter(inner),
-            },
-            () => imageGenerationAvailable(settingsRef.current, gskLoggedInRef.current),
-            () => ({
-              write: (spec, onProgress, signal) =>
-                runDocWriterRef.current(spec, onProgress, signal),
-            }),
-          ),
-          createSearchSkill(),
-        ]),
+        composeSkills('markdown+search', '', [markdownSkill, createSearchSkill()]),
+        () => decideToolRef.current,
         () =>
-          decideToolRef.current,
-        () => settingsRef.current?.localLlm?.decision?.enabled === true,
+          settingsRef.current?.localLlm?.decision?.enabled === true &&
+          !decisionUnavailableRef.current,
       ),
       captureSnapshot: () => depsRef.current.getSnapshot(),
-      preRoute: (instruction, _signal, captureSnapshot) =>
-        preRouteAllowedRef.current
-          ? preRouteWithDecision({
-              app: 'markdown',
-              intent: instruction,
-              context: {
-                hasSelection: !(depsRef.current.getEditor()?.state.selection.empty ?? true),
-              },
-              tool: decideToolRef.current,
-              shadow: settingsRef.current?.localLlm?.decision?.shadow === true,
-              ...(captureSnapshot ? { captureSnapshot } : {}),
-            })
-          : null,
+      preRoute: async (instruction, signal, captureSnapshot) => {
+        decisionUnavailableRef.current = false
+        const decision = settingsRef.current?.localLlm?.decision
+        const context = {
+          hasSelection: !(depsRef.current.getEditor()?.state.selection.empty ?? true),
+        }
+        const outcome = await preRouteEditorTurn({
+          app: 'markdown',
+          intent: instruction,
+          context,
+          tool: decideToolRef.current,
+          quickAllowed: quickAllowedRef.current,
+          routeAllowed: preRouteAllowedRef.current,
+          shadow: decision?.enabled === true && decision?.shadow === true,
+          enabled: decision?.enabled === true,
+          transport: transportRef.current,
+          candidates: candidateSkills('markdown', context),
+          ...(signal ? { signal } : {}),
+          ...(captureSnapshot ? { captureSnapshot } : {}),
+        })
+        decisionUnavailableRef.current = outcome.decisionUnavailable
+        return outcome.result
+      },
       systemSuffix: () => aiLangDirective(langRef.current),
       events: {
         onText: (text) => patchLast({ text }),
@@ -702,7 +722,9 @@ export function AiPanel({
   ): void => {
     const instruction = text.trim()
     const loop = loopRef.current
-    if (!instruction || !loop || loop.busy) return
+    if (!instruction || !loop || loop.busy || runStartingRef.current) return
+    const seq = ++sendSeqRef.current
+    runStartingRef.current = seq
     // skills ride with this one message only; a queue batch or retry carries none
     const sentSkills = attachSkills ? attachedSkillsRef.current : []
     if (sentSkills.length > 0) setAttachedSkills([])
@@ -740,17 +762,30 @@ export function AiPanel({
     void (async () => {
       try {
         settingsRef.current = await window.markdownApi.getAiSettings()
+        if (!mountedRef.current || sendSeqRef.current !== seq) {
+          if (runStartingRef.current === seq) runStartingRef.current = 0
+          return
+        }
         const withSkills = await withSkillBodies(instruction, sentSkills)
-        if (!mountedRef.current) return
-        preRouteAllowedRef.current =
-          preRouteAllowed({
-            enabled: settingsRef.current?.localLlm?.decision?.enabled === true,
-            skills: sentSkills.length,
-            displayMatches: displayText === undefined || displayText === instruction,
-          })
+        if (!mountedRef.current || sendSeqRef.current !== seq) {
+          if (runStartingRef.current === seq) runStartingRef.current = 0
+          return
+        }
+        preRouteAllowedRef.current = preRouteAllowed({
+          enabled: settingsRef.current?.localLlm?.decision?.enabled === true,
+          skills: sentSkills.length,
+          displayMatches: displayText === undefined || displayText === instruction,
+        })
+        quickAllowedRef.current = preRouteQuickAllowed({
+          shadow: settingsRef.current?.localLlm?.decision?.enabled === true && settingsRef.current?.localLlm?.decision?.shadow === true,
+          skills: sentSkills.length,
+          displayMatches: displayText === undefined || displayText === instruction,
+        })
+        if (runStartingRef.current === seq) runStartingRef.current = 0
         await loop.run(withSkills)
       } catch (err) {
-        if (!mountedRef.current) return
+        if (runStartingRef.current === seq) runStartingRef.current = 0
+        if (!mountedRef.current || sendSeqRef.current !== seq) return
         patchLast({
           streaming: false,
           text: err instanceof Error ? err.message : String(err),
@@ -763,7 +798,15 @@ export function AiPanel({
 
   const stop = (): void => {
     msgQueue.hold()
-    loopRef.current?.cancel()
+    const loop = loopRef.current
+    const pending = !loop?.busy && runStartingRef.current !== 0
+    sendSeqRef.current++
+    if (!loop?.busy) runStartingRef.current = 0
+    loop?.cancel()
+    if (pending) {
+      setBusy(false)
+      patchLast({ streaming: false })
+    }
   }
 
   /** Enter while a reply runs: the draft joins the queue above the composer */
@@ -964,6 +1007,7 @@ export function AiPanel({
                 abandonWriter()
                 msgQueue.clear()
                 loopRef.current?.reset()
+                markdownSkillRef.current?.resetLoadedGuides()
                 setBusy(false)
                 setChat([])
                 setAttachedSkills([])

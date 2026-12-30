@@ -139,6 +139,13 @@ export interface LlmLabels {
   importGguf: string
   importing: string
   autoStartHint: string
+  modelSetupTitle: string
+  modelSetupSubtitle: string
+  modelSetupDecision: string
+  modelSetupEmbedding: string
+  modelSetupDone: string
+  modelSetupQueued: string
+  modelSetupFailed: string
   notInstalled: string
   toolCalling: string
   currentModel: string
@@ -350,6 +357,13 @@ const en: LlmLabels = {
   importing: 'Importing…',
   autoStartHint:
     'When on, the app starts that model as soon as it opens, and its endpoint is written into every model picker — no manual step.',
+  modelSetupTitle: 'Preparing local models',
+  modelSetupSubtitle: 'Downloading missing models in the background. You can change these settings later.',
+  modelSetupDecision: 'Decision model',
+  modelSetupEmbedding: 'Embedding model',
+  modelSetupDone: 'Ready',
+  modelSetupQueued: 'Waiting',
+  modelSetupFailed: 'Failed',
   notInstalled: 'not installed',
   imageDefaultModel: 'Default model',
   imageDefaultModelHint:
@@ -546,6 +560,13 @@ const zh: LlmLabels = {
   importGguf: '导入本地 GGUF…',
   importing: '导入中…',
   autoStartHint: '开启后，应用打开即启动该模型，并把它的端点写入所有模型选择框——不需要再手动设置。',
+  modelSetupTitle: '正在准备本地模型',
+  modelSetupSubtitle: '正在后台下载缺少的模型，之后可在设置中修改。',
+  modelSetupDecision: '决策模型',
+  modelSetupEmbedding: '嵌入模型',
+  modelSetupDone: '已就绪',
+  modelSetupQueued: '等待中',
+  modelSetupFailed: '失败',
   notInstalled: '未安装',
   imageDefaultModel: '默认使用模型',
   imageDefaultModelHint: '选择已下载或导入的本地生图模型，生成图片和自动启动默认使用它。',

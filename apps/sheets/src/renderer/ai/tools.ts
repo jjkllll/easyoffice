@@ -21,6 +21,10 @@ import type {
 } from '@easyoffice/xlsx-gateway/domain/workbook.types'
 import { t } from '../i18n/locale'
 import { formatRangeAggregate, type RangeAggregate } from './aggregate'
+import type { TableQueryInput, TableQueryResult } from './table-query'
+import type { SqlQueryInput, SqlQueryResult } from './sql-query'
+import type { ScriptToolInput, ScriptResult } from './script-sandbox'
+import type { PythonToolInput } from './python-sandbox'
 import { GUIDE_NAMES, guideCatalogSummary, loadGuides } from './guides'
 import { modelCellValueAt, NO_REDACTIONS, type RedactionIndex } from './redact'
 import { redactGuardForOps } from './redact-guard'
@@ -238,7 +242,19 @@ export interface SheetsSkillDeps {
   aggregateRange?(
     sheetId: string | undefined,
     range: RangeBounds,
+    options?: { includeHiddenRows?: boolean },
   ): Promise<{ ok: true; aggregate: RangeAggregate } | { ok: false; error: string }>
+  /** Deterministic filtered/grouped table query (filters + groupBy + metrics). */
+  queryTable?(
+    sheetId: string | undefined,
+    input: TableQueryInput,
+  ): Promise<TableQueryResult>
+  /** Read-only local DuckDB SQL over one or more workbook ranges. */
+  querySql?(input: SqlQueryInput): Promise<SqlQueryResult>
+  /** Local JavaScript analysis over one or more workbook ranges, in an isolated worker. */
+  runScript?(input: ScriptToolInput): Promise<ScriptResult>
+  /** Local Python (Pyodide + pandas) analysis over workbook ranges in an isolated worker. */
+  runPythonScript?(input: PythonToolInput): Promise<ScriptResult>
   /** `applied` resolves with the real apply result (the lazy path applies async);
    * the tool awaits it so the model never hears "applied" for a batch that failed */
   proposeOperations(
@@ -309,6 +325,54 @@ const MAX_READ_FORMAT_CELLS = 200
 const MAX_FIND_RESULTS = 200
 const DEFAULT_FIND_RESULTS = 50
 
+const ANALYSIS_OUTPUT_SCHEMA = {
+  type: 'object',
+  description:
+    'Optional write-back: write this analysis result (header row + data rows, static values only) into a worksheet through the validated operation path, keeping undo. Create the target sheet by default (the previously active sheet is restored afterwards), and optionally add a chart from the written table after the values are in place. Results are written automatically in batches that each stay under the 2,000-expanded-cell DSL cap (up to 200,000 cells); every batch is a separate undo step. Text starting with "=" is written as literal text.',
+  properties: {
+    sheetName: { type: 'string', description: 'Target worksheet name (default Analysis)' },
+    cell: { type: 'string', description: 'Top-left target cell in A1 notation (default A1)' },
+    createSheet: {
+      type: 'boolean',
+      description: 'Create the sheet when missing (default true); false fails when it is absent',
+    },
+    style: {
+      type: 'object',
+      description:
+        'Optional summary-table styling written in the same batch as the values: bold header, light header fill, right-align numeric columns, optional number format, freeze header, content-sized columns. All fields have sensible defaults.',
+      properties: {
+        headerBold: { type: 'boolean', description: 'Bold header row (default true)' },
+        headerFillColor: { type: 'string', description: 'Header fill #RRGGBB (default #D6E4F0)' },
+        numberFormat: {
+          type: 'string',
+          description: 'Excel number format for numeric data columns, e.g. "#,##0.00" or "0.0%"',
+        },
+        freezeHeader: { type: 'boolean', description: 'Freeze rows through the header (default false)' },
+        autoWidth: { type: 'boolean', description: 'Size columns from content (default true)' },
+      },
+    },
+    chart: {
+      type: 'object',
+      description:
+        'Optional chart created after writing the result: category column + numeric series from the written table. Defaults to the first category column and first numeric series column; title should be meaningful and include units.',
+      properties: {
+        type: {
+          type: 'string',
+          enum: ['column', 'bar', 'line', 'area', 'pie', 'doughnut', 'scatter', 'radar', 'combo'],
+        },
+        title: { type: 'string', description: 'Chart title including units where useful (default Analysis result)' },
+        anchorCell: { type: 'string', description: 'Optional top-left cell of the chart frame' },
+        columns: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional 2-13 column letters: category column first, then numeric series columns',
+        },
+      },
+      required: ['type'],
+    },
+  },
+}
+
 export const WORKBOOK_TOOLS: AgentToolDef[] = [
   {
     name: 'get_workbook_context',
@@ -362,14 +426,290 @@ export const WORKBOOK_TOOLS: AgentToolDef[] = [
           type: 'number',
           description: 'How many most-frequent values to return (0-50, default 10)',
         },
+        includeHiddenRows: {
+          type: 'boolean',
+          description:
+            'Count rows hidden manually or by an AutoFilter too (default false: statistics cover visible rows only).',
+        },
       },
       required: ['range'],
     },
   },
   {
+    name: 'query_table',
+    description:
+      'Deterministic table analysis over a rectangular table: filter rows, group by up to 6 columns, and compute aggregate metrics without reading or changing cells. ' +
+      'Use this for multi-condition filters, grouped totals/averages/counts, Top-N rankings, distinct counts per group, percentages (compute from sum/count results), medians, p90/p95 and standard deviation. ' +
+      'The first row is headers by default; columns are addressed by header text (or the column letter). The range is limited to 300,000 cells. ' +
+      'Hidden and AutoFilter-filtered-out rows are skipped by default (statusbar-consistent); set includeHiddenRows=true to include them. ' +
+      'Results are deterministic, capped at 200 rows (default 50), and report the number of matched rows, groups, skipped hidden/blank rows and withheld cells. ' +
+      'For a single column total/distinct count on a very large range, aggregate_range is cheaper; use query_table when conditions or grouping are involved.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        range: {
+          type: 'string',
+          description:
+            'Table range including the header row by default, e.g. "A1:F500" (A1 notation)',
+        },
+        sheetId: {
+          type: 'string',
+          description: 'Target sheet id; the active sheet when omitted',
+        },
+        headerRow: {
+          type: 'boolean',
+          description: 'Whether the first row of the range contains headers (default true)',
+        },
+        includeHiddenRows: {
+          type: 'boolean',
+          description:
+            'Include rows hidden manually or by an AutoFilter (default false: visible rows only)',
+        },
+        filters: {
+          type: 'array',
+          description:
+            'AND-combined filters. Ops: eq, ne, gt, gte, lt, lte, contains, notContains, startsWith, endsWith, in, between, empty, notEmpty, regex. Numeric comparisons use numeric values; text ops are case-insensitive unless caseSensitive=true. Empty cells do not satisfy positive text/numeric filters. Sheets compare numbers as numbers even when typed as text; dates compare as their cell values.',
+          items: {
+            type: 'object',
+            properties: {
+              column: { type: 'string', description: 'Header name or column letter' },
+              op: {
+                type: 'string',
+                enum: [
+                  'eq',
+                  'ne',
+                  'gt',
+                  'gte',
+                  'lt',
+                  'lte',
+                  'contains',
+                  'notContains',
+                  'startsWith',
+                  'endsWith',
+                  'in',
+                  'between',
+                  'empty',
+                  'notEmpty',
+                  'regex',
+                ],
+              },
+              value: {
+                description: 'Comparand for eq/ne/gt/gte/lt/lte/contains/.../regex; start for between',
+              },
+              value2: { description: 'Upper bound for between' },
+              values: {
+                type: 'array',
+                items: {},
+                description: 'Allowed values for op in',
+              },
+              caseSensitive: { type: 'boolean' },
+            },
+            required: ['column', 'op'],
+          },
+        },
+        groupBy: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Header names or column letters to group by (0-6; empty = one overall row)',
+        },
+        metrics: {
+          type: 'array',
+          description:
+            'Aggregates to compute per group. count = matching rows; countNonEmpty/countDistinct/sum/avg/min/max/median/p50/p90/p95/stddev use column. Numeric metrics coerce numeric text; non-numeric cells are ignored. stddev is sample standard deviation. Default: count.',
+          items: {
+            type: 'object',
+            properties: {
+              op: {
+                type: 'string',
+                enum: [
+                  'count',
+                  'countNonEmpty',
+                  'countDistinct',
+                  'sum',
+                  'avg',
+                  'min',
+                  'max',
+                  'median',
+                  'p50',
+                  'p90',
+                  'p95',
+                  'stddev',
+                ],
+              },
+              column: { type: 'string', description: 'Required except for op count' },
+              as: { type: 'string', description: 'Result column alias' },
+            },
+            required: ['op'],
+          },
+        },
+        sort: {
+          type: 'array',
+          description:
+            'Sort by result column label (group header or metric alias/op(column)). Defaults to the first metric descending when grouped, otherwise group columns ascending.',
+          items: {
+            type: 'object',
+            properties: {
+              key: { type: 'string' },
+              dir: { type: 'string', enum: ['asc', 'desc'] },
+            },
+            required: ['key'],
+          },
+        },
+        limit: {
+          type: 'integer',
+          description: 'Maximum result rows (1-200, default 50)',
+        },
+        output: ANALYSIS_OUTPUT_SCHEMA,
+      },
+      required: ['range'],
+    },
+  },
+  {
+    name: 'query_sql',
+    description:
+      'Run one read-only SQL statement on the local in-memory DuckDB engine over workbook tables. ' +
+      'Use when query_table is insufficient: multi-table joins, CTEs, window functions (running totals, rankings, LAG/LEAD), self-joins, unpivot/pivot, complex CASE aggregates or SQL statistics (median/quantile_cont/stddev). ' +
+      'Register the primary table with range (table name \'data\') or up to 6 named tables in tables[]. The first row is the header by default; column names are the header text (blank headers become col_N, duplicates get _2), quote names containing spaces with double quotes. ' +
+      'Only SELECT / WITH / DESCRIBE / SUMMARIZE / EXPLAIN / SHOW are allowed. Writes, DDL/admin, multiple statements, external files, network functions and extension loading are rejected; the database is in-memory and discarded after the query. ' +
+      'Hidden/AutoFilter rows are skipped by default (includeHiddenRows=true to include); combined source ranges are capped at 300,000 cells, returned rows at 200 (default 50, add LIMIT/aggregate). ' +
+      'The engine is bundled WASM, needs no database install and reports registered tables/column types, skipped rows, withheld cells and truncation.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sql: {
+          type: 'string',
+          description:
+            'One read-only SELECT/WITH/... statement. Reference the primary table as data and named tables from tables[].',
+        },
+        range: {
+          type: 'string',
+          description: 'Primary table range including its header row by default, e.g. "A1:F500" (registered as data)',
+        },
+        sheetId: { type: 'string', description: 'Sheet id for the primary range; active sheet when omitted' },
+        headerRow: { type: 'boolean', description: 'Whether the first row is headers (default true)' },
+        includeHiddenRows: {
+          type: 'boolean',
+          description: 'Include rows hidden manually or by AutoFilter (default false: visible rows only)',
+        },
+        tables: {
+          type: 'array',
+          description: 'Additional named tables (0-6). Each is registered by name for joins/CTEs.',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', description: 'SQL table name (letters, digits, underscore)' },
+              range: { type: 'string', description: 'A1 range including headers by default' },
+              sheetId: { type: 'string' },
+              headerRow: { type: 'boolean' },
+              includeHiddenRows: { type: 'boolean' },
+            },
+            required: ['name', 'range'],
+          },
+        },
+        limit: { type: 'integer', description: 'Max rows returned (1-200, default 50)' },
+        output: ANALYSIS_OUTPUT_SCHEMA,
+      },
+      required: ['sql'],
+    },
+  },
+  {
+    name: 'run_analysis_script',
+    description:
+      'Run a local JavaScript analysis function body over one or more workbook tables inside an isolated Web Worker. ' +
+      'Use for custom cleaning, joins across multiple ranges, regressions/correlations, forecasting, cohort analysis or ranking rules that query_table/query_sql cannot express. ' +
+      'The async function receives tables: { [name]: { columns: string[], rows: any[][] } } (primary range is data; extra tables come from tables[]). Return { columns: string[], rows: any[][] }, an array of row objects, an array of row arrays, or a scalar. ' +
+      'The worker has no DOM/Node require/process/filesystem APIs and cannot load scripts; execution is capped at 10 seconds and terminated on timeout. Only cell data is passed in. ' +
+      'Header row becomes normalized column names (blank headers col_N, duplicates _2); hidden/AutoFilter rows are skipped by default (includeHiddenRows=true to include); blank rows skipped; withheld cells are null. Combined source ranges are capped at 300,000 cells; returned rows at 200 (default 50). ' +
+      'Output reports input tables/columns, skipped rows, withheld cells, script preview, returned rows and truncation. Compute from tables; do not fabricate data.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        script: {
+          type: 'string',
+          description:
+            'JavaScript async function body. Example: const rows = tables.data.rows; ...; return { columns: ["Region", "total"], rows: [...] }. tables.data has .columns and .rows.',
+        },
+        range: {
+          type: 'string',
+          description: 'Primary table range including its header row by default (registered as data)',
+        },
+        sheetId: { type: 'string', description: 'Sheet id for the primary range; active sheet when omitted' },
+        headerRow: { type: 'boolean', description: 'Whether the first row is headers (default true)' },
+        includeHiddenRows: {
+          type: 'boolean',
+          description: 'Include rows hidden manually or by AutoFilter (default false: visible rows only)',
+        },
+        tables: {
+          type: 'array',
+          description: 'Additional named tables (0-6), each passed as tables[name].',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              range: { type: 'string' },
+              sheetId: { type: 'string' },
+              headerRow: { type: 'boolean' },
+              includeHiddenRows: { type: 'boolean' },
+            },
+            required: ['name', 'range'],
+          },
+        },
+        limit: { type: 'integer', description: 'Max rows returned (1-200, default 50)' },
+        output: ANALYSIS_OUTPUT_SCHEMA,
+      },
+      required: ['script'],
+    },
+  },
+  {
+    name: 'run_python_analysis',
+    description:
+      'Run a local Python function body (Pyodide + pandas) over one or more workbook tables inside an isolated Web Worker. Use when pandas/python is the clearest fit: groupby/merge/pivot_table, rolling/time-series, regression/correlation, custom cleaning, cohort analysis or statistical modeling. ' +
+      'The async function body receives globals tables ({ [name]: { columns: string[], rows: any[][] } }), frames ({ [name]: pandas.DataFrame }), and pd (pandas). Return { columns: string[], rows: any[][] }, a pandas DataFrame, or an array of rows/objects/scalar. Do not write files or network; the worker has no workbook/filesystem access. ' +
+      'Header row becomes normalized column names (blank headers col_N, duplicates _2); hidden/AutoFilter rows are skipped by default (includeHiddenRows=true to include); blank rows skipped; withheld cells are null. Combined source ranges cap 300,000 cells; returned rows cap 200 (default 50). Execution is capped at 60 seconds including Pyodide/pandas startup and the worker is terminated on timeout. ' +
+      'Output reports input tables/columns, skipped rows, withheld cells, script preview, returned rows and truncation. Keep the script deterministic and bounded; do not fabricate data.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        script: {
+          type: 'string',
+          description:
+            'Python function body with a return. Example: df = frames["data"]; out = df[df["Sales"] >= 100].groupby("Region", as_index=False)["Sales"].sum(); return {"columns": ["Region", "total"], "rows": out.values.tolist()}.',
+        },
+        range: {
+          type: 'string',
+          description: 'Primary table range including its header row by default (registered as data)',
+        },
+        sheetId: { type: 'string', description: 'Sheet id for the primary range; active sheet when omitted' },
+        headerRow: { type: 'boolean', description: 'Whether the first row is headers (default true)' },
+        includeHiddenRows: {
+          type: 'boolean',
+          description: 'Include rows hidden manually or by AutoFilter (default false: visible rows only)',
+        },
+        tables: {
+          type: 'array',
+          description: 'Additional named tables (0-6), each passed as tables[name] and frames[name].',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              range: { type: 'string' },
+              sheetId: { type: 'string' },
+              headerRow: { type: 'boolean' },
+              includeHiddenRows: { type: 'boolean' },
+            },
+            required: ['name', 'range'],
+          },
+        },
+        limit: { type: 'integer', description: 'Max rows returned (1-200, default 50)' },
+        output: ANALYSIS_OUTPUT_SCHEMA,
+      },
+      required: ['script'],
+    },
+  },
+  {
     name: 'load_guide',
     description:
-      'Load operation guide documents into context (field definitions, conventions, common mistakes). Except for the most basic single-cell reads/writes, load the relevant guides before generating propose_operations; several can be loaded at once. ' +
+      'Load operation guide documents into context. Except for the most basic single-cell reads/writes, load the relevant guides before generating propose_operations; several can be loaded at once. ' +
       `Available guides: ${guideCatalogSummary()}`,
     inputSchema: {
       type: 'object',
@@ -1056,12 +1396,105 @@ export function executeWorkbookTool(
         typeof topRaw === 'number' && Number.isFinite(topRaw)
           ? Math.min(Math.max(Math.floor(topRaw), 0), MAX_AGGREGATE_TOP_VALUES)
           : DEFAULT_AGGREGATE_TOP_VALUES
-      return deps.aggregateRange(sheetId, bounds).then((outcome) =>
+      const includeHiddenRows = call.input.includeHiddenRows === true
+      return deps.aggregateRange(sheetId, bounds, { includeHiddenRows }).then((outcome) =>
         outcome.ok
           ? {
               output: formatRangeAggregate(rangeLabel, outcome.aggregate, topValues),
               mutated: false,
               summary: t('aiToolAggregateOf', { range: rangeLabel }),
+            }
+          : fail(t('aiToolAggregate'), outcome.error),
+      )
+    }
+
+    case 'query_table': {
+      if (!deps.queryTable) {
+        return fail(t('aiToolAggregate'), 'query_table is not available in this context.')
+      }
+      if (typeof call.input.range !== 'string' || !call.input.range.trim()) {
+        return fail(t('aiToolAggregate'), 'range must be a non-empty string')
+      }
+      const info = deps.getActiveSheetInfo()
+      const parsedSheet = parseReadSheetId(call.input, info, t('aiToolAggregate'))
+      if ('fail' in parsedSheet) return parsedSheet.fail
+      return deps
+        .queryTable(parsedSheet.sheetId, call.input as unknown as TableQueryInput)
+        .then((outcome) =>
+          outcome.ok
+            ? {
+                output: outcome.output,
+                mutated: outcome.written === true,
+                summary: t('aiToolAggregateOf', { range: String(call.input.range).trim().toUpperCase() }),
+              }
+            : fail(t('aiToolAggregate'), outcome.error),
+        )
+    }
+
+    case 'query_sql': {
+      if (!deps.querySql) {
+        return fail(t('aiToolAggregate'), 'query_sql is not available in this context.')
+      }
+      if (typeof call.input.sql !== 'string' || !call.input.sql.trim()) {
+        return fail(t('aiToolAggregate'), 'sql must be a non-empty string')
+      }
+      return deps.querySql(call.input as unknown as SqlQueryInput).then((outcome) =>
+        outcome.ok
+          ? {
+              output: outcome.output,
+              mutated: outcome.written === true,
+              summary: t('aiToolAggregateOf', {
+                range:
+                  typeof call.input.range === 'string' && call.input.range.trim()
+                    ? call.input.range.trim().toUpperCase()
+                    : 'SQL',
+              }),
+            }
+          : fail(t('aiToolAggregate'), outcome.error),
+      )
+    }
+
+    case 'run_analysis_script': {
+      if (!deps.runScript) {
+        return fail(t('aiToolAggregate'), 'run_analysis_script is not available in this context.')
+      }
+      if (typeof call.input.script !== 'string' || !call.input.script.trim()) {
+        return fail(t('aiToolAggregate'), 'script must be a non-empty JavaScript function body')
+      }
+      return deps.runScript(call.input as unknown as ScriptToolInput).then((outcome) =>
+        outcome.ok
+          ? {
+              output: outcome.output,
+              mutated: outcome.written === true,
+              summary: t('aiToolAggregateOf', {
+                range:
+                  typeof call.input.range === 'string' && call.input.range.trim()
+                    ? call.input.range.trim().toUpperCase()
+                    : 'SCRIPT',
+              }),
+            }
+          : fail(t('aiToolAggregate'), outcome.error),
+      )
+    }
+
+    case 'run_python_analysis': {
+      if (!deps.runPythonScript) {
+        return fail(t('aiToolAggregate'), 'run_python_analysis is not available in this context.')
+      }
+      if (typeof call.input.script !== 'string' || !call.input.script.trim()) {
+        return fail(t('aiToolAggregate'), 'script must be a non-empty Python function body')
+      }
+      return deps.runPythonScript(call.input as unknown as PythonToolInput).then((outcome) =>
+        outcome.ok
+          ? {
+              output: outcome.output,
+              mutated: outcome.written === true,
+              summary: t('aiToolAggregateOf', {
+                range:
+                  typeof call.input.range === 'string' && call.input.range.trim()
+                    ? call.input.range.trim().toUpperCase()
+                    : 'PYTHON',
+              }),
             }
           : fail(t('aiToolAggregate'), outcome.error),
       )

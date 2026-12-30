@@ -8,6 +8,7 @@ const here = dirname(fileURLToPath(import.meta.url))
 // Pin resolution to this repo's workspace sources (matches tsconfig paths;
 // avoids bundling stale implementations when node_modules links point elsewhere)
 const workspaceAlias = {
+  '@easyoffice/local-models': resolve(here, '../../packages/local-models/src/index.ts'),
   // Subpath before the bare name: string aliases are prefix replacements
   '@easyoffice/pptx-engine/table-grid': resolve(
     here,
@@ -105,6 +106,7 @@ export default defineConfig({
           '@easyoffice/pptx-ops',
           '@easyoffice/pptx-render',
           '@easyoffice/pipelines',
+          '@easyoffice/local-models',
           '@easyoffice/ai-search',
           '@easyoffice/file-parse',
           '@easyoffice/xlsx-gateway',

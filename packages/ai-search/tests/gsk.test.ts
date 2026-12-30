@@ -220,7 +220,7 @@ describe('parseGskImageSearch', () => {
       status: 'ok',
       data: [
         {
-          image_url: 'https://sspark.genspark.ai/img1',
+          image_url: 'https://sspark.easyoffice.top/img1',
           title: 'T1',
           source: 'Site',
           link: 'https://site.com/page',
@@ -233,7 +233,7 @@ describe('parseGskImageSearch', () => {
     expect(images).toEqual([
       {
         title: 'T1',
-        imageUrl: 'https://sspark.genspark.ai/img1',
+        imageUrl: 'https://sspark.easyoffice.top/img1',
         sourceUrl: 'https://site.com/page',
         source: 'Site',
         width: 1000,
@@ -401,11 +401,11 @@ describe('extractGskText', () => {
 })
 
 describe('summarizeGskFailure', () => {
-  // trimmed version of the gateway page Genspark serves for refused calls
+  // trimmed version of the gateway page EasyOffice serves for refused calls
   const HTML_403 = `<html>
   <head>
     <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
-    <title>Genspark</title>
+    <title>EasyOffice</title>
   </head>
   <body>
     <div class="tt">Service unavailable. Please check your internet connection.</div>

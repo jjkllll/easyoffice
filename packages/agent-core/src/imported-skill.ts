@@ -33,6 +33,12 @@ export interface SkillFrontmatter {
   body: string
   /** the frontmatter keys we did not model, kept so nothing is silently lost */
   extra: Record<string, string>
+  /** DSH-style optional routing guidance */
+  whenToUse?: string
+  /** DSH `disable-model-invocation` inverted: model-facing catalogs skip false */
+  modelInvocable: boolean
+  /** DSH `user-invocable`: user-facing /name invocation */
+  userInvocable: boolean
 }
 
 /**
@@ -189,15 +195,48 @@ export function parseSkillFrontmatter(source: string): SkillFrontmatter | null {
 
   const flat: Record<string, string> = {}
   let lastKey: string | null = null
-  for (const raw of block.split(/\r?\n/)) {
+  const lines = block.split(/\r?\n/)
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i]!
     const line = raw.replace(/\s+$/, '')
     if (!line.trim() || line.trimStart().startsWith('#')) continue
     const kv = /^([A-Za-z0-9_.-]+):[ \t]*(.*)$/.exec(line)
-    // both groups always match when the test succeeds; the assertions say so to
-    // a compiler checking indexed access, without changing what runs
     if (kv) {
-      lastKey = kv[1]!
-      flat[lastKey] = unquote(kv[2]!.trim())
+      const key = kv[1]!
+      const value = kv[2]!.trim()
+      // YAML block scalars (| literal, > folded), with optional chomping;
+      // DSH and other skill ecosystems commonly write descriptions this way.
+      if (/^[|>][+-]?$/.test(value)) {
+        const style = value[0]!
+        const chomp = value.slice(1)
+        const collected: string[] = []
+        let indent = -1
+        let j = i + 1
+        while (j < lines.length) {
+          const nextRaw = lines[j]!.replace(/\s+$/, '')
+          if (!nextRaw.trim()) {
+            collected.push('')
+            j++
+            continue
+          }
+          const lead = /^[ \t]*/.exec(nextRaw)?.[0].length ?? 0
+          if (lead === 0) break
+          if (indent < 0) indent = lead
+          if (lead < indent) break
+          collected.push(nextRaw.slice(indent))
+          j++
+        }
+        while (collected.length > 0 && collected[collected.length - 1] === '' && chomp !== '+') {
+          collected.pop()
+        }
+        const text = style === '|' ? collected.join('\n') : collected.join(' ').replace(/\s+/g, ' ')
+        flat[key] = text.trim()
+        lastKey = key
+        i = j - 1
+        continue
+      }
+      lastKey = key
+      flat[key] = unquote(value)
     } else if (lastKey && /^[ \t]/.test(raw)) {
       // a YAML continuation line; keep it on the same value
       flat[lastKey] = `${flat[lastKey]} ${line.trim()}`.trim()
@@ -212,7 +251,18 @@ export function parseSkillFrontmatter(source: string): SkillFrontmatter | null {
   for (const [k, v] of Object.entries(flat)) {
     if (k !== 'name' && k !== 'description') extra[k] = v
   }
-  return { name, description, body: body.replace(/^\s*\n/, ''), extra }
+  const whenToUse = (flat.whenToUse ?? flat['when-to-use'])?.trim()
+  const modelInvocable = flat['disable-model-invocation']?.trim().toLowerCase() !== 'true'
+  const userInvocable = flat['user-invocable']?.trim().toLowerCase() !== 'false'
+  return {
+    name,
+    description,
+    body: body.replace(/^\s*\n/, ''),
+    extra,
+    ...(whenToUse ? { whenToUse } : {}),
+    modelInvocable,
+    userInvocable,
+  }
 }
 
 /** single- and double-quoted YAML scalars, and a `>`/`|` folded block */

@@ -47,11 +47,11 @@ Ustawienia mogą zarejestrować EasyOffice jako obsługę plików .docx / .xlsx 
 - Pomoc ▸ Informacje o oprogramowaniu innych firm: pełny wykaz licencji open source dołączony do aplikacji.
 - Pomoc ▸ Sprawdź aktualizacje…: uruchamia ręczne sprawdzenie; nowsza wersja wyświetla monit o instalacji.
 
-## Logowanie do Genspark
+## Logowanie do EasyOffice
 
 - Punkt logowania (w ustawieniach lub na liście projektów w chmurze) korzysta z przepływu z **kodem urządzenia**: EasyOffice pokazuje kod i otwiera stronę logowania w przeglądarce; po zakończeniu proces przebiega dalej automatycznie.
-- Logowanie służy wyłącznie do: listy projektów w chmurze i modeli hostowanych przez Genspark. Bez niego wszystkie funkcje lokalne i modele niestandardowe działają dalej.
-- Wylogowanie najpierw prosi o potwierdzenie, a następnie wylogowuje wszystkie funkcje AI powiązane z kontem Genspark (projekty w chmurze i modele hostowane); funkcje lokalne nadal działają.
+- Logowanie służy wyłącznie do: listy projektów w chmurze i modeli hostowanych przez EasyOffice. Bez niego wszystkie funkcje lokalne i modele niestandardowe działają dalej.
+- Wylogowanie najpierw prosi o potwierdzenie, a następnie wylogowuje wszystkie funkcje AI powiązane z kontem EasyOffice (projekty w chmurze i modele hostowane); funkcje lokalne nadal działają.
 
 ## Integracja MCP (dla zaawansowanych użytkowników i klientów AI)
 

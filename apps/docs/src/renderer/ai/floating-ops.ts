@@ -30,11 +30,11 @@ const LENGTH_DESC = '"2.54cm", "1in", "72pt", "96px" or a bare number of points'
 export const SET_WATERMARK_TOOL: AgentToolDef = {
   name: 'set_watermark',
   description:
-    'Set, restyle or remove the page watermark: a gray text like DRAFT or CONFIDENTIAL, or a washed-out picture (a logo), drawn behind the body on every page (written into the page header, where Word shows it in Design > Watermark). Give text or image, not both; text null or image null removes whichever watermark the document has.',
+    'Set, restyle or remove the page watermark: gray text (e.g. DRAFT) or a washed-out picture behind the body on every page. Give text or image, not both; text:null or image:null removes the watermark.',
   inputSchema: {
     type: 'object',
     properties: {
-      text: { type: ['string', 'null'], description: 'watermark text; null removes the watermark' },
+      text: { type: ['string', 'null'], description: 'watermark text; null removes it' },
       fontFamily: { type: 'string', description: 'font face (default the document theme face)' },
       color: { type: 'string', description: '"#RRGGBB" (default silver)' },
       opacity: { type: 'number', description: '0-1 (default 0.5)' },
@@ -43,17 +43,15 @@ export const SET_WATERMARK_TOOL: AgentToolDef = {
       italic: { type: 'boolean' },
       image: {
         type: ['string', 'null'],
-        description:
-          'picture watermark: http(s) or data: URL of a png/jpg/gif, centered behind the body; null removes the watermark',
+        description: 'picture watermark: http(s) or data: URL of a png/jpg/gif, centered behind the body; null removes it',
       },
       scale: {
         type: 'number',
-        description:
-          'picture size as a percent of its natural size (default: fit the page inside the margins)',
+        description: 'percent of natural size (default: fit page inside margins)',
       },
       washout: {
         type: 'boolean',
-        description: "fade the picture like Word's washout (default true)",
+        description: 'washout fade (default true)',
       },
     },
   },
@@ -186,18 +184,18 @@ export function resolveFloat(value: unknown): { float: FloatSpec } | { error: st
 export const INSERT_PICTURE_TOOL: AgentToolDef = {
   name: 'insert_picture',
   description:
-    'Insert a picture from a direct image link or an image attachment at a block position, at a given size, inline or floating (positioned on the page, with text wrapping around/behind/in front). Give url or attachmentIndex (0-based index from the attachment list). insert_image is the simpler cursor-position variant.',
+    'Insert a picture from a direct image URL or an image attachment at a block position and size, inline or floating (with text wrapping). Give url or attachmentIndex. insert_image is the simpler cursor-position variant.',
   inputSchema: {
     type: 'object',
     properties: {
       url: { type: 'string', description: 'direct image link (png/jpg/gif)' },
       attachmentIndex: {
         type: 'integer',
-        description: '0-based index of an image attachment from the attachment list (instead of url)',
+        description: '0-based image attachment index (instead of url)',
       },
       afterBlockIndex: {
         type: 'integer',
-        description: 'insert after this block (-1 = start of document); default: end of document',
+        description: 'insert after this block (-1 = start of document); default: end',
       },
       width: {
         type: ['number', 'string'],
@@ -205,7 +203,7 @@ export const INSERT_PICTURE_TOOL: AgentToolDef = {
       },
       height: {
         type: ['number', 'string'],
-        description: 'display height; omit to keep the aspect ratio',
+        description: 'display height; omit to keep aspect ratio',
       },
       float: FLOAT_SCHEMA,
       altText: { type: 'string', description: 'alternative text (accessibility)' },
@@ -300,13 +298,13 @@ export function insertPosition(
 export const INSERT_TEXT_BOX_TOOL: AgentToolDef = {
   name: 'insert_text_box',
   description:
-    'Insert a floating text box (a positioned rectangle holding text, like a callout or sidebar) anchored to a block. Body text either flows above/below it or ignores it.',
+    'Insert a floating text box (callout or sidebar) anchored to a block; body text flows above/below or ignores it.',
   inputSchema: {
     type: 'object',
     properties: {
       afterBlockIndex: {
         type: 'integer',
-        description: 'anchor after this block (-1 = start of document); default: end of document',
+        description: 'anchor after this block (-1 = start); default: end',
       },
       text: { type: 'string', description: 'box text; \\n separates paragraphs' },
       width: { type: ['number', 'string'], description: `box width, ${LENGTH_DESC}` },
@@ -316,13 +314,12 @@ export const INSERT_TEXT_BOX_TOOL: AgentToolDef = {
       anchor: {
         type: 'string',
         enum: ['paragraph', 'page'],
-        description: 'offsets measure from the anchor paragraph (default) or the page corner',
+        description: 'offsets from the anchor paragraph (default) or page corner',
       },
       wrap: {
         type: 'string',
         enum: ['topAndBottom', 'none'],
-        description:
-          'body text resumes below the box (default for paragraph anchors) or ignores it (default for page anchors)',
+        description: 'body resumes below the box (default for paragraph anchor) or ignores it (default for page anchor)',
       },
       fill: {
         type: ['string', 'null'],

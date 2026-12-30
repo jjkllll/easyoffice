@@ -1,5 +1,6 @@
 import type { AgentSkill, ExecutedToolCall } from './skill'
 import { addTokenUsage } from './types'
+import { normalizePromptPlan, type PreRouteAssessment, type PromptPlan } from './prompt-plan'
 import type {
   AgentImage,
   AgentMessage,
@@ -87,7 +88,20 @@ export interface AgentLoopOptions<TSnapshot = unknown> {
     instruction: string,
     signal?: AbortSignal,
     captureSnapshot?: () => unknown,
-  ): Promise<PreRouteExecution | null> | PreRouteExecution | null
+  ):
+    | Promise<PreRouteExecution | PreRouteAssessment | null>
+    | PreRouteExecution
+    | PreRouteAssessment
+    | null
+  /**
+   * Prompt planning only (interfaces without skill pre-routing): one decision
+   * model call returns the mode and whether app rules/context are needed.
+   * Unavailable/timeout returns null and the loop keeps the full prompt.
+   */
+  planPrompt?(
+    instruction: string,
+    signal?: AbortSignal,
+  ): Promise<PromptPlan | null | undefined> | PromptPlan | null | undefined
 }
 
 const COMPACT_MAX_BYTES = 256 * 1024
@@ -558,6 +572,8 @@ export class AgentLoop<TSnapshot = unknown> {
   private generation = 0
   /** per-run abort: aborted on cancel(); long tools (e.g. generate_deck) use it to break internal loops */
   private abortController: AbortController | null = null
+  /** prompt plan chosen for the in-flight run (null = legacy full prompt/context) */
+  private runPlan: PromptPlan | null = null
 
   constructor(options: AgentLoopOptions<TSnapshot>) {
     this.options = options
@@ -654,29 +670,13 @@ export class AgentLoop<TSnapshot = unknown> {
     this.executedCalls = []
     this.verifyRetryUsed = false
     this.abortController = new AbortController()
-    // buildContext and formatUserMessage are consumer-supplied and run before any
-    // turn exists, so a throw here would escape run() with `running` still true:
-    // the guard at the top then drops every later message silently, cancel()
-    // no-ops, and only reset() frees the loop. composeSkills fans buildContext out
-    // to every sub-skill, each of which reads the live document, so a document
-    // mid-transition is enough to wedge the panel. The user message was never
-    // pushed, so the rollback in failRun() is a no-op and only the report matters.
-    try {
-      const fresh = this.options.skill.buildContext?.() ?? ''
-      // no fresh snapshot to supersede the old ones: they must not stay in view
-      this.foldStaleContexts(!fresh)
-      // an unfolded earlier snapshot is still in view: the model must not address the document by it
-      const context =
-        fresh && this.staleContexts.length > 0 ? `${CONTEXT_SUPERSEDES_NOTE}\n${fresh}` : fresh
-      const userMsg: AgentMessage = {
-        role: 'user',
-        text: this.formatUser(instruction, context),
-        ...(images?.length ? { images } : {}),
-      }
-      void this.beginRun(userMsg, context ? instruction : null, instruction, images?.length ?? 0)
-    } catch (err) {
-      this.failRun(err instanceof Error ? err.message : String(err))
-    }
+    // The decision step is awaited before buildContext/formatUserMessage, so
+    // those consumer-supplied hooks now run in this asynchronous path. A throw
+    // must still clear `running` and report instead of wedging every later send.
+    this.runPlan = null
+    void this.beginRun(instruction, images).catch((err: unknown) => {
+      if (this.running) this.failRun(err instanceof Error ? err.message : String(err))
+    })
   }
 
   private formatUser(instruction: string, context: string): string {
@@ -740,87 +740,104 @@ export class AgentLoop<TSnapshot = unknown> {
   }
 
   /**
-   * Ask the optional zero-LLM pre-route before anything is sent to the model.
-   * A handled result emits the same tool/run events as a normal single-tool
-   * turn, persists the exchange in history, and finishes without a transport
-   * call. null/throw means "keep the existing LLM path".
+   * One run's start: ask the optional decision model first (skill pre-route +
+   * prompt plan in the same call), build the context only when the plan needs
+   * it, then either finish from a routed skill or stream the LLM reply. A
+   * handled pre-route emits the same tool/run events as a normal single-tool
+   * turn and finishes without a transport call.
    */
-  private async tryPreRoute(
-    rawInstruction: string,
-    userMsg: AgentMessage,
-    instruction: string | null,
-    generation: number,
-  ): Promise<boolean> {
-    if (!this.options.preRoute || this.cancelled) return false
-    let pre: PreRouteExecution | null = null
-    const captureSnapshot = this.options.captureSnapshot
-      ? (): unknown => this.options.captureSnapshot!()
-      : undefined
-    try {
-      pre = await this.options.preRoute(
-        rawInstruction,
-        this.abortController?.signal,
-        captureSnapshot,
-      )
-    } catch {
-      return false
-    }
-    if (generation !== this.generation) return true
-    if (this.cancelled) {
-      this.running = false
-      this.options.events?.onDone?.({ text: '', cancelled: true, turnLimit: false })
-      return true
-    }
-    if (!pre) return false
-    this.pushRunUser(userMsg, instruction)
-    const call: AgentToolCall = {
-      id: 'preroute',
-      name: pre.toolName ?? 'decide',
-      input: { intent: rawInstruction },
-    }
-    const execution: ToolExecution = {
-      output: pre.output,
-      summary: pre.summary ?? call.name,
-      ...(pre.isError ? { isError: true } : {}),
-      ...(pre.mutated ? { mutated: true } : {}),
-    }
-    this.executedCalls.push({ name: call.name, ok: !pre.isError })
-    this.options.events?.onToolStart?.(call)
-    this.options.events?.onToolExecuted?.({
-      call,
-      execution,
-      ...(pre.snapshotBefore !== undefined
-        ? { snapshotBefore: pre.snapshotBefore as TSnapshot }
-        : {}),
-    })
-    this.history.push({ role: 'assistant', text: pre.output || COMPLETED_VIA_TOOLS_TEXT })
-    this.running = false
-    this.runUserMsg = null
-    this.options.events?.onDone?.({
-      text: pre.output,
-      cancelled: false,
-      turnLimit: false,
-    })
-    return true
-  }
-
-  /** Compact (if needed), push the user message, then start the turn. Compaction failure doesn't block the run. */
-  private async beginRun(
-    userMsg: AgentMessage,
-    instruction: string | null,
-    rawInstruction: string,
-    imageCount: number,
-  ): Promise<void> {
+  private async beginRun(instruction: string, images?: AgentImage[]): Promise<void> {
     const generation = this.generation
     // reset before compaction so the summary turn's billing folds into this run
     this.runUsage = null
-    if (
-      imageCount === 0 &&
-      (await this.tryPreRoute(rawInstruction, userMsg, instruction, generation))
-    ) {
-      return
+    let plan: PromptPlan | null = null
+    let pre: PreRouteExecution | null = null
+    if (this.options.preRoute && !this.cancelled) {
+      const captureSnapshot = this.options.captureSnapshot
+        ? (): unknown => this.options.captureSnapshot!()
+        : undefined
+      try {
+        const result = await this.options.preRoute(
+          instruction,
+          this.abortController?.signal,
+          captureSnapshot,
+        )
+        if (result) {
+          if ('execution' in result) {
+            plan = normalizePromptPlan(result.plan)
+            pre = result.execution
+          } else {
+            pre = result
+            plan = normalizePromptPlan(result.plan)
+          }
+        }
+      } catch {
+        // decision-model failure keeps the existing full-prompt path
+      }
+    } else if (this.options.planPrompt && !this.cancelled && (images?.length ?? 0) === 0) {
+      try {
+        plan = normalizePromptPlan(
+          await this.options.planPrompt(instruction, this.abortController?.signal),
+        )
+      } catch {
+        plan = null
+      }
     }
     if (generation !== this.generation) return
+    if (this.cancelled) {
+      this.running = false
+      this.options.events?.onDone?.({ text: '', cancelled: true, turnLimit: false })
+      return
+    }
+    this.runPlan = plan
+    // Context is built only when the plan needs it; a routed skill keeps the
+    // legacy context side effects it may rely on.
+    let fresh = ''
+    if (pre || !plan || plan.includeContext) {
+      fresh = this.options.skill.buildContext?.() ?? ''
+    }
+    // no fresh snapshot to supersede the old ones: they must not stay in view
+    this.foldStaleContexts(!fresh)
+    // an unfolded earlier snapshot is still in view: the model must not address the document by it
+    const context =
+      fresh && this.staleContexts.length > 0 ? `${CONTEXT_SUPERSEDES_NOTE}\n${fresh}` : fresh
+    const userMsg: AgentMessage = {
+      role: 'user',
+      text: this.formatUser(instruction, context),
+      ...(images?.length ? { images } : {}),
+    }
+    if (pre) {
+      this.pushRunUser(userMsg, context ? instruction : null)
+      const call: AgentToolCall = {
+        id: 'preroute',
+        name: pre.toolName ?? 'decide',
+        input: { intent: instruction },
+      }
+      const execution: ToolExecution = {
+        output: pre.output,
+        summary: pre.summary ?? call.name,
+        ...(pre.isError ? { isError: true } : {}),
+        ...(pre.mutated ? { mutated: true } : {}),
+      }
+      this.executedCalls.push({ name: call.name, ok: !pre.isError })
+      this.options.events?.onToolStart?.(call)
+      this.options.events?.onToolExecuted?.({
+        call,
+        execution,
+        ...(pre.snapshotBefore !== undefined
+          ? { snapshotBefore: pre.snapshotBefore as TSnapshot }
+          : {}),
+      })
+      this.history.push({ role: 'assistant', text: pre.output || COMPLETED_VIA_TOOLS_TEXT })
+      this.running = false
+      this.runUserMsg = null
+      this.options.events?.onDone?.({
+        text: pre.output,
+        cancelled: false,
+        turnLimit: false,
+      })
+      return
+    }
     try {
       await this.maybeCompact()
     } catch {
@@ -832,7 +849,7 @@ export class AgentLoop<TSnapshot = unknown> {
       this.options.events?.onDone?.({ text: '', cancelled: true, turnLimit: false })
       return
     }
-    userMsg = this.pushRunUser(userMsg, instruction)
+    this.pushRunUser(userMsg, context ? instruction : null)
     this.startTurn()
   }
 
@@ -1146,15 +1163,20 @@ export class AgentLoop<TSnapshot = unknown> {
     // Some transports emit an extra onDone after cancel — this turn may finalize only once
     let settled = false
     this.lastRequestAt = this.clock()
+    // Chat / general-answer plans run without the app operating rules, tools
+    // or context (the model answers as a plain assistant). Anything uncertain,
+    // routed by a skill, or outside those modes keeps the full existing prompt.
+    const lightweight =
+      this.runPlan !== null && !this.runPlan.includeAppPrompt && !this.runPlan.includeContext
     try {
       this.handle = this.options.transport.stream(
         {
           system:
             runtimePreamble() +
-            this.options.skill.systemPrompt +
+            (lightweight ? '' : this.options.skill.systemPrompt) +
             (this.options.systemSuffix?.() ?? ''),
           messages: [...this.history],
-          tools: this.finalizing ? [] : this.options.skill.tools,
+          tools: this.finalizing || lightweight ? [] : this.options.skill.tools,
         },
         {
           onDelta: (text) => {

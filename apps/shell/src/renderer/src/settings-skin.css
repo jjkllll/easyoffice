@@ -450,7 +450,7 @@
   cursor: pointer;
 }
 .set-dialog .set-num-input {
-  width: 160px;
+  width: 96px;
   min-width: 0;
 }
 
@@ -1088,26 +1088,6 @@
 }
 .skill-detail-spacer {
   flex: 1;
-}
-
-/* account, signed out: one row — the state in a sentence, its actions right */
-.set-acct-lead {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  font-size: 14px;
-  color: var(--text-primary);
-}
-.set-acct-lead.err {
-  color: var(--danger);
-}
-.set-acct-actions {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 8px;
 }
 
 /* pane-head actions (AI model / media: Test connection · Save).

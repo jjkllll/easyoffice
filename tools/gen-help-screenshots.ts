@@ -12,7 +12,7 @@
  * ## Why HOME and not just EASYOFFICE_USER_DATA
  *
  * The account name is not in userData at all. `gskApiKey()` reads
- * `~/.genspark-tool-cli/config.json` through `homedir()`, and EASYOFFICE_USER_DATA
+ * `~/.easyoffice-tool-cli/config.json` through `homedir()`, and EASYOFFICE_USER_DATA
  * says nothing about that — so a run that only overrides userData still finds
  * the developer's key and greets them by name (verified: that is what a local
  * e2e run does today). HOME is the one lever that covers both it and the
@@ -20,8 +20,8 @@
  * redirects EasyOffice's own key and leaves the shared gsk CLI config in place.
  *
  * With no key, `gskLoginInfo()` returns null, the app reads as signed out, and
- * the greeting, the account row and the Genspark Projects entry all disappear —
- * which is also the state every CI run and every user without a Genspark account
+ * the greeting, the account row and the EasyOffice Projects entry all disappear —
+ * which is also the state every CI run and every user without a EasyOffice account
  * is in. Nothing of the developer's own session is read or written.
  */
 import {

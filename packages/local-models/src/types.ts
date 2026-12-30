@@ -6,6 +6,17 @@
 
 export type ModelKind = 'llm' | 'asr' | 'matting' | 'image'
 
+export interface EmbeddingModelMeta {
+  /** output dimension the model produces at its full width */
+  dims: number
+  /** llama-server --pooling value for this model */
+  pooling: 'none' | 'mean' | 'cls' | 'last' | 'rank'
+  /** prepended to search queries (instruction-aware models, e.g. Qwen3-Embedding) */
+  queryPrefix?: string
+  /** prepended to indexed document text (usually empty) */
+  docPrefix?: string
+}
+
 export interface GpuInfo {
   /** vendor label as reported ("NVIDIA GeForce RTX 4060") */
   name: string
@@ -44,15 +55,21 @@ export interface ModelSpec {
   /** Apache-2.0 and friends; null when the catalogue entry has no SPDX id */
   license: string | null
   /** what the model is for; decision models are chosen for latency, not knowledge */
-  role?: 'chat' | 'decision'
+  role?: 'chat' | 'decision' | 'embedding'
   /** can it emit a stable JSON/typed answer (decision work) */
   structuredOutput?: boolean
   /**
    * Which server API drives it: a normal chat model answers /v1/chat/completions,
    * a TypeSafe/System One decision model answers /v1/systemone with typed
-   * questions and probabilities (kev, laya, lev, openjev, julia-1).
+   * questions and probabilities (kev, laya, lev, openjev, julia-1), and an
+   * embedding model answers /v1/embeddings.
    */
-  api?: 'chat' | 'systemone'
+  api?: 'chat' | 'systemone' | 'embeddings'
+  /**
+   * Embedding models only: pooling mode and the text prefixes the model expects.
+   * Kept beside the weights so a vector is reproducible from the catalogue entry.
+   */
+  embedding?: EmbeddingModelMeta
   /**
    * False when the artifact cannot be fetched and run as-is (a LoRA adapter, a
    * head, a repo without GGUF). The UI then explains instead of downloading.

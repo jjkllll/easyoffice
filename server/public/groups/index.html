@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>工作组 - EasyOffice</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="/">EasyOffice</a>
+    <nav><a href="/login/">账号登录</a></nav>
+  </header>
+  <main>
+    <h1>工作组</h1>
+    <p class="hint">登录官网账号后在这里设定工作组、成员角色，以及工作组共享是否对局域网公开可见。在 EasyOffice 客户端登录同一账号后会自动同步。</p>
+    <section id="auth" class="card">
+      <p id="auth-text">正在检查登录状态…</p>
+    </section>
+    <section id="app" class="hidden">
+      <div class="card row">
+        <div>当前账号：<strong id="account-email"></strong></div>
+        <button id="logout-btn" class="btn">退出登录</button>
+      </div>
+      <form id="create-form" class="card row wrap">
+        <input id="new-name" maxlength="60" placeholder="新工作组名称" required>
+        <label class="check"><input type="checkbox" id="new-lan"> 工作组共享对局域网可见</label>
+        <button class="btn primary" type="submit">创建工作组</button>
+      </form>
+      <p id="message" class="message hidden"></p>
+      <div id="groups"></div>
+    </section>
+  </main>
+  <script src="./app.js"></script>
+</body>
+</html>

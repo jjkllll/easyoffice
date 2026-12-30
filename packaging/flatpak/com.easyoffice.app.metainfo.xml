@@ -21,8 +21,8 @@
       <li>A local-first design: files stay on disk, working offline</li>
     </ul>
   </description>
-  <developer id="ai.genspark">
-    <name>Mainfunc, Inc.</name>
+  <developer id="com.easyoffice">
+    <name>EasyOffice</name>
   </developer>
   <launchable type="desktop-id">com.easyoffice.app.desktop</launchable>
   <url type="homepage">https://github.com/jjkllll/easyoffice</url>

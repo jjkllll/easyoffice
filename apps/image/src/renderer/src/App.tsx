@@ -27,6 +27,7 @@ import { placeSignature } from './signature'
 import { FileTabMenu } from '@easyoffice/ui'
 import { ImageAiPanel } from './AiPanel'
 import { GenerateDialog, normalizeGenerateSize, readGenerateSize } from './GenerateDialog'
+import { RegionGenerateDialog, type RegionGeneratedImage } from './RegionGenerateDialog'
 import type { ImageSkillHost } from './ai-skill'
 import {
   drawStroke,
@@ -54,7 +55,6 @@ import {
   renderDocument,
   splitOps,
   editAllowed,
-  editsMask,
   isCanvasOp,
   maskAlphaFromCoverage,
   blendToComposite,
@@ -68,12 +68,7 @@ import {
   type RasterLayer,
 } from './layers'
 import { LayersPanel } from './LayersPanel'
-import {
-  ExportDialog,
-  NewCanvasDialog,
-  PropertiesDialog,
-  type ExportChoice,
-} from './dialogs'
+import { ExportDialog, NewCanvasDialog, PropertiesDialog, type ExportChoice } from './dialogs'
 import {
   CROP_CURSOR,
   paintCropBox,
@@ -81,6 +76,14 @@ import {
   resizeCrop,
   type CropHandle,
 } from './crop-frame'
+import {
+  REGION_MIN_SIDE,
+  dragRegionRect,
+  finalizeRegion,
+  paintRegionBox,
+  type RegionRectReason,
+} from './region-frame'
+import { regionImageMatrix } from './region-map'
 import { Icon } from './icons'
 import { TABS, ribbonGroups, type RibbonContext, type TabName } from './ribbon'
 import { IMAGE_COMMANDS, IMAGE_COMMAND_IDS } from './ai/commands'
@@ -103,7 +106,6 @@ function dataUrlBytes(dataUrl: string): Uint8Array {
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
   return bytes
 }
-
 
 /** One undoable state of the document (parameters only, never pixels). */
 export interface DocSnapshot {
@@ -139,6 +141,15 @@ export function App(): React.JSX.Element {
   const [tab, setTab] = useState<TabName>('开始')
   /** the expanded 操作 section: app state, so leaving and returning keeps it */
   const [markSection, setMarkSection] = useState<SectionId | null>('mark')
+  /**
+   * 拉框生图: the layers panel arms a marquee on the canvas; releasing it snaps the
+   * rectangle to the model grid and opens the small generation dialog. While
+   * queued or generating, regionRequest holds the frozen rect + target layer.
+   */
+  const [regionTool, setRegionTool] = useState(false)
+  const [regionRect, setRegionRect] = useState<Rect | null>(null)
+  const [regionRequest, setRegionRequest] = useState<{ rect: Rect; layerId: string } | null>(null)
+  const regionDragRef = useRef<{ start: MarkPoint; rect: Rect } | null>(null)
 
   /**
    * Tools are exclusive. Only the 标记/文字/贴纸 sections draw on the canvas;
@@ -146,6 +157,10 @@ export function App(): React.JSX.Element {
    * cutout, and the 标记 header then still read as "in use").
    */
   const openMarkSection = useCallback((section: SectionId | null) => {
+    regionDragRef.current = null
+    setRegionTool(false)
+    setRegionRect(null)
+    setRegionRequest(null)
     setMarkSection(section)
     if (section === 'mark') setMarkTool((current) => (current === 'none' ? 'paint' : current))
     else if (section === 'text' || section === 'sticker') setMarkTool(section)
@@ -202,14 +217,7 @@ export function App(): React.JSX.Element {
   const liveSizeOpsRef = useRef<Op[] | null>(null)
   const [zoom, setZoom] = useState(1)
   const [dialog, setDialog] = useState<
-    | 'export'
-    | 'batch'
-    | 'shortcuts'
-    | 'signature'
-    | 'newCanvas'
-    | 'properties'
-    | 'generate'
-    | null
+    'export' | 'batch' | 'shortcuts' | 'signature' | 'newCanvas' | 'properties' | 'generate' | null
   >(null)
   /** the live slider values; merged into the render as one op */
   const [adjust, setAdjust] = useState<AdjustParams>({ ...NEUTRAL })
@@ -252,7 +260,7 @@ export function App(): React.JSX.Element {
   const [modelId, setModelId] = useState<ModelId>(DEFAULT_MODEL_ID)
   /** every model's presence on disk, keyed by id */
   const [modelStates, setModelStates] = useState<
-    Record<string, { downloaded: boolean; size: string }>
+    Record<string, { downloaded: boolean; size: string; bundled?: boolean }>
   >({})
   const [modelProgress, setModelProgress] = useState<{ received: number; total: number } | null>(
     null,
@@ -325,7 +333,12 @@ export function App(): React.JSX.Element {
     }
     // the stroke in flight is rendered by the same pipeline as the committed
     // ones, so erasing and mosaicking show their real result while dragging
-    const live = draftStroke && draftStroke.tool === 'paint' ? [...strokes, draftStroke] : strokes
+    // mask strokes edit the layer's mask, not the picture op stack: keep them
+    // out of the render op preview (the overlay shows their effect instead)
+    const live =
+      draftStroke && draftStroke.tool === 'paint' && draftStroke.paint !== 'mask'
+        ? [...strokes, draftStroke]
+        : strokes
     if (live.length > 0) {
       // the stroke being dragged must not also appear at its old place
       const shown =
@@ -357,9 +370,19 @@ export function App(): React.JSX.Element {
       nodes,
       activeId: activeLayerId ?? '',
       docOps,
-      selection: null,
+      selection: regionRequest ? { ...regionRequest.rect } : null,
     }
-  }, [source, sourceSize, layers, activeLayerId, comparing, ops, effectiveOps, docOps])
+  }, [
+    source,
+    sourceSize,
+    layers,
+    activeLayerId,
+    comparing,
+    ops,
+    effectiveOps,
+    docOps,
+    regionRequest,
+  ])
   /** a small copy of the geometry-only picture, for the filter thumbnails */
   const thumbnail = useMemo<PixelImage | null>(() => {
     if (!source) return null
@@ -408,14 +431,27 @@ export function App(): React.JSX.Element {
     const ctx = layer.getContext('2d')
     if (!ctx) return
     ctx.clearRect(0, 0, layer.width, layer.height)
+    if (regionRect) {
+      paintRegionBox(ctx, layer, regionRect, docSize)
+      return
+    }
     if (cropBox) {
       paintCropBox(ctx, layer, cropBox, processed, docSize)
+      return
+    }
+    if (draftStroke && draftStroke.tool === 'paint' && draftStroke.paint === 'mask') {
+      // a mask stroke hides the layer where it paints: preview it as a dark veil
+      drawStroke(
+        ctx,
+        { ...draftStroke, paint: 'color', color: 'rgba(0, 0, 0, 0.55)', opacity: 1 },
+        processed ?? undefined,
+      )
       return
     }
     // paint drafts are rendered by the main pipeline (see effectiveOps), so the
     // overlay only ever carries the crop chrome here
     if (draftStroke && draftStroke.tool !== 'paint') drawStroke(ctx, draftStroke, processed)
-  }, [cropBox, draftStroke, docSize, processed])
+  }, [cropBox, draftStroke, docSize, processed, regionRect])
 
   // Test hook: the e2e probes read the mark stack to tell "placed twice" from
   // "moved"; it exposes no editing path the UI does not already have.
@@ -638,6 +674,74 @@ export function App(): React.JSX.Element {
     commitLayers(addNode(baked, layer, at < 0 ? undefined : at + 1), layer.id, '新建图层')
   }, [activeLayerId, bakeActiveLayer, commitLayers, sourceSize])
 
+  /**
+   * 拉框生图 result: paint the generated picture back through the document
+   * geometry into a fresh transparent layer above the layer the marquee was
+   * drawn on, so the object keeps its alpha and stays independently editable.
+   */
+  const applyRegionGeneration = useCallback(
+    async (image: RegionGeneratedImage): Promise<{ ok: boolean; error?: string }> => {
+      const request = regionRequest
+      if (!request) return { ok: false, error: '选区已失效，请重新拉框' }
+      const { rect, layerId } = request
+      const matrix = regionImageMatrix(sourceSize, docOps, rect)
+      if (!matrix) {
+        return { ok: false, error: '当前文档变换后的选区不在原图层范围内，请重新拉框' }
+      }
+      const baked = bakeActiveLayer()
+      const target = findNode(baked, layerId)
+      if (!target || target.kind !== 'raster') {
+        return { ok: false, error: '目标图层已不存在，请重新选择图层并拉框' }
+      }
+      if (target.locked !== 'none') {
+        return { ok: false, error: '「' + target.name + '」已锁定，无法放置生成物体' }
+      }
+      try {
+        const img = new Image()
+        await new Promise<void>((resolve, reject) => {
+          img.onload = () => resolve()
+          img.onerror = () => reject(new Error('生成图片无法解码'))
+          img.src = image.dataUrl
+        })
+        const canvas = blankCanvas(
+          Math.max(1, sourceSize.width),
+          Math.max(1, sourceSize.height),
+          '',
+        )
+        const ctx = canvas.getContext('2d')
+        if (!ctx) return { ok: false, error: '画布不可用' }
+        ctx.imageSmoothingEnabled = true
+        ctx.imageSmoothingQuality = 'high'
+        ctx.setTransform(matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5])
+        ctx.drawImage(img, 0, 0, rect.width, rect.height)
+        const snippet = image.prompt.replace(/\s+/g, ' ').trim().slice(0, 14) || '物品'
+        const layer = rasterLayer(canvas, sourceSize, 'AI物品 - ' + snippet, [
+          {
+            kind: 'generated',
+            prompt: image.prompt,
+            modelId: image.modelId,
+            rect: { ...rect },
+          },
+        ])
+        const at = baked.findIndex((node) => node.id === layerId)
+        commitLayers(
+          addNode(baked, layer, at < 0 ? undefined : at + 1),
+          layer.id,
+          image.matted ? '拉框生图（含抠图）' : '拉框生图',
+        )
+        regionDragRef.current = null
+        setRegionRequest(null)
+        setRegionRect(null)
+        setRegionTool(false)
+        setStatus(image.matted ? '已生成并抠图，已添加到新图层' : '已生成物品，已添加到新图层')
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+      }
+    },
+    [bakeActiveLayer, commitLayers, docOps, regionRequest, sourceSize],
+  )
+
   const addGroup = useCallback(() => {
     const baked = bakeActiveLayer()
     const group = groupLayer(`组 ${countLayers(baked) + 1}`)
@@ -662,6 +766,19 @@ export function App(): React.JSX.Element {
     const without = removeNode(baked, activeLayerId ?? '')
     const next = flattenLayers(without)[0] ?? null
     commitLayers(without, next?.id ?? null, '删除图层')
+  }, [activeLayerId, bakeActiveLayer, commitLayers])
+
+  /** drop the active layer's mask (offered from 操作 → 标记 → 内容 → 蒙版) */
+  const removeMask = useCallback(() => {
+    const baked = bakeActiveLayer()
+    const active = baked.find((node) => node.id === activeLayerId)
+    if (!active || active.kind !== 'raster' || !active.mask) return
+    const next = withoutMask(active)
+    commitLayers(
+      updateNode(baked, active.id, { mask: next.mask, editTarget: next.editTarget }),
+      active.id,
+      '删除蒙版',
+    )
   }, [activeLayerId, bakeActiveLayer, commitLayers])
 
   /** visible / locked / opacity / blend / name on any row, without touching the picture */
@@ -824,6 +941,10 @@ export function App(): React.JSX.Element {
     // a fresh canvas starts on the layers panel: that is where a document begins
     setSideTab('layers')
     setZoom(fitScale({ width: canvas.width, height: canvas.height }, measureStage(), 48))
+    regionDragRef.current = null
+    setRegionTool(false)
+    setRegionRect(null)
+    setRegionRequest(null)
   }, [])
 
   const load = useCallback(async (opened: Opened | null) => {
@@ -878,6 +999,10 @@ export function App(): React.JSX.Element {
     setStatus('')
     setExif(readExif(dataUrlBytes(opened.dataUrl)))
     setZoom(fitScale({ width: canvas.width, height: canvas.height }, measureStage(), 48))
+    regionDragRef.current = null
+    setRegionTool(false)
+    setRegionRect(null)
+    setRegionRequest(null)
   }, [])
 
   const measureStage = (): Size => {
@@ -1033,28 +1158,44 @@ export function App(): React.JSX.Element {
 
   const commitStroke = useCallback(
     (stroke: Stroke) => {
-      // painting into a mask changes what shows, not the picture: the stroke is
-      // rasterised onto the mask's alpha and never enters the op stack
-      const active = layers.find((node) => node.id === activeLayerId)
-      if (active && active.kind === 'raster' && editsMask(active)) {
-        const mask = active.mask!
+      // 操作 → 标记 → 内容 → 蒙版: paint into the active layer's mask (black/hide
+      // where the brush covers). It never enters the picture op stack, and the
+      // mask keeps its own undo snapshot.
+      if (stroke.tool === 'paint' && stroke.paint === 'mask') {
+        const active = layers.find((node) => node.id === activeLayerId)
+        if (!active || active.kind !== 'raster') {
+          setDraftStroke(null)
+          return
+        }
+        const baked = bakeActiveLayer()
+        const target = baked.find((node) => node.id === active.id)
+        if (!target || target.kind !== 'raster') {
+          setDraftStroke(null)
+          return
+        }
+        const mask = target.mask ?? withMask(target).mask!
         const canvas = document.createElement('canvas')
         canvas.width = mask.width
         canvas.height = mask.height
         const ctx = canvas.getContext('2d')
         if (!ctx) return
-        drawStroke(ctx, stroke, active.source)
+        drawStroke(ctx, stroke, target.source)
         const pixels = ctx.getImageData(0, 0, mask.width, mask.height).data
-        // the eraser takes coverage away; every other paint reveals
-        const reveals = stroke.paint !== 'erase'
         const alpha = maskAlphaFromCoverage(
           mask.width,
           mask.height,
           (x, y) => pixels[(y * mask.width + x) * 4 + 3]! > 0,
           mask.alpha,
-          reveals ? 255 : 0,
+          0,
         )
-        setLayers((current) => updateNode(current, active.id, { mask: { ...mask, alpha } }))
+        const nextLayers = updateNode(baked, target.id, {
+          mask: { ...mask, alpha, enabled: true },
+          editTarget: 'mask',
+        })
+        pushUndo(snapshot())
+        setRedoStack([])
+        setLayers(nextLayers)
+        committedRef.current = { ...committedRef.current, layers: nextLayers }
         pushHistory('蒙版标记')
         setDraftStroke(null)
         return
@@ -1065,7 +1206,7 @@ export function App(): React.JSX.Element {
       )
       setDraftStroke(null)
     },
-    [activeLayerId, commit, layers, pushHistory],
+    [activeLayerId, bakeActiveLayer, commit, layers, pushHistory, pushUndo, snapshot],
   )
 
   /** text metrics from a scratch context, for hit-testing placed text */
@@ -1116,13 +1257,105 @@ export function App(): React.JSX.Element {
     [docSize],
   )
 
+  /** drop the marquee, any drag in flight and the pending request */
+  const clearRegionSelection = useCallback(() => {
+    regionDragRef.current = null
+    setRegionTool(false)
+    setRegionRect(null)
+    setRegionRequest(null)
+  }, [])
+
+  /** layers-panel 「拉框生图」: arm the marquee, or disarm it when pressed again */
+  const startRegionTool = useCallback(() => {
+    if (!source) return
+    if (regionTool) {
+      clearRegionSelection()
+      setStatus('已取消拉框生图')
+      return
+    }
+    const node = activeLayerId ? findNode(layers, activeLayerId) : null
+    if (!node || node.kind !== 'raster') {
+      setStatus('先在「图层」里选一个可编辑的栅格图层')
+      return
+    }
+    if (node.locked !== 'none') {
+      setStatus('「' + node.name + '」已锁定，请先解锁再使用拉框生图')
+      return
+    }
+    if (docSize.width < REGION_MIN_SIDE || docSize.height < REGION_MIN_SIDE) {
+      setStatus('画布至少需要 ' + REGION_MIN_SIDE + '×' + REGION_MIN_SIDE + ' 像素')
+      return
+    }
+    clearRegionSelection()
+    setCropRect(null)
+    cropDragRef.current = null
+    setCropRatio(null)
+    setPicking(false)
+    setMarkTool('none')
+    draftRef.current = null
+    setDraftStroke(null)
+    setRegionTool(true)
+    setStatus('在画布上拖拽框选要生成的物品区域（Esc 取消）')
+  }, [
+    activeLayerId,
+    clearRegionSelection,
+    docSize.height,
+    docSize.width,
+    layers,
+    regionTool,
+    source,
+  ])
+
+  /**
+   * 标记 → 内容: choosing 蒙版 adds a white mask to the active layer when it
+   * has none and switches the brush to mask painting; other contents keep
+   * editing pixels.
+   */
+  const choosePaint = useCallback(
+    (next: MarkPaint): void => {
+      clearRegionSelection()
+      setMarkTool('paint')
+      if (next !== 'mask') {
+        setMarkPaint(next)
+        return
+      }
+      const active = activeLayerId ? findNode(layers, activeLayerId) : null
+      if (!active || active.kind !== 'raster') {
+        setStatus('先在「图层」里选一个图像图层，再画蒙版')
+        return
+      }
+      if (!editAllowed(active, 'alpha')) {
+        setStatus('「' + active.name + '」已锁定，请先解锁再画蒙版')
+        return
+      }
+      setMarkPaint('mask')
+      if (!active.mask) {
+        const baked = bakeActiveLayer()
+        const target = baked.find((node) => node.id === active.id)
+        if (!target || target.kind !== 'raster') return
+        const nextLayer = withMask(target)
+        commitLayers(
+          updateNode(baked, active.id, {
+            mask: nextLayer.mask,
+            editTarget: nextLayer.editTarget,
+          }),
+          active.id,
+          '添加蒙版',
+        )
+      }
+      setStatus('在画布上涂抹可以绘制蒙版（涂过的地方隐藏）')
+    },
+    [activeLayerId, bakeActiveLayer, clearRegionSelection, commitLayers, layers],
+  )
+
   /** 图像 panel → 裁剪: open the frame over the whole picture */
   const startCrop = useCallback(() => {
     if (!source) return
+    clearRegionSelection()
     setSideTab('mark')
     setCropRatio(null)
     setCropRect({ x: 0, y: 0, width: docSize.width, height: docSize.height })
-  }, [docSize, source])
+  }, [clearRegionSelection, docSize, source])
 
   const cancelCrop = useCallback(() => {
     setCropRect(null)
@@ -1177,7 +1410,10 @@ export function App(): React.JSX.Element {
     const list = await window.imageApi.aiModelStatus()
     setModelStates(
       Object.fromEntries(
-        list.map((status) => [status.id, { downloaded: status.downloaded, size: status.size }]),
+        list.map((status) => [
+          status.id,
+          { downloaded: status.downloaded, size: status.size, bundled: status.bundled === true },
+        ]),
       ),
     )
   }, [])
@@ -1364,6 +1600,23 @@ export function App(): React.JSX.Element {
         pickColorAt(event)
         return
       }
+      if (regionRequest) return
+      if (regionTool) {
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId)
+        } catch {
+          // synthetic pointers cannot be captured; the layer still gets the moves
+        }
+        const point = cropPoint(event)
+        const start = {
+          x: Math.min(docSize.width, Math.max(0, point.x)),
+          y: Math.min(docSize.height, Math.max(0, point.y)),
+        }
+        const raw = dragRegionRect(start, start, docSize)
+        regionDragRef.current = { start, rect: raw }
+        setRegionRect(raw)
+        return
+      }
       if (cropRect) {
         // cropping: the press grabs a handle, the inside (move), or starts a box
         try {
@@ -1391,7 +1644,8 @@ export function App(): React.JSX.Element {
       const point = markPoint(event)
       // a section that owns the canvas elsewhere (crop / cutout) disarms drawing
       if (markTool === 'none') return
-      if (!activeLayerEditable(markTool === 'paint' ? 'paint' : 'alpha')) return
+      if (!activeLayerEditable(markTool === 'paint' && markPaint !== 'mask' ? 'paint' : 'alpha'))
+        return
       if (markTool === 'sticker') {
         commitStroke(newStroke(point))
         return
@@ -1424,6 +1678,7 @@ export function App(): React.JSX.Element {
       cropRect,
       docSize,
       markPoint,
+      markPaint,
       markText,
       markTool,
       measureText,
@@ -1431,6 +1686,8 @@ export function App(): React.JSX.Element {
       pickColorAt,
       picking,
       processed,
+      regionRequest,
+      regionTool,
       source,
       strokes,
     ],
@@ -1438,6 +1695,14 @@ export function App(): React.JSX.Element {
 
   const onMarkMove = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>) => {
+      if (regionDragRef.current) {
+        const drag = regionDragRef.current
+        const point = cropPoint(event)
+        const rect = dragRegionRect(drag.start, point, docSize)
+        drag.rect = rect
+        setRegionRect(rect)
+        return
+      }
       if (cropRect) {
         const point = cropPoint(event)
         const drag = cropDragRef.current
@@ -1481,6 +1746,46 @@ export function App(): React.JSX.Element {
   )
 
   const onMarkUp = useCallback(() => {
+    if (regionDragRef.current) {
+      const drag = regionDragRef.current
+      regionDragRef.current = null
+      if (!regionTool || regionRequest) return
+      const result = finalizeRegion(drag.rect, docSize)
+      if (!result.rect) {
+        setRegionRect(null)
+        const reason: RegionRectReason | null = result.reason
+        setStatus(
+          reason === 'too-large'
+            ? '选区超过 2048×2048，请拉小一些'
+            : reason === 'canvas-too-small'
+              ? '画布至少需要 ' + REGION_MIN_SIDE + '×' + REGION_MIN_SIDE + ' 像素'
+              : '选区太小，请重新拉框',
+        )
+        return
+      }
+      const layerId = activeLayerId
+      const node = layerId ? findNode(layers, layerId) : null
+      if (!layerId || !node || node.kind !== 'raster' || node.locked !== 'none') {
+        setRegionRect(null)
+        setRegionTool(false)
+        setStatus(
+          !node || node.kind !== 'raster'
+            ? '先在「图层」里选一个可编辑的栅格图层'
+            : '「' + node.name + '」已锁定，无法放置生成物体',
+        )
+        return
+      }
+      if (!regionImageMatrix(sourceSize, docOps, result.rect)) {
+        setRegionRect(null)
+        setStatus('当前文档变换后的选区不在原图层范围内，请重新拉框')
+        return
+      }
+      setRegionRect(result.rect)
+      setRegionRequest({ rect: result.rect, layerId })
+      setRegionTool(false)
+      setStatus('调整参数后点击「生成」')
+      return
+    }
     if (cropRect) {
       cropDragRef.current = null
       return
@@ -1511,7 +1816,20 @@ export function App(): React.JSX.Element {
     draftRef.current = null
     if (stroke) commitStroke(stroke)
     else setDraftStroke(null)
-  }, [commitStroke, cropRect, pushHistory, pushUndo, strokes])
+  }, [
+    activeLayerId,
+    commitStroke,
+    cropRect,
+    docOps,
+    docSize,
+    layers,
+    pushHistory,
+    pushUndo,
+    regionRequest,
+    regionTool,
+    sourceSize,
+    strokes,
+  ])
 
   const undoStroke = useCallback(() => {
     if (strokes.length === 0) return
@@ -1576,6 +1894,18 @@ export function App(): React.JSX.Element {
     const onKey = (event: KeyboardEvent): void => {
       const mod = event.ctrlKey || event.metaKey
       const key = event.key.toLowerCase()
+      // the region dialog owns all keys while open; Escape is handled inside it
+      if (regionRequest) return
+      if (regionTool) {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          regionDragRef.current = null
+          setRegionTool(false)
+          setRegionRect(null)
+          setStatus('已取消拉框生图')
+        }
+        return
+      }
       if (mod && key === 'n') {
         event.preventDefault()
         setDialog('newCanvas')
@@ -1632,7 +1962,7 @@ export function App(): React.JSX.Element {
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('keyup', onKeyUp)
     }
-  }, [dialog, exportAs, fit, openFile, redo, undo])
+  }, [dialog, exportAs, fit, openFile, redo, regionRequest, regionTool, undo])
 
   const onWheel = (event: React.WheelEvent): void => {
     if (!event.ctrlKey && !event.metaKey) return
@@ -1642,6 +1972,7 @@ export function App(): React.JSX.Element {
 
   const onDrop = async (event: React.DragEvent): Promise<void> => {
     event.preventDefault()
+    if (regionRequest) return
     const dropped = event.dataTransfer.files[0]
     if (!dropped) return
     const path = window.imageApi?.pathForFile(dropped)
@@ -2157,7 +2488,9 @@ export function App(): React.JSX.Element {
    * or a crop frame is up. Tying it to a ribbon tab name meant opening the panel
    * from anywhere else left the picture undrawable.
    */
-  const markLayerActive = Boolean(source) && (sideTab === 'mark' || cropRect !== null || picking)
+  const markLayerActive =
+    Boolean(source) &&
+    (sideTab === 'mark' || cropRect !== null || picking || regionTool || regionRequest !== null)
   const groups = ribbonGroups(tab, context)
 
   return (
@@ -2387,7 +2720,6 @@ export function App(): React.JSX.Element {
               onDuplicate={duplicateLayer}
               onDelete={deleteLayer}
               onMergeDown={mergeDown}
-              onMergeVisible={mergeVisible}
               onFlatten={flattenImage}
               onUp={() =>
                 activeLayerId && setLayers((current) => moveNode(current, activeLayerId, 'up'))
@@ -2404,7 +2736,7 @@ export function App(): React.JSX.Element {
                 setLayers((current) => moveIntoGroup(current, id, group.id))
               }}
               onMoveOutOfGroup={(id) => setLayers((current) => moveOutOfGroup(current, id))}
-              onToggleMask={toggleMask}
+              onRegionGenerate={startRegionTool}
               onToggleCollapsed={(id) =>
                 setLayers((current) =>
                   updateNode(
@@ -2447,13 +2779,11 @@ export function App(): React.JSX.Element {
               shape={markShape}
               paint={markPaint}
               onShape={(next) => {
+                clearRegionSelection()
                 setMarkShape(next)
                 setMarkTool('paint')
               }}
-              onPaint={(next) => {
-                setMarkPaint(next)
-                setMarkTool('paint')
-              }}
+              onPaint={choosePaint}
               color={markColor}
               size={markSize}
               opacity={markOpacity}
@@ -2461,7 +2791,10 @@ export function App(): React.JSX.Element {
               strokes={strokes}
               sticker={markSticker}
               onSticker={setMarkSticker}
-              onTool={setMarkTool}
+              onTool={(tool) => {
+                clearRegionSelection()
+                setMarkTool(tool)
+              }}
               onColor={setMarkColor}
               onSize={setMarkSize}
               onOpacity={setMarkOpacity}
@@ -2492,7 +2825,10 @@ export function App(): React.JSX.Element {
               }}
               cutout={{
                 onCutoutColor: cutoutByColor,
-                onPick: () => setPicking(true),
+                onPick: () => {
+                  clearRegionSelection()
+                  setPicking(true)
+                },
                 pickedColor,
                 picking,
                 models: MODELS,
@@ -2506,6 +2842,13 @@ export function App(): React.JSX.Element {
                 onModelDownload: () => void downloadModel(),
                 onModelDelete: () => void deleteModel(),
                 onAiCutout: () => void aiCutout(),
+              }}
+              mask={{
+                hasMask:
+                  activeLayerId !== null &&
+                  findNode(layers, activeLayerId)?.kind === 'raster' &&
+                  Boolean((findNode(layers, activeLayerId) as RasterLayer).mask),
+                onRemove: removeMask,
               }}
             />
           )}
@@ -2634,6 +2977,21 @@ export function App(): React.JSX.Element {
         />
       )}
 
+      {regionRequest && (
+        <RegionGenerateDialog
+          rect={regionRequest.rect}
+          mattingReady={Boolean(modelStates[modelId]?.downloaded)}
+          mattingModelId={modelId}
+          onClose={() => {
+            regionDragRef.current = null
+            setRegionRequest(null)
+            setRegionRect(null)
+            setRegionTool(false)
+            setStatus('已取消拉框生图')
+          }}
+          onGenerated={applyRegionGeneration}
+        />
+      )}
     </div>
   )
 }

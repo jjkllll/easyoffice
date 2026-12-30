@@ -14,7 +14,7 @@ export function kindFromType(type: string): CloudProjectKind | 'other' {
   return KINDS.find((k) => type.startsWith(k)) ?? 'other'
 }
 
-export const GENSPARK_ORIGIN = 'https://www.genspark.ai'
+export const EASEOFFICE_ORIGIN = 'https://easyoffice.top'
 
 /** API ctime carries no timezone marker and is UTC; append Z before parsing */
 function ctimeToMs(ctime: string): number {
@@ -154,9 +154,9 @@ async function doSync(storePath: string, owner: string): Promise<CloudProjectsSn
   return snapshot
 }
 
-/** Only relative genspark paths may be opened externally (renderer input is untrusted). */
+/** Only relative easyoffice paths may be opened externally (renderer input is untrusted). */
 export function cloudProjectExternalUrl(projectUrl: unknown): string | null {
   if (typeof projectUrl !== 'string') return null
   if (!projectUrl.startsWith('/') || projectUrl.startsWith('//')) return null
-  return `${GENSPARK_ORIGIN}${projectUrl}`
+  return `${EASEOFFICE_ORIGIN}${projectUrl}`
 }

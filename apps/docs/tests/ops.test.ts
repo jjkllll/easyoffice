@@ -83,7 +83,7 @@ function fixtureDoc(): JsonNode[] {
         docxIndex: 0,
       },
     ),
-    para([text('GenSpark intro,'), text('GenSpark is great', [{ type: 'bold' }])], {
+    para([text('EasyOffice intro,'), text('EasyOffice is great', [{ type: 'bold' }])], {
       docxIndex: 1,
     }),
     heading([text('Risk Notes')], 2, { docxIndex: 2 }),
@@ -320,24 +320,24 @@ describe('findReplace', () => {
   it('replaces every occurrence and keeps marks', () => {
     const editor = createEditor(fixtureDoc())
     const outcome = executeOps(editor, [
-      { op: 'findReplace', find: 'GenSpark', replace: 'Genspark' },
+      { op: 'findReplace', find: 'EasyOffice', replace: 'EasyOffice' },
     ])
     expect(outcome.ok).toBe(true)
     expect(outcome.results[0].detail).toBe('Replaced 2 occurrence(s)')
     const block = editor.state.doc.child(1)
-    expect(block.textContent).toBe('Genspark intro,Genspark is great')
+    expect(block.textContent).toBe('EasyOffice intro,EasyOffice is great')
     const boldChild = block.child(block.childCount - 1)
     expect(boldChild.marks.some((m) => m.type.name === 'bold')).toBe(true)
   })
 
   it('matchCase: sensitive by default, insensitive when false', () => {
     const editor = createEditor(fixtureDoc())
-    const strict = executeOps(editor, [{ op: 'findReplace', find: 'genspark', replace: 'X' }])
+    const strict = executeOps(editor, [{ op: 'findReplace', find: 'easyoffice', replace: 'X' }])
     expect(strict.results[0].changed).toBe(0)
-    expect(editor.state.doc.child(1).textContent).toContain('GenSpark')
+    expect(editor.state.doc.child(1).textContent).toContain('EasyOffice')
 
     const loose = executeOps(editor, [
-      { op: 'findReplace', find: 'genspark', replace: 'X', matchCase: false },
+      { op: 'findReplace', find: 'easyoffice', replace: 'X', matchCase: false },
     ])
     expect(loose.results[0].detail).toBe('Replaced 2 occurrence(s)')
     expect(editor.state.doc.child(1).textContent).toBe('X intro,X is great')
@@ -414,10 +414,10 @@ describe('findReplace', () => {
 
   it('matches across runs case-insensitively', () => {
     const editor = createEditor([
-      para([text('GEN', [{ type: 'bold' }]), text('spark')], { docxIndex: 0 }),
+      para([text('EASY', [{ type: 'bold' }]), text('OFFICE')], { docxIndex: 0 }),
     ])
     const outcome = executeOps(editor, [
-      { op: 'findReplace', find: 'genspark', replace: 'X', matchCase: false },
+      { op: 'findReplace', find: 'easyoffice', replace: 'X', matchCase: false },
     ])
     expect(outcome.ok).toBe(true)
     expect(editor.state.doc.child(0).textContent).toBe('X')
@@ -465,13 +465,13 @@ describe('updateMatchedTextStyle', () => {
   it('merges docTextStyle attrs per match without wiping existing ones', () => {
     const editor = createEditor([
       para([
-        text('keep GenSpark styled', [{ type: 'docTextStyle', attrs: { sizeHalfPoints: 32 } }]),
+        text('keep EasyOffice styled', [{ type: 'docTextStyle', attrs: { sizeHalfPoints: 32 } }]),
       ]),
     ])
-    executeOps(editor, [{ op: 'setMatchedFont', text: 'GenSpark', color: 'FF0000' }])
+    executeOps(editor, [{ op: 'setMatchedFont', text: 'EasyOffice', color: 'FF0000' }])
     let styled: Record<string, unknown> | null = null
     editor.state.doc.child(0).forEach((child) => {
-      if (child.isText && child.text === 'GenSpark') {
+      if (child.isText && child.text === 'EasyOffice') {
         styled = child.marks.find((m) => m.type.name === 'docTextStyle')?.attrs ?? null
       }
     })
@@ -481,12 +481,12 @@ describe('updateMatchedTextStyle', () => {
   it('rejects invalid baselineOffset and malformed link like updateTextStyle does', () => {
     const editor = createEditor(fixtureDoc())
     const badBaseline = executeOps(editor, [
-      { op: 'setMatchedFont', text: 'GenSpark', baseline: 'MIDDLE' },
+      { op: 'setMatchedFont', text: 'EasyOffice', baseline: 'MIDDLE' },
     ] as never)
     expect(badBaseline.ok).toBe(false)
     expect(badBaseline.error).toContain('baseline')
     const badLink = executeOps(editor, [
-      { op: 'setMatchedFont', text: 'GenSpark', link: 'https://example.com' },
+      { op: 'setMatchedFont', text: 'EasyOffice', link: 'https://example.com' },
     ] as never)
     expect(badLink.ok).toBe(false)
     expect(badLink.error).toContain('link')
@@ -585,7 +585,7 @@ describe('envelope validation', () => {
     const editor = createEditor(fixtureDoc())
     const before = JSON.stringify(editor.getJSON())
     const outcome = executeOps(editor, [
-      { op: 'findReplace', find: 'GenSpark', replace: 'X' },
+      { op: 'findReplace', find: 'EasyOffice', replace: 'X' },
       { op: 'insertTable', rows: 2 },
     ])
     expect(outcome.ok).toBe(false)
@@ -606,7 +606,7 @@ describe('envelope validation', () => {
     const editor = createEditor(fixtureDoc())
     for (const scope of ['headers', ['document', 'comments']]) {
       const out = executeOps(editor, [
-        { op: 'findReplace', find: 'GenSpark', replace: 'X', target: { scope, blockIndexes: [0] } },
+        { op: 'findReplace', find: 'EasyOffice', replace: 'X', target: { scope, blockIndexes: [0] } },
       ])
       expect(out.ok).toBe(false)
       expect(out.error).toContain('is not available in this editor')
@@ -641,7 +641,7 @@ describe('transaction atomicity and aiChanged', () => {
     const before = JSON.stringify(editor.getJSON())
     const outcome = executeOps(editor, [
       { op: 'setFont', target: { nodeType: 'docHeading' }, color: 'FF0000' },
-      { op: 'findReplace', find: 'GenSpark', replace: 'Genspark' },
+      { op: 'findReplace', find: 'EasyOffice', replace: 'EasyOffice' },
       { op: 'deleteBlocks', target: { blockIndexes: [3] } },
     ])
     expect(outcome.ok).toBe(true)
@@ -864,7 +864,7 @@ describe('setImageProperties', () => {
 })
 
 describe('partial selection (character-precise scope)', () => {
-  // block 1 = 'GenSpark intro,' + bold 'GenSpark is great'; content starts at pos 21
+  // block 1 = 'EasyOffice intro,' + bold 'EasyOffice is great'; content starts at pos 21
   const BLOCK1_CONTENT = 21
   const styleOfText = (editor: Editor, blockIndex: number, needle: string) => {
     const block = editor.state.doc.child(blockIndex)
@@ -881,7 +881,7 @@ describe('partial selection (character-precise scope)', () => {
   it('updateTextStyle with scope selection styles only the selected characters', () => {
     const editor = createEditor(fixtureDoc())
     // 'is great' = offsets 24..32 of the block text
-    editor.commands.setTextSelection({ from: BLOCK1_CONTENT + 24, to: BLOCK1_CONTENT + 32 })
+    editor.commands.setTextSelection({ from: BLOCK1_CONTENT + 28, to: BLOCK1_CONTENT + 36 })
     const outcome = executeOps(editor, [
       { op: 'setFont', target: { scope: 'selection' }, color: 'FF0000' },
     ])
@@ -889,10 +889,10 @@ describe('partial selection (character-precise scope)', () => {
     expect(outcome.results[0]).toMatchObject({ matched: 1, changed: 1 })
     const block = editor.state.doc.child(1)
     expect(block.childCount).toBe(3)
-    expect(block.child(0).text).toBe('GenSpark intro,')
-    expect(block.child(1).text).toBe('GenSpark ')
-    expect(styleOfText(editor, 1, 'GenSpark intro,')).toBeNull()
-    expect(styleOfText(editor, 1, 'GenSpark ')).toBeNull()
+    expect(block.child(0).text).toBe('EasyOffice intro,')
+    expect(block.child(1).text).toBe('EasyOffice ')
+    expect(styleOfText(editor, 1, 'EasyOffice intro,')).toBeNull()
+    expect(styleOfText(editor, 1, 'EasyOffice ')).toBeNull()
     expect(styleOfText(editor, 1, 'is great')).toMatchObject({ color: 'FF0000' })
     // the bold of the enclosing run survives on the styled slice
     expect(block.child(2).marks.some((m) => m.type.name === 'bold')).toBe(true)
@@ -902,7 +902,7 @@ describe('partial selection (character-precise scope)', () => {
   it('boolean marks on a partial selection split the run at the selection edges', () => {
     const editor = createEditor(fixtureDoc())
     // 'intro' = offsets 9..14
-    editor.commands.setTextSelection({ from: BLOCK1_CONTENT + 9, to: BLOCK1_CONTENT + 14 })
+    editor.commands.setTextSelection({ from: BLOCK1_CONTENT + 11, to: BLOCK1_CONTENT + 16 })
     executeOps(editor, [{ op: 'setFont', target: { scope: 'selection' }, bold: true }])
     const block = editor.state.doc.child(1)
     expect(block.childCount).toBe(4)
@@ -914,7 +914,7 @@ describe('partial selection (character-precise scope)', () => {
 
   it('a caret (no range) keeps the whole-block behaviour', () => {
     const editor = createEditor(fixtureDoc())
-    editor.commands.setTextSelection(BLOCK1_CONTENT + 9)
+    editor.commands.setTextSelection(BLOCK1_CONTENT + 11)
     executeOps(editor, [{ op: 'setFont', target: { scope: 'selection' }, color: 'FF0000' }])
     const block = editor.state.doc.child(1)
     expect(block.childCount).toBe(2)
@@ -927,13 +927,13 @@ describe('partial selection (character-precise scope)', () => {
 
   it('paragraph-level commands ignore the character clip and format the whole block', () => {
     const editor = createEditor(fixtureDoc())
-    editor.commands.setTextSelection({ from: BLOCK1_CONTENT + 24, to: BLOCK1_CONTENT + 32 })
+    editor.commands.setTextSelection({ from: BLOCK1_CONTENT + 28, to: BLOCK1_CONTENT + 36 })
     const outcome = executeOps(editor, [
       { op: 'setParagraphFormat', target: { scope: 'selection' }, align: 'right' },
     ])
     expect(outcome.results[0].changed).toBe(1)
     expect(editor.state.doc.child(1).attrs.align).toBe('right')
-    expect(editor.state.doc.child(1).textContent).toBe('GenSpark intro,GenSpark is great')
+    expect(editor.state.doc.child(1).textContent).toBe('EasyOffice intro,EasyOffice is great')
   })
 
   it('a frozen selection with positions stays character-precise even after the live selection moved', () => {
@@ -947,12 +947,12 @@ describe('partial selection (character-precise scope)', () => {
       selection: {
         startIndex: 1,
         endIndex: 1,
-        from: BLOCK1_CONTENT + 24,
-        to: BLOCK1_CONTENT + 32,
+        from: BLOCK1_CONTENT + 28,
+        to: BLOCK1_CONTENT + 36,
       },
     })
     expect(styleOfText(editor, 1, 'is great')).toMatchObject({ color: 'FF0000' })
-    expect(styleOfText(editor, 1, 'GenSpark intro,')).toBeNull()
+    expect(styleOfText(editor, 1, 'EasyOffice intro,')).toBeNull()
     expect(styleOfText(editor, 3, 'Body paragraph')).toBeNull()
   })
 
@@ -961,34 +961,34 @@ describe('partial selection (character-precise scope)', () => {
     executeOps(editor, [{ op: 'setFont', target: { scope: 'selection' }, color: 'FF0000' }], {
       selection: { startIndex: 1, endIndex: 1 },
     })
-    expect(styleOfText(editor, 1, 'GenSpark intro,')).toMatchObject({ color: 'FF0000' })
-    expect(styleOfText(editor, 1, 'GenSpark is great')).toMatchObject({ color: 'FF0000' })
+    expect(styleOfText(editor, 1, 'EasyOffice intro,')).toMatchObject({ color: 'FF0000' })
+    expect(styleOfText(editor, 1, 'EasyOffice is great')).toMatchObject({ color: 'FF0000' })
   })
 
   it('replaceAllText scoped to a partial selection skips matches outside the selected span', () => {
     const editor = createEditor(fixtureDoc())
-    // select the second run 'GenSpark is great' (offsets 15..32)
-    editor.commands.setTextSelection({ from: BLOCK1_CONTENT + 15, to: BLOCK1_CONTENT + 32 })
+    // select the second run 'EasyOffice is great' (offsets 15..32)
+    editor.commands.setTextSelection({ from: BLOCK1_CONTENT + 17, to: BLOCK1_CONTENT + 36 })
     const outcome = executeOps(editor, [
-      { op: 'findReplace', find: 'GenSpark', replace: 'Acme', target: { scope: 'selection' } },
+      { op: 'findReplace', find: 'EasyOffice', replace: 'Acme', target: { scope: 'selection' } },
     ])
     expect(outcome.ok).toBe(true)
-    expect(editor.state.doc.child(1).textContent).toBe('GenSpark intro,Acme is great')
+    expect(editor.state.doc.child(1).textContent).toBe('EasyOffice intro,Acme is great')
   })
 
   it('updateMatchedTextStyle scoped to a partial selection styles only matches inside the span', () => {
     const editor = createEditor(fixtureDoc())
-    editor.commands.setTextSelection({ from: BLOCK1_CONTENT + 15, to: BLOCK1_CONTENT + 32 })
+    editor.commands.setTextSelection({ from: BLOCK1_CONTENT + 17, to: BLOCK1_CONTENT + 36 })
     executeOps(editor, [
-      { op: 'setMatchedFont', text: 'GenSpark', target: { scope: 'selection' }, italic: true },
+      { op: 'setMatchedFont', text: 'EasyOffice', target: { scope: 'selection' }, italic: true },
     ])
     const block = editor.state.doc.child(1)
     const italic: string[] = []
     block.forEach((child) => {
       if (child.marks.some((m) => m.type.name === 'italic')) italic.push(child.text ?? '')
     })
-    expect(italic).toEqual(['GenSpark'])
-    expect(block.child(0).text).toBe('GenSpark intro,')
+    expect(italic).toEqual(['EasyOffice'])
+    expect(block.child(0).text).toBe('EasyOffice intro,')
     expect(block.child(0).marks.some((m) => m.type.name === 'italic')).toBe(false)
   })
 })

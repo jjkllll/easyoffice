@@ -301,7 +301,7 @@ describe('writing the part into the package', () => {
       'xl/_rels/workbook.xml.rels':
         '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
         '<Relationship Id="rId9" Type="' +
-        'https://schemas.genspark.ai/easyoffice/2026/relationships/redactions' +
+        'https://schemas.easyoffice.top/easyoffice/2026/relationships/redactions' +
         '" Target="gxRedactions.json"/></Relationships>',
       '[Content_Types].xml':
         '<Types xmlns="x"><Override PartName="/xl/gxRedactions.json" ContentType="y"/>' +
@@ -313,6 +313,37 @@ describe('writing the part into the package', () => {
     expect(types).not.toContain('gxRedactions.json')
     // and the entries that were not ours are untouched
     expect(types).toContain('/xl/workbook.xml')
+  })
+
+  it('migrates the pre-rename relationship type and removes it when cleared', async () => {
+    const legacyType = 'https://schemas.genspark.ai/easyoffice/2026/relationships/redactions'
+    const legacyRel =
+      '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId9" Type="' +
+      legacyType +
+      '" Target="gxRedactions.json"/></Relationships>'
+    const pkg = fakePackage({
+      'xl/gxRedactions.json': serializeRedactionPart(STATES),
+      'xl/_rels/workbook.xml.rels': legacyRel,
+      '[Content_Types].xml':
+        '<Types xmlns="x"><Override PartName="/xl/gxRedactions.json" ContentType="y"/></Types>',
+    })
+    await applyRedactionPart(pkg, pkg.touched, STATES)
+    const rels = pkg.files.get('xl/_rels/workbook.xml.rels') ?? ''
+    expect(rels).not.toContain(legacyType)
+    expect(rels).toContain(
+      'https://schemas.easyoffice.top/easyoffice/2026/relationships/redactions',
+    )
+    expect(rels.match(/gxRedactions\.json/g)?.length ?? 0).toBe(1)
+
+    const cleared = fakePackage({
+      'xl/gxRedactions.json': serializeRedactionPart(STATES),
+      'xl/_rels/workbook.xml.rels': legacyRel,
+      '[Content_Types].xml':
+        '<Types xmlns="x"><Override PartName="/xl/gxRedactions.json" ContentType="y"/></Types>',
+    })
+    await applyRedactionPart(cleared, cleared.touched, [])
+    expect(cleared.files.get('xl/_rels/workbook.xml.rels')).not.toContain('gxRedactions')
   })
 
   it('leaves a workbook with nothing withheld untouched', () => {

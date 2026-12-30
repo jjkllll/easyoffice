@@ -50,7 +50,7 @@ const SIZE_NAMES: Record<string, number> = {
   小六: 6.5,
 }
 
-const FONT_NAMES = [
+export const FONT_NAMES = [
   '宋体',
   '黑体',
   '楷体',
@@ -157,10 +157,12 @@ export function resolveDocsSkill(
       if (off.test(intent)) style[field] = false
       else if (on.test(intent)) style[field] = true
     }
-    flag('bold', /加粗|粗体|\bbold\b/i, /(?:取消|去掉|不要|清除|不加)\s*(?:加粗|粗体)|\bunbold\b/i)
-    flag('italic', /斜体|\bitalic\b/i, /(?:取消|去掉|不要|清除|不)\s*斜体|\bunitalic\b/i)
-    flag('underline', /下划线|\bunderline\b/i, /(?:取消|去掉|不要|清除)\s*下划线/i)
-    flag('strike', /删除线|\bstrike\b/i, /(?:取消|去掉|不要|清除)\s*删除线/i)
+    // Allow a short target between the removal verb and the style, e.g.
+    // "取消标题加粗". The off branch is checked before the on branch.
+    flag('bold', /加粗|粗体|\bbold\b/i, /(?:取消|去掉|不要|清除|不加)[^，。；;]{0,8}(?:加粗|粗体)|\bunbold\b/i)
+    flag('italic', /斜体|\bitalic\b/i, /(?:取消|去掉|不要|清除|不)[^，。；;]{0,8}斜体|\bunitalic\b/i)
+    flag('underline', /下划线|\bunderline\b/i, /(?:取消|去掉|不要|清除)[^，。；;]{0,8}下划线/i)
+    flag('strike', /删除线|\bstrike\b/i, /(?:取消|去掉|不要|清除)[^，。；;]{0,8}删除线/i)
     if (/恢复(?:默认|自动)?(?:颜色)?|取消颜色|清除颜色|自动颜色/.test(intent)) {
       style.color = null
     } else {

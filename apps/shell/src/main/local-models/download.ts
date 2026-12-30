@@ -19,8 +19,9 @@ import {
   type DownloadSource,
   type ModelSpec,
   type SourceProbe,
-} from '../../../../../packages/local-models/src'
+} from '@easyoffice/local-models'
 import { downloadResumable } from '../resumable-download'
+import { sampleDownloadSpeed } from '../download-routes'
 import { activeLlmCatalog, cloudModelUrls } from './cloud-catalog'
 
 /**
@@ -68,6 +69,12 @@ export function llmModelsRoot(): string {
 export function imageModelsRoot(): string {
   const custom = modelsDirConfig()
   return custom ? join(custom, 'image') : join(app.getPath('userData'), 'models', 'image')
+}
+
+/** video models root, or the folder the user chose instead (the same override as the LLM models). */
+export function videoModelsRoot(): string {
+  const custom = modelsDirConfig()
+  return custom ? join(custom, 'video') : join(app.getPath('userData'), 'models', 'video')
 }
 
 /** Persist a new model root; existing models are not moved (they stay importable). */
@@ -206,6 +213,24 @@ export async function probeSources(spec: ModelSpec | undefined): Promise<SourceP
   return { modelscope, huggingface }
 }
 
+/** Order URLs by measured throughput; failed probes are dropped unless none answered. */
+async function rankUrlsBySpeed(rawUrls: string[]): Promise<string[]> {
+  const urls = Array.from(new Set(rawUrls.filter(Boolean)))
+  if (urls.length <= 1) return urls
+  const probed = await Promise.all(
+    urls.map(async (url) => ({ url, speed: await sampleDownloadSpeed(url).catch(() => 0) })),
+  )
+  const reachable = probed.filter((item) => item.speed > 0)
+  if (reachable.length === 0) return urls
+  return reachable.sort((a, b) => b.speed - a.speed).map((item) => item.url)
+}
+
+/** Domestic mirror for a HuggingFace resolve URL, or null when it is not an HF URL. */
+function hfMirrorUrl(url: string): string | null {
+  const base = 'https://huggingface.co/'
+  return url.startsWith(base) ? 'https://hf-mirror.com/' + url.slice(base.length) : null
+}
+
 export interface InstallOptions {
   source: DownloadSource
   mirrorBase: string
@@ -245,20 +270,62 @@ export async function installModel(spec: ModelSpec, options: InstallOptions): Pr
   let source: DownloadSource
   let files: Array<{ file: string; url: string; alternatives?: string[] }>
   if (cloudUrls.length > 0) {
-    const ranked = await Promise.all(
-      cloudUrls.map(async (url) => ({
-        url,
-        latency: (await latency(url)) ?? Number.POSITIVE_INFINITY,
-      })),
-    )
-    ranked.sort((a, b) => a.latency - b.latency)
-    const ordered = ranked.map((item) => item.url)
+    // Cloud catalogue carries 2 domestic + 2 international URLs; rank them by
+    // measured throughput so domestic networks pick the fastest CN route and
+    // foreign networks pick the fastest international route.
+    const ordered = await rankUrlsBySpeed(cloudUrls)
     const localFile =
       spec.sources?.huggingface?.files?.[0] ??
       spec.sources?.modelscope?.files?.[0] ??
       `${spec.id}.gguf`
     source = ordered[0]!.includes('modelscope.cn') ? 'modelscope' : 'huggingface'
     files = [{ file: localFile, url: ordered[0]!, alternatives: ordered.slice(1) }]
+  } else if (options.source === 'auto') {
+    // Built-in catalogue with auto source: probe ModelScope, HuggingFace and
+    // the domestic hf-mirror for the first file, then use the fastest route
+    // with the other routes kept as fallbacks.
+    const sets: Array<{
+      source: 'modelscope' | 'huggingface'
+      files: Array<{ file: string; url: string }>
+    }> = []
+    for (const kind of ['modelscope', 'huggingface'] as const) {
+      const urls = modelFileUrls(spec, kind)
+      if (urls.length === 0) continue
+      sets.push({ source: kind, files: urls })
+      if (kind === 'huggingface') {
+        const mirrored = urls.map((entry) => ({
+          file: entry.file,
+          url: hfMirrorUrl(entry.url) ?? '',
+        }))
+        if (mirrored.every((entry) => entry.url))
+          sets.push({ source: 'huggingface', files: mirrored })
+      }
+    }
+    if (sets.length === 0) {
+      source = 'huggingface'
+      files = []
+    } else {
+      const probed = await Promise.all(
+        sets.map(async (set) => ({
+          set,
+          speed: await sampleDownloadSpeed(set.files[0]!.url).catch(() => 0),
+        })),
+      )
+      const reachable = probed.filter((item) => item.speed > 0)
+      const orderedSets = (reachable.length > 0 ? reachable : probed)
+        .sort((a, b) => b.speed - a.speed)
+        .map((item) => item.set)
+      const primary = orderedSets[0]!
+      const others = orderedSets.slice(1)
+      source = primary.source
+      files = primary.files.map((entry, index) => ({
+        file: entry.file,
+        url: entry.url,
+        alternatives: others
+          .map((other) => other.files[index]?.url)
+          .filter((url): url is string => Boolean(url) && url !== entry.url),
+      }))
+    }
   } else {
     const probe = await probeSources(spec)
     source = chooseSource(options.source, probe, {

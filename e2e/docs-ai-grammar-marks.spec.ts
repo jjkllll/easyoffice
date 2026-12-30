@@ -380,7 +380,7 @@ test('without an AI provider the dialog says grammar was not checked and spellin
   const docPath = join(dir, 'spelling.docx')
   writeFileSync(docPath, await docxWith(para('They is going to recieve the parcel.')))
   mkdirSync(userDataDir)
-  // a home of its own: the machine's Genspark login must not stand in for "no provider"
+  // a home of its own: the machine's EasyOffice login must not stand in for "no provider"
   const launched = await launchShell({
     userDataDir,
     onboardingSeen: true,

@@ -97,7 +97,8 @@ export function parseMacDisplays(
     }
     const vram = String(r.spdisplays_vram ?? '')
     const m = /([\d.]+)\s*(MB|GB)/i.exec(vram)
-    const sizeGB = m ? Number(m[1]) / (m[2].toUpperCase() === 'MB' ? 1024 : 1) : 0
+    const mbOrGb = m?.[2]
+    const sizeGB = m?.[1] !== undefined && mbOrGb ? Number(m[1]) / (mbOrGb.toUpperCase() === 'MB' ? 1024 : 1) : 0
     gpus.push({
       name,
       vendor: /amd|radeon/i.test(name) ? 'amd' : /intel/i.test(name) ? 'intel' : 'unknown',

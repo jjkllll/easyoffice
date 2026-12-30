@@ -4,7 +4,7 @@ import { resolveNamingProvider } from '../src/main/ai-naming-provider'
 /**
  * The naming service used to resolve its provider on its own: a hardcoded list
  * of three ids, and the key read out of the settings file. That list did not
- * know every provider the build can talk to, and it never saw the Genspark
+ * know every provider the build can talk to, and it never saw the EasyOffice
  * key — which lives in the login state, not in the file — so for the default
  * account the call failed and the feature quietly did nothing.
  *
@@ -18,7 +18,7 @@ describe('resolveNamingProvider', () => {
     expect(resolveNamingProvider({}, 'gsk-live-key')).toBeNull()
   })
 
-  it('declines when Genspark is selected and nobody is signed in', () => {
+  it('declines when EasyOffice is selected and nobody is signed in', () => {
     expect(resolveNamingProvider({}, '')).toBeNull()
   })
 

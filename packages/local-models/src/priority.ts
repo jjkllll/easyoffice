@@ -3,7 +3,7 @@
  * tested without a settings file, an AI process or a window.
  *
  * The rule that makes "local first" safe: it only takes over the *unconfigured*
- * default (the built-in Genspark entry, i.e. the user never picked a BYOK
+ * default (the built-in EasyOffice entry, i.e. the user never picked a BYOK
  * provider). A user who explicitly saved Claude/OpenAI/DeepSeek keeps it — an
  * upgrade must never silently move someone's chats onto a local model.
  */
@@ -48,8 +48,8 @@ export function resolveProvider(choice: ProviderChoice): string | null {
       return null
     case 'local-first':
       if (!ready) return null
-      // genspark is the built-in default: it is what an unconfigured install has
-      return saved === 'genspark' ? 'custom' : null
+      // easyoffice is the built-in default: it is what an unconfigured install has
+      return saved === 'easyoffice' ? 'custom' : null
     case 'local-only':
       return ready ? 'custom' : null
     default:

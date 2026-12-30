@@ -3432,6 +3432,19 @@ function RibbonInner({
                   </span>
                   <span>{t('aiMindMapBtn')}</span>
                 </button>
+                <button
+                  className="rb-big ai-entry"
+                  disabled={docEmpty}
+                  data-tip={t('aiMeetingBtn')}
+                  onClick={() => runCommand('ai-meeting-minutes')}
+                >
+                  <span className="rb-big-icon">
+                    <span className="ai-feature-icon" aria-hidden="true">
+                      🎙
+                    </span>
+                  </span>
+                  <span>{t('aiMeetingBtn')}</span>
+                </button>
               </div>
               <div className="ribbon-group-label">EasyOffice AI</div>
             </div>

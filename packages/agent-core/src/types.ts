@@ -1,3 +1,5 @@
+import type { PromptPlan } from './prompt-plan'
+
 /** JSON-Schema described tool exposed to the model */
 export interface AgentToolDef {
   name: string
@@ -115,6 +117,8 @@ export interface PreRouteExecution {
   toolName?: string
   /** app snapshot captured right before the mutation, for one-click rollback */
   snapshotBefore?: unknown
+  /** prompt plan answered by the same decision-model call (when available) */
+  plan?: PromptPlan | null
 }
 
 /** outcome of one tool execution */

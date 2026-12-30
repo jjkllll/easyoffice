@@ -5,7 +5,7 @@
  * Gemini native output / Imagen predict, DashScope multimodal-generation
  * (Qwen-Image) and MiniMax image_generation. Understanding speaks two: OpenAI
  * chat completions (video via a video_url part where the vendor accepts one)
- * and Gemini generateContent (inline or Files API). Genspark is not here — its
+ * and Gemini generateContent (inline or Files API). EasyOffice is not here — its
  * tools go through the gsk CLI in @easyoffice/ai-search.
  */
 
@@ -34,6 +34,12 @@ export interface GenerateImageInput {
   prompt: string
   /** 1:1 | 4:3 | 16:9 | 9:16 | 3:4 | 2:3 | 3:2 | auto (vendors get their nearest supported value) */
   aspectRatio?: string | undefined
+  /** pixel dimensions WIDTHxHEIGHT for providers that accept an explicit output size */
+  size?: string | undefined
+  /** output resolution tier (1K/2K/4K) for providers that accept a keyword size */
+  imageSize?: string | undefined
+  /** public file URLs for the EasyOffice preset server reference placeholders */
+  referenceUrls?: string[] | undefined
   /** images to edit / draw from */
   references?: MediaBlob[] | undefined
   /** ask for real PNG alpha where the API has a control for it (gpt-image background=transparent);
@@ -46,7 +52,7 @@ export interface AnalyzeMediaInput {
   requirements: string
 }
 
-export type ByokMediaProviderId = Exclude<AiMediaProviderId, 'genspark'>
+export type ByokMediaProviderId = Exclude<AiMediaProviderId, 'easyoffice'>
 
 /** image generation can take minutes on the large models */
 const GENERATE_TIMEOUT_MS = 600_000
@@ -121,6 +127,15 @@ function dataUrl(blob: MediaBlob): string {
   return `data:${blob.mime};base64,${bytesToBase64(blob.bytes)}`
 }
 
+function looksLikeSvgMarkup(bytes: Uint8Array): boolean {
+  try {
+    const head = new TextDecoder('utf-8').decode(bytes.subarray(0, 1024)).trimStart()
+    return /^(?:<\?xml[^>]*>\s*)?(?:(?:<!--[\s\S]*?-->\s*)*)<svg(?:\s|>)/i.test(head)
+  } catch {
+    return false
+  }
+}
+
 /** Image bytes declare their own format; vendors' declared mime is a fallback only */
 export function sniffImageMime(bytes: Uint8Array, fallback = 'image/png'): string {
   if (bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e) {
@@ -139,6 +154,7 @@ export function sniffImageMime(bytes: Uint8Array, fallback = 'image/png'): strin
   ) {
     return 'image/webp'
   }
+  if (looksLikeSvgMarkup(bytes)) return 'image/svg+xml'
   return fallback
 }
 
@@ -306,7 +322,10 @@ async function generateImageOpenAi(
 ): Promise<MediaBlob> {
   const base = openAiBase(provider, config)
   const style = openAiImagesStyle(provider)
-  const size = style.size(input.aspectRatio)
+  // custom OpenAI-compatible endpoints may accept an explicit WxH; the named
+  // vendors all have a fixed grid in style.size
+  const customSize = provider === 'custom' && input.size && /^\d+x\d+$/.test(input.size)
+  const size = customSize ? input.size : style.size(input.aspectRatio)
   const refs = input.references ?? []
   // `background` exists only on the gpt-image family; dall-e-3 and lookalike vendors 400 on it
   const transparent = input.transparent && /gpt-image/i.test(model)
@@ -525,7 +544,7 @@ async function analyzeMediaOpenAi(
       throw new Error(
         `${meta.label} cannot analyze ${m.name ?? m.mime} (${m.mime}) here; ${
           meta.videoAnalysis ? 'audio' : 'video and audio'
-        } analysis needs Gemini or Genspark.`,
+        } analysis needs Gemini or EasyOffice.`,
       )
     }
   }
@@ -583,6 +602,10 @@ async function generateImageGemini(
   const base = geminiBase(config)
   const aspectRatio =
     input.aspectRatio && GEMINI_ASPECT_RATIOS.has(input.aspectRatio) ? input.aspectRatio : undefined
+  const imageSize =
+    input.imageSize === '1K' || input.imageSize === '2K' || input.imageSize === '4K'
+      ? input.imageSize
+      : undefined
   if (model.startsWith('imagen-')) {
     const resp = await aiFetch(endpointUrl(base, `/models/${model}:predict`), {
       method: 'POST',
@@ -618,7 +641,14 @@ async function generateImageGemini(
       ],
       generationConfig: {
         responseModalities: ['TEXT', 'IMAGE'],
-        ...(aspectRatio ? { imageConfig: { aspectRatio } } : {}),
+        ...(aspectRatio || imageSize
+          ? {
+              imageConfig: {
+                ...(aspectRatio ? { aspectRatio } : {}),
+                ...(imageSize ? { imageSize } : {}),
+              },
+            }
+          : {}),
       },
     }),
     signal,
@@ -879,14 +909,17 @@ function bflPollSleep(guard: AbortSignal, ms: number): Promise<void> {
 
 /** FLUX.2 Pro / FLUX 1.1 take width/height (256..1440, multiples of 32),
  *  not aspect_ratio; map the UI ratio onto a 1024-long box. */
-function bflDimensions(aspectRatio: string): { width: number; height: number } | null {
+function bflDimensions(
+  aspectRatio: string,
+  requestedLong?: number,
+): { width: number; height: number } | null {
   const match = /^(\d+):(\d+)$/.exec(aspectRatio)
   if (!match) return null
   const ratioW = Number(match[1])
   const ratioH = Number(match[2])
   if (!(ratioW > 0) || !(ratioH > 0)) return null
-  const long = 1024
-  const round32 = (n: number): number => Math.max(256, Math.round(n / 32) * 32)
+  const long = Math.min(1440, Math.max(256, Math.round((requestedLong ?? 1024) / 32) * 32))
+  const round32 = (n: number): number => Math.min(1440, Math.max(256, Math.round(n / 32) * 32))
   return ratioW >= ratioH
     ? { width: long, height: round32((long * ratioH) / ratioW) }
     : { width: round32((long * ratioW) / ratioH), height: long }
@@ -915,7 +948,13 @@ async function generateImageBfl(
     if (model === 'flux-3-image') {
       body.aspect_ratio = input.aspectRatio
     } else {
-      const dimensions = bflDimensions(input.aspectRatio)
+      const requestedLong = input.size
+        ? Math.max(...input.size.split('x').map(Number).filter(Number.isFinite))
+        : undefined
+      const dimensions = bflDimensions(
+        input.aspectRatio,
+        Number.isFinite(requestedLong) && requestedLong ? requestedLong : undefined,
+      )
       if (dimensions) Object.assign(body, dimensions)
     }
   }
@@ -985,6 +1024,183 @@ function requireBaseUrl(meta: AiMediaProviderMeta, config: AiMediaProviderConfig
   }
 }
 
+async function generateImageEasyOfficeServer(
+  config: AiMediaProviderConfig,
+  model: string,
+  input: GenerateImageInput,
+  signal: AbortSignal,
+): Promise<MediaBlob> {
+  const base = trimSlash(config.baseUrl || '')
+  if (!base) throw new Error('EasyOffice 服务器图片模型需要先登录 EasyOffice 账号')
+  if (!config.apiKey) throw new Error('请先登录 EasyOffice 账号')
+  const referenceUrls = (input.referenceUrls ?? []).filter((url) => /^https?:\/\//i.test(url))
+  const legacyReferenceImage =
+    referenceUrls.length === 0 && input.references?.length
+      ? dataUrl(input.references[0]!)
+      : undefined
+  let res: Response
+  try {
+    res = await fetch(`${base}/api/ai/images/generate`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        Authorization: `Bearer ${config.apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        prompt: input.prompt,
+        count: 1,
+        ...(input.aspectRatio ? { aspectRatio: input.aspectRatio } : {}),
+        ...(input.size ? { size: input.size } : {}),
+        ...(referenceUrls.length ? { referenceUrls } : {}),
+        ...(legacyReferenceImage ? { referenceImage: legacyReferenceImage } : {}),
+      }),
+      signal,
+    })
+  } catch (err) {
+    throw new Error(
+      `EasyOffice 服务器请求失败：${err instanceof Error ? err.message : String(err)}`,
+      { cause: err },
+    )
+  }
+  let payload: Record<string, unknown> = {}
+  try {
+    payload = (await res.json()) as Record<string, unknown>
+  } catch {
+    // fall through to error below
+  }
+  if (!res.ok) {
+    const error = payload.error as { message?: unknown } | undefined
+    throw new Error(
+      typeof error?.message === 'string' && error.message
+        ? error.message
+        : `EasyOffice 服务器图片生成失败（HTTP ${res.status}）`,
+    )
+  }
+  if (payload.status === 'error') {
+    throw new Error(
+      typeof payload.message === 'string' && payload.message
+        ? payload.message
+        : 'EasyOffice 服务器图片生成失败',
+    )
+  }
+  const images = Array.isArray(payload.images) ? payload.images : []
+  const first = images[0]
+  if (first && typeof first === 'object') {
+    return easyOfficeImageRecordToBlob(
+      first as { b64?: unknown; mime?: unknown; url?: unknown },
+      signal,
+    )
+  }
+  const jobId = typeof payload.jobId === 'string' ? payload.jobId.trim() : ''
+  if (jobId) return waitForEasyOfficeImageJob(base, config.apiKey, jobId, signal)
+  throw new Error('EasyOffice 服务器未返回图片')
+}
+
+async function easyOfficeImageRecordToBlob(
+  record: { b64?: unknown; mime?: unknown; url?: unknown },
+  signal: AbortSignal,
+): Promise<MediaBlob> {
+  const declaredMime = typeof record.mime === 'string' && record.mime ? record.mime : undefined
+  if (typeof record.b64 === 'string' && record.b64) {
+    const bytes = base64ToBytes(record.b64)
+    return { bytes, mime: sniffImageMime(bytes, declaredMime ?? 'image/png') }
+  }
+  if (typeof record.url === 'string' && record.url) {
+    let url: URL
+    try {
+      url = new URL(record.url)
+    } catch {
+      throw new Error('EasyOffice 服务器返回的图片地址无效')
+    }
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+      throw new Error('EasyOffice 服务器返回的图片地址不受支持')
+    }
+    const imageRes = await fetch(url, { signal })
+    if (!imageRes.ok) throw new Error(`下载生成的图片失败（HTTP ${imageRes.status}）`)
+    const length = Number(imageRes.headers.get('content-length') ?? 0)
+    if (length > 40 * 1024 * 1024) throw new Error('生成的图片过大')
+    const bytes = new Uint8Array(await imageRes.arrayBuffer())
+    if (bytes.byteLength > 40 * 1024 * 1024) throw new Error('生成的图片过大')
+    const contentType = (imageRes.headers.get('content-type') ?? '').toLowerCase()
+    return {
+      bytes,
+      mime: sniffImageMime(bytes, declaredMime ?? (contentType || 'image/png')),
+    }
+  }
+  throw new Error('EasyOffice 服务器返回的图片缺少数据')
+}
+
+async function waitForEasyOfficeImageJob(
+  base: string,
+  apiKey: string,
+  jobId: string,
+  signal: AbortSignal,
+): Promise<MediaBlob> {
+  const deadline = Date.now() + GENERATE_TIMEOUT_MS
+  for (;;) {
+    if (signal.aborted) throw new Error('等待图片生成结果已取消或超时')
+    let res: Response
+    try {
+      res = await fetch(`${base}/api/ai/images/jobs/${encodeURIComponent(jobId)}`, {
+        headers: { Authorization: `Bearer ${apiKey}` },
+        signal,
+      })
+    } catch (err) {
+      if (signal.aborted) throw new Error('等待图片生成结果已取消或超时', { cause: err })
+      throw new Error(
+        `查询 EasyOffice 图片任务失败：${err instanceof Error ? err.message : String(err)}`,
+        { cause: err },
+      )
+    }
+    let payload: Record<string, unknown> = {}
+    try {
+      payload = (await res.json()) as Record<string, unknown>
+    } catch {
+      // fall through to status handling
+    }
+    if (!res.ok) {
+      const error = payload.error as { message?: unknown } | undefined
+      throw new Error(
+        typeof error?.message === 'string' && error.message
+          ? error.message
+          : `查询 EasyOffice 图片任务失败（HTTP ${res.status}）`,
+      )
+    }
+    const status = typeof payload.status === 'string' ? payload.status : ''
+    if (status === 'done') {
+      const images = Array.isArray(payload.images) ? payload.images : []
+      const first = images[0]
+      if (!first || typeof first !== 'object') {
+        throw new Error('EasyOffice 服务器图片任务完成但没有返回图片')
+      }
+      return easyOfficeImageRecordToBlob(
+        first as { b64?: unknown; mime?: unknown; url?: unknown },
+        signal,
+      )
+    }
+    if (status === 'error') {
+      throw new Error(
+        typeof payload.message === 'string' && payload.message
+          ? payload.message
+          : 'EasyOffice 服务器图片生成失败',
+      )
+    }
+    if (Date.now() > deadline) throw new Error('等待图片生成结果超时')
+    await new Promise<void>((resolve, reject) => {
+      const onAbort = (): void => {
+        clearTimeout(timer)
+        reject(new Error('等待图片生成结果已取消或超时'))
+      }
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', onAbort)
+        resolve()
+      }, 1_500)
+      signal.addEventListener('abort', onAbort, { once: true })
+    })
+  }
+}
+
 export async function generateImageWithProvider(
   provider: ByokMediaProviderId,
   config: AiMediaProviderConfig,
@@ -1011,6 +1227,8 @@ export async function generateImageWithProvider(
       return generateImageMai(config, model, input, guard)
     case 'openai-images':
       return generateImageOpenAi(provider, config, model, input, guard)
+    case 'easyoffice-server':
+      return generateImageEasyOfficeServer(config, model, input, guard)
   }
 }
 

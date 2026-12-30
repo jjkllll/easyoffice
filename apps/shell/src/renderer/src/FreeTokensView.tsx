@@ -93,6 +93,7 @@ export function FreeTokensView(): React.JSX.Element {
     for (const item of status?.providers ?? []) map.set(item.providerId, item)
     return map
   }, [status])
+  const selectedPool = selectedProvider ? poolByProvider.get(selectedProvider.id) : undefined
 
   const showMessage = (text: string, error = false) => setMessage({ text, error })
 
@@ -129,6 +130,25 @@ export function FreeTokensView(): React.JSX.Element {
     }
   }
 
+  const saveKeyOnly = async (provider: FreeTokenProvider) => {
+    const key = apiKey.trim()
+    if (!key) {
+      showMessage('请先把从官网复制的密钥粘贴到这里', true)
+      return
+    }
+    setBusy(true)
+    setMessage({ text: '正在保存密钥…', error: false })
+    try {
+      const result = await window.aiOffice.saveFreeTokenKeyOnly(provider.id, key)
+      if (result.status) setStatus(result.status)
+      showMessage(result.message, !result.ok)
+    } catch (err) {
+      showMessage(`保存失败：${String((err as Error)?.message ?? err)}`, true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const removeKey = async (provider: FreeTokenProvider) => {
     if (!window.confirm(`确定移除「${provider.name}」的密钥？移除后自动路由不再使用它。`)) return
     setBusy(true)
@@ -156,7 +176,9 @@ export function FreeTokensView(): React.JSX.Element {
     }
   }
 
-  const connectedCount = status?.providers.length ?? 0
+  const connectedCount = (status?.providers ?? []).filter(
+    (entry) => entry.verified !== false,
+  ).length
   const sourceLabel =
     snapshot?.source === 'network'
       ? '已从官网更新'
@@ -270,7 +292,11 @@ export function FreeTokensView(): React.JSX.Element {
                             )
                           ) : null}
                           {pooled ? (
-                            <span className="free-token-badge ok">已接入 {pooled.keyHint}</span>
+                            pooled.verified === false ? (
+                              <span className="free-token-badge">已保存（未验证）</span>
+                            ) : (
+                              <span className="free-token-badge ok">已接入 {pooled.keyHint}</span>
+                            )
                           ) : (
                             <span className="free-token-badge">未接入</span>
                           )}
@@ -358,9 +384,9 @@ export function FreeTokensView(): React.JSX.Element {
                 ) : null}
 
                 <div className="free-token-connect">
-                  {poolByProvider.get(selectedProvider.id) ? (
+                  {selectedPool && selectedPool.verified !== false ? (
                     <div className="free-token-connected">
-                      <span>已接入（{poolByProvider.get(selectedProvider.id)?.keyHint}）</span>
+                      <span>已接入（{selectedPool.keyHint}）</span>
                       <button
                         type="button"
                         className="free-token-btn danger"
@@ -372,6 +398,19 @@ export function FreeTokensView(): React.JSX.Element {
                     </div>
                   ) : (
                     <>
+                      {selectedPool && (
+                        <div className="free-token-connected">
+                          <span>已保存到本地（未验证：{selectedPool.keyHint}）</span>
+                          <button
+                            type="button"
+                            className="free-token-btn danger"
+                            disabled={busy}
+                            onClick={() => void removeKey(selectedProvider)}
+                          >
+                            移除
+                          </button>
+                        </div>
+                      )}
                       <label className="free-token-label" htmlFor="free-token-key">
                         粘贴从官网复制的密钥 / 接入码
                       </label>
@@ -392,14 +431,25 @@ export function FreeTokensView(): React.JSX.Element {
                         <button
                           type="button"
                           className="free-token-btn primary"
-                          disabled={busy || !apiKey.trim()}
+                          disabled={
+                            busy ||
+                            (!apiKey.trim() && !(selectedPool && selectedPool.verified === false))
+                          }
                           onClick={() => void saveKey(selectedProvider)}
                         >
                           {busy ? '验证中…' : '验证并接入'}
                         </button>
+                        <button
+                          type="button"
+                          className="free-token-btn"
+                          disabled={busy || !apiKey.trim()}
+                          onClick={() => void saveKeyOnly(selectedProvider)}
+                        >
+                          保存
+                        </button>
                       </div>
                       <p className="free-token-hint">
-                        已有密钥就直接粘贴；没有就点上面「打开官方领取页」按步骤领取后再粘贴。验证通过后会自动加入免费池。密钥只会加密保存在本机，不会上传服务器。
+                        已有密钥就直接粘贴；没有就点上面「打开官方领取页」按步骤领取后再粘贴。点击「保存」会先把密钥加密保存在本机（未验证前不参与自动路由）；点「验证并接入」验证通过后会自动加入免费池。密钥不会上传服务器。
                       </p>
                     </>
                   )}

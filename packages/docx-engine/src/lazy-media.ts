@@ -11,7 +11,7 @@ import { DEFAULT_ZIP_LIMITS, inflateRawWithinCap } from '@easyoffice/zip-gate'
 
 export const LAZY_MEDIA_SCHEME = 'easyoffice-docx-media'
 
-const MAGIC = 'GENOFFICE-LAZY-MEDIA\n'
+const MAGIC = 'EASYOFFICE-LAZY-MEDIA\n'
 const HASH_RE = /^[0-9a-f]{64}$/
 
 export const LAZY_MEDIA_PLACEHOLDER_BYTES = MAGIC.length + 64 + 1

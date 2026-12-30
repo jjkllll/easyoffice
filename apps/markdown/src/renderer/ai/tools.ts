@@ -5,7 +5,6 @@ import type { AgentToolCall, AgentToolDef, ToolExecution } from '@easyoffice/age
 import {
   OP_SPECS,
   blockIndexRange,
-  buildOpsGuide,
   isBlankDoc,
   parseMarkdownToNodes,
   runOps,
@@ -16,7 +15,7 @@ import {
 } from '../editor/ops'
 import { t } from '../i18n/locale'
 import { MIND_MAP_LIMITS, MIND_MAP_TOOL, parseMindMapTree } from '@easyoffice/agent-core/mind-map'
-import { loadMarkdownGuides, markdownGuideCatalogSummary } from './guides'
+import { MARKDOWN_GUIDE_NAMES, loadMarkdownGuides, markdownGuideCatalogSummary } from './guides'
 import {
   DraftLanding,
   type AiDocWriter,
@@ -26,6 +25,11 @@ import {
 
 export type { FrontmatterAccess } from '../editor/ops'
 export { blockIndexRange } from '../editor/ops'
+
+/** Per-conversation guide state shared between the skill and the executor. */
+export interface MarkdownGuideState {
+  loadedGuides?: Set<string>
+}
 
 const CONTEXT_MAX_CHARS = 8000
 const PREVIEW_CHARS = 60
@@ -157,7 +161,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   },
   {
     name: 'apply_ops',
-    description: `Edit the document with a batch of ops — the same operations the editor's own toolbar performs. Ops run in order and stop at the first failure; the result lists what each op did.\n\n${buildOpsGuide()}`,
+    description: 'Edit the document with a batch of ops — the same operations the editor toolbar performs. Ops run in order and stop at the first failure; the result lists what each op did. Full op catalogue (fields/examples): load_guide(["ops"]).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -267,14 +271,14 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'load_guide',
     description:
-      'Load Markdown operation guides into context (field rules, conventions, pitfalls). Call before complex operations; load several at once. ' +
+      'Load Markdown guides (rules, pitfalls) before complex operations; several at once. ' +
       `Available guides: ${markdownGuideCatalogSummary()}`,
     inputSchema: {
       type: 'object',
       properties: {
         guides: {
           type: 'array',
-          items: { type: 'string' },
+          items: { type: 'string', enum: [...MARKDOWN_GUIDE_NAMES] },
           description: 'Guide names, e.g. ["editing","markdown-syntax"]',
         },
       },
@@ -478,6 +482,7 @@ export function executeTool(
   signal?: AbortSignal,
   fm?: FrontmatterAccess,
   writer?: AiDocWriter,
+  state?: MarkdownGuideState,
 ): ToolExecution | Promise<ToolExecution> {
   const doc = editor.state.doc
   const maxIndex = doc.childCount - 1
@@ -491,6 +496,10 @@ export function executeTool(
         return fail('guides must be a non-empty array of guide names', 'load guide')
       const loaded = loadMarkdownGuides(raw)
       if (!loaded.ok) return fail(loaded.error, 'load guide')
+      if (state) {
+        state.loadedGuides ??= new Set()
+        for (const name of raw) state.loadedGuides.add(name)
+      }
       return { output: loaded.content, summary: `load ${raw.join(', ')}` }
     }
 

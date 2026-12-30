@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { resolveProvider, type ProviderChoice } from '../src'
 
 const choose = (over: Partial<ProviderChoice>): string | null =>
-  resolveProvider({ saved: 'genspark', priority: 'local-first', ready: true, ...over })
+  resolveProvider({ saved: 'easyoffice', priority: 'local-first', ready: true, ...over })
 
 describe('resolveProvider', () => {
   it('never picks local under cloud-only or cloud-first', () => {
@@ -11,7 +11,7 @@ describe('resolveProvider', () => {
   })
 
   it('takes over only the unconfigured default under local-first', () => {
-    expect(choose({ saved: 'genspark' })).toBe('custom')
+    expect(choose({ saved: 'easyoffice' })).toBe('custom')
     // an explicit BYOK choice survives an upgrade
     expect(choose({ saved: 'claude' })).toBeNull()
     expect(choose({ saved: 'openai' })).toBeNull()

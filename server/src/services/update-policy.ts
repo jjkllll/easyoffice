@@ -608,7 +608,8 @@ export function resolveClientPolicy(
     updatedAt: policy.updatedAt,
     channel,
     push: {
-      enabled: policy.push.enabled,
+      // 总开关与通道级开关都启用才下发推送（禁用某通道后该通道不再推普通更新）
+      enabled: policy.push.enabled && channelCfg.enabled,
       checkIntervalHours: policy.push.checkIntervalHours,
       autoCheckDefault: policy.push.autoCheckDefault,
       silentInstallDefault: policy.push.silentInstallDefault,

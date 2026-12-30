@@ -1,6 +1,6 @@
 import type { ImageSkillHost } from '../ai-skill'
 import type { AgentToolCall } from '@easyoffice/agent-core'
-import { DECISION_ROUTE_TIMEOUT_MS } from '@easyoffice/agent-core'
+import { DECISION_ROUTE_TIMEOUT_MS, looksLikeSimpleCommand } from '@easyoffice/agent-core'
 
 /** The `decide` tool for the image editor: rotate + enhance, parameters from the sentence. */
 
@@ -46,6 +46,70 @@ const fallback = (output: string, summary = 'fallback'): ImageDecideExecution =>
   summary,
   handled: false,
 })
+
+export interface ImageQuickIntent {
+  skillId: 'image.rotate-enhance'
+  label: string
+}
+
+/** Whole-sentence rotate / rotate+enhance command; requires a degree and a rotation verb. */
+export function matchImageQuickIntent(intent: string): ImageQuickIntent | null {
+  if (!looksLikeSimpleCommand(intent)) return null
+  if (readDegrees(intent) === null) return null
+  if (!/(旋转|转|摆正|倒过|翻正|翻转)/.test(intent)) return null
+  const enhance = /增强|提亮|画质|清楚/.test(intent)
+  return { skillId: 'image.rotate-enhance', label: enhance ? '旋转并自动增强' : '旋转图片' }
+}
+
+async function executeRotateEnhanceSkill(
+  deps: ImageDecideDeps,
+  intent: string,
+  label: string,
+  beforeExecute?: () => void,
+): Promise<ImageDecideExecution> {
+  const degrees = readDegrees(intent)
+  if (degrees === null) {
+    return {
+      output: '还缺参数：要顺时针 90°、逆时针 90°，还是 180°？',
+      summary: 'needs input',
+      handled: false,
+    }
+  }
+  beforeExecute?.()
+  const enhance = /增强|提亮|画质|清楚/.test(intent)
+  let rotateResult: string
+  try {
+    rotateResult = await deps.host.rotate(degrees)
+  } catch (err) {
+    return {
+      output: `旋转失败：${err instanceof Error ? err.message : String(err)}`,
+      summary: 'failed',
+      isError: true,
+      handled: false,
+    }
+  }
+  if (!enhance) {
+    return { output: `已执行：${rotateResult}（可一次撤销）。`, summary: label, mutated: true, handled: true }
+  }
+  try {
+    const enhanceResult = await deps.host.autoEnhance()
+    const detail = [rotateResult, enhanceResult].filter(Boolean).join('；')
+    return {
+      output: `已执行：${detail}（可一次撤销）。`,
+      summary: label,
+      mutated: true,
+      handled: true,
+    }
+  } catch (err) {
+    return {
+      output: `旋转已完成（${rotateResult}），但自动增强失败：${err instanceof Error ? err.message : String(err)}（可撤销旋转）`,
+      summary: label,
+      isError: true,
+      mutated: true,
+      handled: true,
+    }
+  }
+}
 
 async function executeIntent(
   deps: ImageDecideDeps,
@@ -96,20 +160,12 @@ async function executeIntent(
       `识别为「${routed.skill.label}」，该请求需要主模型按常规工具流程处理：请按常规方式完成，或向用户确认。`,
     )
   }
-  const degrees = readDegrees(intent)
-  if (degrees === null) {
-    return { output: '还缺参数：要顺时针 90°、逆时针 90°，还是 180°？', summary: 'needs input' }
-  }
-  const enhance = /增强|提亮|画质|清楚/.test(intent)
-  const rotateResult = await deps.host.rotate(degrees)
-  const enhanceResult = enhance ? await deps.host.autoEnhance() : ''
-  const detail = [rotateResult, enhanceResult].filter(Boolean).join('；')
-  return {
-    output: `已执行：${detail}（可一次撤销）。`,
-    summary: routed.skill.label,
-    mutated: true,
-    handled: true,
-  }
+  return executeRotateEnhanceSkill(deps, intent, routed.skill.label)
+}
+
+export interface ImageQuickIntentResult {
+  command: ImageQuickIntent
+  execution: ImageDecideExecution
 }
 
 export function createImageDecideSkill(deps: ImageDecideDeps): {
@@ -118,6 +174,7 @@ export function createImageDecideSkill(deps: ImageDecideDeps): {
   inputSchema: Record<string, unknown>
   executeTool: (call: AgentToolCall) => Promise<ImageDecideExecution & { summary: string }>
   executeIntent: (intent: string, routed?: ImageRouteResult) => Promise<ImageDecideExecution>
+  executeQuickIntent: (intent: string, beforeExecute?: () => void) => Promise<ImageQuickIntentResult | null>
 } {
   return {
     name: 'decide',
@@ -130,6 +187,14 @@ export function createImageDecideSkill(deps: ImageDecideDeps): {
       required: ['intent'],
     },
     executeIntent: (intent, routed) => executeIntent(deps, intent, routed),
+    executeQuickIntent: async (intent, beforeExecute) => {
+      const command = matchImageQuickIntent(intent)
+      if (!command) return null
+      return {
+        command,
+        execution: await executeRotateEnhanceSkill(deps, intent.trim(), command.label, beforeExecute),
+      }
+    },
     executeTool: async (call: AgentToolCall) => {
       const result = await executeIntent(
         deps,

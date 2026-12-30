@@ -71,7 +71,10 @@ export interface SheetRedactionState {
 
 export const REDACTION_PART_PATH = 'xl/gxRedactions.json'
 const REDACTION_CONTENT_TYPE = 'application/json'
-const REDACTION_REL_TYPE = 'https://schemas.genspark.ai/easyoffice/2026/relationships/redactions'
+const REDACTION_REL_TYPE = 'https://schemas.easyoffice.top/easyoffice/2026/relationships/redactions'
+/** Workbooks saved before the product rename declare this relationship type. */
+const LEGACY_REDACTION_REL_TYPE =
+  'https://schemas.genspark.ai/easyoffice/2026/relationships/redactions'
 const WORKBOOK_RELS_PATH = 'xl/_rels/workbook.xml.rels'
 const CONTENT_TYPES_PATH = '[Content_Types].xml'
 const PART_VERSION = 1
@@ -277,7 +280,10 @@ async function removeRedactionPart(
 
   const relationships = await pkg.readText(WORKBOOK_RELS_PATH)
   const withoutRel = relationships.replace(
-    new RegExp(`<Relationship\\b[^>]*Type="${REDACTION_REL_TYPE}"[^>]*/?>`),
+    new RegExp(
+      `<Relationship\\b[^>]*Type="(?:${REDACTION_REL_TYPE}|${LEGACY_REDACTION_REL_TYPE})"[^>]*/?>`,
+      'g',
+    ),
     '',
   )
   if (withoutRel !== relationships) {
@@ -326,7 +332,17 @@ export async function applyRedactionPart(
   touchedEntries.add(REDACTION_PART_PATH)
 
   const relationships = await pkg.readText(WORKBOOK_RELS_PATH)
-  if (!relationships.includes(`Type="${REDACTION_REL_TYPE}"`)) {
+  if (relationships.includes(`Type="${LEGACY_REDACTION_REL_TYPE}"`)) {
+    // migrate an older workbook's relationship to the current schema URL
+    pkg.write(
+      WORKBOOK_RELS_PATH,
+      relationships.replace(
+        new RegExp(`Type="${LEGACY_REDACTION_REL_TYPE}"`),
+        `Type="${REDACTION_REL_TYPE}"`,
+      ),
+    )
+    touchedEntries.add(WORKBOOK_RELS_PATH)
+  } else if (!relationships.includes(`Type="${REDACTION_REL_TYPE}"`)) {
     const relationship =
       `<Relationship Id="${nextFreeRelationshipId(relationships)}" ` +
       `Type="${REDACTION_REL_TYPE}" Target="gxRedactions.json"/>`

@@ -19,6 +19,14 @@ export interface FoundSkill {
   path: string
   /** whether it talks about a format EasyOffice opens, and on what */
   relevance: SkillRelevance
+  /** optional routing guidance (including DSH-style whenToUse) */
+  whenToUse?: string
+  /** false when the skill is hidden from model-facing catalogs */
+  modelInvocable?: boolean
+  /** false when the skill is hidden from user-facing invocation */
+  userInvocable?: boolean
+  /** referenced tools with no EasyOffice equivalent (shown in the skills list) */
+  unavailableTools?: string[]
 }
 
 /** a skill EasyOffice ships as a suggestion, with where the user stands on it */

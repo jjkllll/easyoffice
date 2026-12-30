@@ -522,6 +522,21 @@ describe('static form fill metadata', () => {
 
     expect(await readStaticFormFills(cleared)).toEqual([])
   })
+
+  it('reads fill records saved under the pre-rename metadata key', async () => {
+    const doc = await PDFDocument.create()
+    doc.addPage([100, 100])
+    doc.catalog.set(
+      PDFName.of('GensparkStaticFormFills'),
+      PDFHexString.fromText(
+        JSON.stringify([{ id: 'old', kind: 'text', pageIndex: 0, rect: [1, 2, 30, 12] }]),
+      ),
+    )
+    const bytes = await doc.save({ useObjectStreams: false })
+    expect(await readStaticFormFills(bytes)).toEqual([
+      { id: 'old', kind: 'text', pageIndex: 0, rect: [1, 2, 30, 12] },
+    ])
+  })
 })
 
 describe('savePdfToPath', () => {

@@ -51,41 +51,40 @@ export const MIND_MAP_EXPORT_COLORS = {
 /** Bounded recursion: the schema inlines down to the enforced depth limit; the
  *  deepest level carries a leaf-node shape, because Gemini's function schema
  *  refuses an array without `items` for the whole request (easyoffice#2059). */
-const nodeSchema = (depth: number): Record<string, unknown> => ({
-  type: 'object',
-  properties: {
-    label: {
-      type: 'string',
-      description: "short node label (2-8 words) in the document's language",
-    },
-    block: {
-      type: 'integer',
-      description: '0-based block index (optional)',
-    },
-    children:
-      depth > 0
-        ? {
-            type: 'array',
-            description: 'sub-topics (2-5 per node)',
-            items: nodeSchema(depth - 1),
-          }
-        : {
-            type: 'array',
-            description: 'sub-topics (2-5 per node)',
-            items: {
-              type: 'object',
-              properties: {
-                label: {
-                  type: 'string',
-                  description: "short node label (2-8 words)",
-                },
+const nodeSchema = (depth: number): Record<string, unknown> => {
+  // Descriptions belong to the root node only; the recursion repeats the same shape 5 levels deep.
+  const top = depth === MIND_MAP_LIMITS.maxDepth
+  return {
+    type: 'object',
+    properties: {
+      label: {
+        type: 'string',
+        ...(top ? { description: "short node label (2-8 words) in the document's language" } : {}),
+      },
+      block: {
+        type: 'integer',
+        ...(top ? { description: '0-based block index (optional)' } : {}),
+      },
+      children:
+        depth > 0
+          ? {
+              type: 'array',
+              ...(top ? { description: 'sub-topics (2-5 per node)' } : {}),
+              items: nodeSchema(depth - 1),
+            }
+          : {
+              type: 'array',
+              ...(top ? { description: 'sub-topics (2-5 per node)' } : {}),
+              items: {
+                type: 'object',
+                properties: { label: { type: 'string' } },
+                required: ['label'],
               },
-              required: ['label'],
             },
-          },
-  },
-  required: ['label'],
-})
+    },
+    required: ['label'],
+  }
+}
 
 /**
  * The model emits the whole tree as the tool arguments — one request, no second
@@ -95,12 +94,12 @@ const nodeSchema = (depth: number): Record<string, unknown> => ({
 export const MIND_MAP_TOOL: AgentToolDef = {
   name: 'generate_mindmap',
   description:
-    'Render an interactive mind map of the document (or of one focused aspect) as a diagram card in the chat. ' +
-    'Call it when the user asks for a mind map / knowledge structure / overview diagram of the document or a topic. ' +
-    'Pass the entire tree in this single call: the root is the document title or the focus topic, its children are the main sections, and so on. ' +
-    "Labels must be short phrases in the document's own language and wording — never invent topics the document does not cover. " +
-    'Cite the block index each node summarizes in `block` so the user can jump to the passage. ' +
-    'This tool does not modify the document; after it returns, reply with one short sentence.',
+    'Render an interactive mind map of the document (or one focused aspect) as a diagram card in chat. ' +
+    'Call it when the user asks for a mind map / knowledge structure / overview diagram. ' +
+    'Pass the entire tree in one call: root = document title or focus topic, children = main sections, etc. ' +
+    "Labels are short phrases in the document's language and wording — never invent topics. " +
+    'Set block (block index) on nodes that summarize a passage so the user can jump. ' +
+    'Does not modify the document; reply with one short sentence.',
   inputSchema: {
     type: 'object',
     properties: {

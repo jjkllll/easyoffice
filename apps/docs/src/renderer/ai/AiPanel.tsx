@@ -22,11 +22,12 @@ import {
   composeSkills,
   withAttachedSkills,
   createKnowledgeBaseSkill,
-  preRouteWithDecision,
   preRouteAllowed,
+  preRouteEditorTurn,
+  preRouteQuickAllowed,
   streamText,
   type AgentImage,
-  type KbFileInfo,
+  type KbSummary,
   type MindMapTreeNode,
 } from '@easyoffice/agent-core'
 import { redactTextBetween, type RedactableNode } from './redact-view'
@@ -61,10 +62,11 @@ import type { AiNotesAccess } from './note-ops'
 import { createDocsSkill } from './docs-skill'
 import { resetPacks, setTurnText } from './prompt-packs'
 import '@easyoffice/ui/macro-bar.css'
-import { isLocalEndpointFailure } from '../../../../../packages/local-models/src'
+import { candidateSkills, isLocalEndpointFailure } from '@easyoffice/local-models'
 import { MacroBar } from '../macros/MacroBar'
 import { createMacroSkill } from '../macros/create-macro-skill'
 import { createDecideSkill, withDecideTool } from '../macros/decide-skill'
+import { looksLikeSimpleDocsCommand } from '../macros/quick-command'
 import { runDocsMacro } from '../macros/host'
 import { parseMacro } from '../../../../../packages/macros/src'
 import { MindMapCard } from './MindMapCard'
@@ -209,7 +211,7 @@ interface ChatEntry {
   error?: string
   streaming?: boolean
   turnLimit?: boolean
-  /** the run failed because Genspark is signed out — render an inline sign-in button */
+  /** the run failed because EasyOffice is signed out — render an inline sign-in button */
   loginRequired?: boolean
   /** tool executions performed during this assistant turn */
   tools?: ToolActivity[]
@@ -259,7 +261,7 @@ const PASTE_MIME_EXT: Record<string, string> = {
   'image/webp': 'webp',
 }
 
-/** File-type icons for attachment cards (Genspark attachment icon set); exts the
+/** File-type icons for attachment cards (EasyOffice attachment icon set); exts the
  *  attachment allowlist doesn't accept yet are mapped ahead so they light up when added */
 
 export { aiRevisionAuthor }
@@ -437,15 +439,34 @@ export function AiPanel({
   const runStartedAtRef = useRef(0)
   /** a send waiting on a phased open's tail; Stop / New chat abort it before it runs */
   const pendingSendRef = useRef<{ aborted: boolean } | null>(null)
-  // snapshot of the starred files feeding the knowledge-base skill; refreshed
-  // on mount and before each send so a freshly starred file is answerable
-  const kbFilesRef = useRef<KbFileInfo[]>([])
+  // summary of the indexed knowledge base feeding the skill; refreshed on
+  // mount and before each send so newly added sources are searchable
+  const kbSummaryRef = useRef<KbSummary>({
+    sources: 0,
+    documents: 0,
+    chunks: 0,
+    embedded: 0,
+    pending: 0,
+    failed: 0,
+    embeddingState: 'idle',
+  })
   const refreshKbFiles = (): Promise<void> => {
     if (typeof window.desktop?.kbList !== 'function') return Promise.resolve()
-    return window.desktop
-      .kbList()
-      .then((files) => {
-        kbFilesRef.current = files
+    const summaryPromise =
+      typeof window.desktop.kbSummary === 'function'
+        ? window.desktop.kbSummary().catch(() => null)
+        : Promise.resolve(null)
+    return Promise.all([window.desktop.kbList().catch(() => []), summaryPromise])
+      .then(([files, summary]) => {
+        kbSummaryRef.current = summary ?? {
+          sources: 0,
+          documents: files.length,
+          chunks: 0,
+          embedded: 0,
+          pending: 0,
+          failed: 0,
+          embeddingState: 'idle',
+        }
       })
       .catch(() => undefined)
   }
@@ -467,7 +488,7 @@ export function AiPanel({
   const [attachments, setAttachments] = useState<AttachmentMeta[]>([])
   const [attachedSkills, setAttachedSkills] = useState<string[]>([])
   const [attachNotice, setAttachNotice] = useState<string | null>(null)
-  /** data-URL previews for image attachments, keyed by path (Genspark composer thumbnails) */
+  /** data-URL previews for image attachments, keyed by path (EasyOffice composer thumbnails) */
   const [attachmentPreviews, setAttachmentPreviews] = useState<Record<string, string>>({})
   /** image paths with a read already issued — one readAttachmentImage per attach, even while pending */
   const previewRequestedRef = useRef(new Set<string>())
@@ -479,7 +500,7 @@ export function AiPanel({
     void refreshKbFiles()
   }, [])
 
-  // A browser-approved Genspark login landed (from this panel's sign-in button
+  // A browser-approved EasyOffice login landed (from this panel's sign-in button
   // or any other surface): confirm it where the user is and retire the inline
   // sign-in buttons — nothing else in an editor view changes visibly on login.
   useEffect(
@@ -923,6 +944,10 @@ export function AiPanel({
   }
   /** whether this send is a plain text command eligible for the zero-LLM pre-route */
   const preRouteAllowedRef = useRef(false)
+  /** plain-text eligibility for deterministic quick commands (independent of the decision model being enabled) */
+  const quickAllowedRef = useRef(false)
+  /** a failed decision route removes decide from this run's tool list so the model cannot wait/retry it in a loop */
+  const decisionUnavailableRef = useRef(false)
 
   const loopRef = useRef<AgentLoop<PmNode> | null>(null)
   if (!loopRef.current) {
@@ -931,15 +956,19 @@ export function AiPanel({
       ordered: findNumId(blocksRef.current, 'ordered') ?? numIdFallbackRef.current?.ordered ?? null,
     })
     const composedSkill = composeSkills('docs+files+skills', '', [
-      // the reader's starred files; empty while the user stars nothing —
-      // buildContext then returns '' and the skill stays out of the way.
-      // Mounted only when the bridge carries the kb channel at all: a test
-      // mock or an older preload must not grow tools that cannot execute.
+      // the indexed knowledge base; empty while no sources exist — buildContext
+      // then returns '' and the skill stays out of the way. Mounted only when
+      // the bridge carries the kb channel at all.
       ...(typeof window.desktop?.kbList === 'function'
         ? [
             createKnowledgeBaseSkill({
-              listFiles: () => kbFilesRef.current,
-              search: (query, limit) => window.desktop.kbSearch({ q: query, limit }),
+              summary: () => kbSummaryRef.current,
+              search: (query, limit, options) =>
+                window.desktop.kbSearch({
+                  q: query,
+                  limit,
+                  ...(options?.scope ? { scope: options.scope } : {}),
+                }),
               read: (path, offset) => window.desktop.kbRead(path, offset),
             }),
           ]
@@ -964,8 +993,11 @@ export function AiPanel({
         undefined,
         // the attachment list the image tools index into (availableAttachments merges sent + live)
         availableAttachments,
-        // local decision line only while the local decision model is enabled
-        () => settingsRef.current.localLlm?.decision?.enabled === true,
+        // the local decision line leaves with the decide tool when this run's
+        // automatic decision route already failed
+        () =>
+          settingsRef.current.localLlm?.decision?.enabled === true &&
+          !decisionUnavailableRef.current,
       ),
       createFilesSkill(availableAttachments),
       createSkillsSkill(),
@@ -1001,26 +1033,39 @@ export function AiPanel({
     const loopSkill = withDecideTool(
       composedSkill,
       () => decideToolRef.current,
-      () => settingsRef.current.localLlm?.decision?.enabled === true,
+      () =>
+        settingsRef.current.localLlm?.decision?.enabled === true &&
+        !decisionUnavailableRef.current,
     )
     loopRef.current = new AgentLoop<PmNode>({
       transport: transportRef.current,
       systemSuffix: aiLangDirective,
       skill: loopSkill,
-      preRoute: (instruction, _signal, captureSnapshot) =>
-        preRouteAllowedRef.current && editorRef.current
-          ? preRouteWithDecision({
-              app: 'docs',
-              intent: instruction,
-              context: {
-                hasSelection: !editorRef.current.state.selection.empty,
-                hasDocument: true,
-              },
-              tool: decideToolRef.current,
-              shadow: settingsRef.current?.localLlm?.decision?.shadow === true,
-              ...(captureSnapshot ? { captureSnapshot } : {}),
-            })
-          : null,
+      preRoute: async (instruction, signal, captureSnapshot) => {
+        decisionUnavailableRef.current = false
+        const editor = editorRef.current
+        if (!editor) return null
+        const hasSelection = !editor.state.selection.empty
+        const decision = settingsRef.current?.localLlm?.decision
+        const context = { hasSelection, hasDocument: true }
+        const outcome = await preRouteEditorTurn({
+          app: 'docs',
+          intent: instruction,
+          context,
+          tool: decideToolRef.current,
+          quickAllowed: quickAllowedRef.current,
+          routeAllowed: preRouteAllowedRef.current,
+          enabled: decision?.enabled === true,
+          shadow: decision?.enabled === true && decision?.shadow === true,
+          transport: transportRef.current,
+          candidates: candidateSkills('docs', context),
+          simple: looksLikeSimpleDocsCommand(instruction),
+          ...(captureSnapshot ? { captureSnapshot } : {}),
+          ...(signal ? { signal } : {}),
+        })
+        decisionUnavailableRef.current = outcome.decisionUnavailable
+        return outcome.result
+      },
       captureSnapshot: () => editorRef.current.getJSON() as PmNode,
       events: {
         onText: (text) => patchLastAssistant({ text }),
@@ -1127,13 +1172,13 @@ export function AiPanel({
           })
           // Signed-out failures get an inline sign-in button; detected via
           // gsk status rather than matching the localized error text — but only
-          // when Genspark is the provider: a BYOK user's error (e.g. their own
-          // provider's rate limit) must not advertise a Genspark sign-in (easyoffice#1948)
+          // when EasyOffice is the provider: a BYOK user's error (e.g. their own
+          // provider's rate limit) must not advertise a EasyOffice sign-in (easyoffice#1948)
           void window.desktop
             .aiGskStatus()
             .then((status) => {
               if (status.loggedIn) return
-              if ((settingsRef.current?.provider ?? 'genspark') !== 'genspark') return
+              if ((settingsRef.current?.provider ?? 'easyoffice') !== 'easyoffice') return
               setChat((prev) => {
                 const next = [...prev]
                 const last = next.at(-1)
@@ -1354,14 +1399,20 @@ export function AiPanel({
         // Structural pre-route: only plain text commands take the zero-LLM path.
         // Attachments, attached skills, retries with images and queue batches
         // keep the existing LLM route unchanged.
-        preRouteAllowedRef.current =
-          preRouteAllowed({
-            enabled: settingsRef.current?.localLlm?.decision?.enabled === true,
-            images: images.length,
-            attachments: sentAtts.length,
-            skills: sentSkills.length,
-            displayMatches: displayInstruction === instruction,
-          })
+        preRouteAllowedRef.current = preRouteAllowed({
+          enabled: settingsRef.current?.localLlm?.decision?.enabled === true,
+          images: images.length,
+          attachments: sentAtts.length,
+          skills: sentSkills.length,
+          displayMatches: displayInstruction === instruction,
+        })
+        quickAllowedRef.current = preRouteQuickAllowed({
+          shadow: settingsRef.current?.localLlm?.decision?.enabled === true && settingsRef.current?.localLlm?.decision?.shadow === true,
+          images: images.length,
+          attachments: sentAtts.length,
+          skills: sentSkills.length,
+          displayMatches: displayInstruction === instruction,
+        })
         pendingSendRef.current = null
         // the capability packs are chosen from the words of this request (the
         // skill's getters get no arguments), plus the document's own state
@@ -1786,7 +1837,7 @@ export function AiPanel({
                         // leaving the local endpoint is the user's call, never silent
                         void MODEL_BRIDGE.setSettings({
                           ...settingsRef.current,
-                          provider: 'genspark',
+                          provider: 'easyoffice',
                         })
                       }}
                     >

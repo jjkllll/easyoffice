@@ -1872,11 +1872,28 @@ export function registerSlidesIpc(): void {
     const parent = dialogParent()
     const options = {
       properties: ['openFile' as const],
-      filters: [{ name: 'PowerPoint', extensions: [...OPENABLE_DECK_EXTENSIONS] }],
+      filters: [
+        { name: 'PowerPoint / PDF', extensions: [...OPENABLE_DECK_EXTENSIONS, 'pdf'] },
+      ],
     }
     const r = await showOpenDialogWithMemory(dialog, parent, options)
     if (r.canceled || !r.filePaths[0]) return null
-    const prepared = await preparePresentationForOpen(r.filePaths[0])
+    let sourcePath = r.filePaths[0]
+    if (/\.pdf$/i.test(sourcePath)) {
+      if (!runtime.convertPdfToPptx) return null
+      try {
+        const converted = await runtime.convertPdfToPptx(sourcePath)
+        const base = sourcePath.replace(/\.pdf$/i, '').replace(/^.*[\\/]/, '')
+        let target = join(configuredDefaultSaveDir(app), `${base}.pptx`)
+        for (let n = 2; existsSync(target); n++) target = join(configuredDefaultSaveDir(app), `${base}-${n}.pptx`)
+        await writeFile(target, Buffer.from(converted.bytes))
+        sourcePath = target
+      } catch (err) {
+        console.warn('[slides] PDF import failed:', err)
+        return null
+      }
+    }
+    const prepared = await preparePresentationForOpen(sourcePath)
     if (!prepared) return null
     if (await rejectLegacyPpt(prepared)) return null
     return openAndBuild(e.sender, prepared, fitWidthPx)
@@ -2475,6 +2492,7 @@ export function registerSlidesIpc(): void {
       mode?: 'replace' | 'append' | 'replace_at' | 'insert_at',
       atIndex?: number,
       deckName?: string,
+      landingKeyArg?: string,
     ): Promise<
       | (OpenResult & {
           appendedFrom?: number
@@ -2482,6 +2500,7 @@ export function registerSlidesIpc(): void {
           insertedIndex?: number
           fallbackReason?: string
           imageFailures?: { page: number; url: string }[]
+          alreadyLanded?: boolean
         })
       | { error: string }
     > => {
@@ -2509,6 +2528,36 @@ export function registerSlidesIpc(): void {
         return { bytes: await savePptx(base) }
       }
 
+      // Idempotency: a landing request retried after the renderer lost the first
+      // response must not insert the same generated page again. The caller may pass
+      // a stable key; without one the markers + mode + position identify the request.
+      const landingKey =
+        typeof landingKeyArg === 'string' && landingKeyArg.trim().length > 0
+          ? landingKeyArg.trim()
+          : `${mode ?? 'replace'}:${atIndex ?? ''}:${pageMarkers.join('|')}`
+      const priorLanding = (existing: Session | undefined) => {
+        if (!existing || mode === 'replace') return null
+        const prior = existing.generatedLandings?.get(landingKey)
+        if (!prior) return null
+        return {
+          path: existing.path,
+          slides: buildAllRenderSlides(existing.opened, fitWidthPx),
+          size: { cx: existing.opened.deck.size.cx, cy: existing.opened.deck.size.cy },
+          defaultFont: deckDefaultFont(existing.opened),
+          alreadyLanded: true as const,
+          ...(prior.appendedFrom !== undefined ? { appendedFrom: prior.appendedFrom } : {}),
+          ...(prior.replacedIndex !== undefined ? { replacedIndex: prior.replacedIndex } : {}),
+          ...(prior.insertedIndex !== undefined ? { insertedIndex: prior.insertedIndex } : {}),
+        }
+      }
+      const rememberLanding = (
+        existing: Session,
+        record: { appendedFrom?: number; replacedIndex?: number; insertedIndex?: number },
+      ): void => {
+        existing.generatedLandings ??= new Map()
+        existing.generatedLandings.set(landingKey, record)
+      }
+
       try {
         // Append: extract only the "new pages" and land them into the existing in-memory
         // deck as one per_op transaction. Already-landed pages stay untouched
@@ -2518,6 +2567,8 @@ export function registerSlidesIpc(): void {
           if (!existing) {
             return { error: tm('errNoDeckAppend') }
           }
+          const prior = priorLanding(existing)
+          if (prior) return prior
           const opened = existing.opened
           const beforeCount = opened.deck.slides.length
           // Push an undo snapshot: appending is an ordinary edit, ⌘Z should return to the
@@ -2552,6 +2603,7 @@ export function registerSlidesIpc(): void {
             return { error: tm('errAppendFailed', { reason: lastErr ?? tm('errUnknown') }) }
           }
           existing.fitWidthPx = fitWidthPx
+          rememberLanding(existing, { appendedFrom: beforeCount })
           // Save the draft: persist the current complete deck
           const bytes = await savePptx(opened)
           await saveDraftAfterGenerate(e.sender, existing, bytes, 'append', deckName)
@@ -2582,6 +2634,8 @@ export function registerSlidesIpc(): void {
           if (!existing) {
             return { error: tm('errNoDeckReplace') }
           }
+          const prior = priorLanding(existing)
+          if (prior) return prior
           const opened = existing.opened
           const total = opened.deck.slides.length
           if (atIndex == null || !Number.isInteger(atIndex) || atIndex < 0 || atIndex >= total) {
@@ -2605,6 +2659,7 @@ export function registerSlidesIpc(): void {
             return { error: r.failures?.[0]?.error ?? tm('errReplaceFailed') }
           }
           existing.fitWidthPx = fitWidthPx
+          rememberLanding(existing, { replacedIndex: atIndex })
           const bytes = await savePptx(opened)
           await saveDraftAfterGenerate(e.sender, existing, bytes, 'append', deckName)
           if (existing.path) {
@@ -2628,6 +2683,8 @@ export function registerSlidesIpc(): void {
           if (!existing) {
             return { error: tm('errNoDeckInsert') }
           }
+          const prior = priorLanding(existing)
+          if (prior) return prior
           const opened = existing.opened
           const total = opened.deck.slides.length
           if (atIndex == null || !Number.isInteger(atIndex) || atIndex < 0 || atIndex > total) {
@@ -2651,6 +2708,7 @@ export function registerSlidesIpc(): void {
             return { error: r.failures?.[0]?.error ?? tm('errInsertFailed') }
           }
           existing.fitWidthPx = fitWidthPx
+          rememberLanding(existing, { insertedIndex: atIndex })
           const bytes = await savePptx(opened)
           await saveDraftAfterGenerate(e.sender, existing, bytes, 'append', deckName)
           if (existing.path) {
@@ -8306,7 +8364,7 @@ async function applyMainProcessProxy(): Promise<void> {
     await app.whenReady()
     // PAC/rule proxies answer per-host: probe the host the login flow, the
     // EasyOffice LLM proxy and the gsk CLI actually target
-    const resolved = await electronSession.defaultSession.resolveProxy('https://www.genspark.ai/')
+    const resolved = await electronSession.defaultSession.resolveProxy('https://easyoffice.top/')
     // resolveProxy returns strings like "PROXY 127.0.0.1:1087" or "DIRECT"
     const m = /PROXY\s+([^;]+)/i.exec(resolved || '')
     if (m) {

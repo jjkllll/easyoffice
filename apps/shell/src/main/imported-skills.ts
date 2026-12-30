@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -13,9 +14,9 @@ import {
   type Dirent,
 } from 'node:fs'
 import { readFile, readdir } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import JSZip from 'jszip'
-import { classifySkill, parseSkillFrontmatter } from '@easyoffice/agent-core'
+import { analyzeSkillCompatibility, classifySkill, parseSkillFrontmatter } from '@easyoffice/agent-core'
 import { getUiLang } from '@easyoffice/i18n'
 import type { FoundSkill, RecommendedSkill } from '../shared/found-skill'
 
@@ -43,11 +44,16 @@ export function skillsRoot(userDataDir: string): string {
 function describe(name: string, path: string, text: string): FoundSkill | null {
   const fm = parseSkillFrontmatter(text)
   if (!fm) return null
+  const compat = analyzeSkillCompatibility(text, { availableTools: [] })
   return {
     name,
     description: fm.description,
     path,
     relevance: classifySkill(fm.name, fm.description),
+    ...(fm.whenToUse ? { whenToUse: fm.whenToUse } : {}),
+    ...(fm.modelInvocable === false ? { modelInvocable: false } : {}),
+    ...(fm.userInvocable === false ? { userInvocable: false } : {}),
+    ...(compat.missingTools.length > 0 ? { unavailableTools: compat.missingTools } : {}),
   }
 }
 
@@ -84,6 +90,112 @@ export async function usableSkills(userDataDir: string): Promise<FoundSkill[]> {
 export function readSkillBody(path: string): string {
   const fm = parseSkillFrontmatter(readFileSync(path, 'utf8'))
   return fm?.body ?? ''
+}
+const MAX_SKILL_RESOURCE_BYTES = 512 * 1024
+const MAX_SKILL_RESOURCE_CHARS = 20_000
+const MAX_SKILL_RESOURCE_FILES = 80
+const MAX_SKILL_RESOURCE_DEPTH = 4
+
+function isInsidePath(root: string, target: string): boolean {
+  const rel = relative(root, target)
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+}
+
+function skillDirFor(userDataDir: string, name: unknown): string | null {
+  if (typeof name !== 'string' || !isListedName(name)) return null
+  const dir = join(skillsRoot(userDataDir), name)
+  if (!existsSync(join(dir, 'SKILL.md'))) return null
+  return dir
+}
+
+/** Relative POSIX paths of a skill's bundled resources (references, scripts, assets). */
+export function listSkillResources(userDataDir: string, name: unknown): string[] {
+  const dir = skillDirFor(userDataDir, name)
+  if (!dir) return []
+  const root = existsSync(dir) ? realpathSync(dir) : resolve(dir)
+  const out: string[] = []
+  const walk = (current: string, prefix: string, depth: number): void => {
+    if (out.length >= MAX_SKILL_RESOURCE_FILES || depth > MAX_SKILL_RESOURCE_DEPTH) return
+    let entries: Dirent[]
+    try {
+      entries = readdirSync(current, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (out.length >= MAX_SKILL_RESOURCE_FILES) return
+      if (entry.isSymbolicLink() || entry.name.startsWith('.')) continue
+      if (entry.name === 'node_modules') continue
+      const full = join(current, entry.name)
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name
+      if (entry.isDirectory()) {
+        walk(full, rel, depth + 1)
+      } else if (entry.isFile() && rel !== 'SKILL.md') {
+        out.push(rel)
+      }
+    }
+  }
+  walk(root, '', 0)
+  return out
+}
+
+export interface SkillResourceRead {
+  ok: boolean
+  path?: string
+  text?: string
+  totalChars?: number
+  offset?: number
+  error?: string
+}
+
+/** Read one page of a bundled skill resource; refusals mirror the import safety rules. */
+export function readSkillResource(
+  userDataDir: string,
+  name: unknown,
+  relPath: unknown,
+  offset: unknown,
+  maxChars: unknown,
+): SkillResourceRead {
+  const dir = skillDirFor(userDataDir, name)
+  if (!dir) return { ok: false, error: 'unknown installed skill' }
+  const requested = typeof relPath === 'string' ? relPath.replace(/\\/g, '/').trim() : ''
+  const parts = requested.split('/')
+  if (
+    !requested ||
+    requested.startsWith('/') ||
+    /^[A-Za-z]:/.test(requested) ||
+    parts.some((part) => part === '' || part === '.' || part === '..')
+  ) {
+    return { ok: false, error: 'resource path must be a relative path inside the skill' }
+  }
+  const root = realpathSync(dir)
+  const target = resolve(root, parts.join(sep))
+  if (!isInsidePath(root, target)) return { ok: false, error: 'resource path escapes the skill' }
+  try {
+    if (!existsSync(target)) return { ok: false, error: 'skill resource not found' }
+    const stat = lstatSync(target)
+    if (stat.isSymbolicLink() || !stat.isFile()) return { ok: false, error: 'skill resource is not a regular file' }
+    const real = realpathSync(target)
+    if (!isInsidePath(root, real)) return { ok: false, error: 'resource path escapes the skill' }
+    if (stat.size > MAX_SKILL_RESOURCE_BYTES) return { ok: false, error: 'skill resource is too large to read as text' }
+    const text = readFileSync(real, 'utf8')
+    if (text.includes('\u0000')) return { ok: false, error: 'skill resource is binary' }
+    const offRaw = Number(offset)
+    const off = Number.isFinite(offRaw) ? Math.max(0, Math.min(text.length, Math.floor(offRaw))) : 0
+    const maxRaw = Number(maxChars)
+    const size = Number.isFinite(maxRaw)
+      ? Math.min(MAX_SKILL_RESOURCE_CHARS, Math.max(500, Math.floor(maxRaw)))
+      : 12_000
+    return {
+      ok: true,
+      path: parts.join('/'),
+      text: text.slice(off, off + size),
+      totalChars: text.length,
+      offset: off,
+    }
+  } catch {
+    return { ok: false, error: 'skill resource could not be read' }
+  }
 }
 
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024

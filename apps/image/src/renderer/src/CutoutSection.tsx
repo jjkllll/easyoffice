@@ -32,7 +32,7 @@ export function CutoutSection({
   models: readonly ModelSpec[]
   modelId: ModelId
   /** presence on disk per model id */
-  modelStates: Record<string, { downloaded: boolean; size: string }>
+  modelStates: Record<string, { downloaded: boolean; size: string; bundled?: boolean }>
   /** live download progress, null when idle */
   modelProgress: { received: number; total: number } | null
   aiBusy: boolean
@@ -99,7 +99,11 @@ export function CutoutSection({
         <div className="image-adjust-head">
           <span>AI 去背景</span>
           <span className="image-image-size">
-            {selected?.downloaded ? `已下载 ${selected.size}` : '未下载'}
+            {selected?.downloaded
+              ? selected.bundled
+                ? `内置 ${selected.size}`
+                : `已下载 ${selected.size}`
+              : '未下载'}
           </span>
         </div>
         {/* two weights: the light one runs anywhere, the big one is sharper */}
@@ -115,7 +119,13 @@ export function CutoutSection({
               title={model.note}
             >
               <strong>{model.label}</strong>
-              <small>{modelStates[model.id]?.downloaded ? '已下载' : model.note}</small>
+              <small>
+                {modelStates[model.id]?.bundled
+                  ? '内置'
+                  : modelStates[model.id]?.downloaded
+                    ? '已下载'
+                    : model.note}
+              </small>
             </button>
           ))}
         </div>
@@ -157,9 +167,11 @@ export function CutoutSection({
                   取消
                 </button>
               )}
-              <button type="button" className="image-dialog-btn" onClick={onModelDelete}>
-                删除模型
-              </button>
+              {!selected.bundled && (
+                <button type="button" className="image-dialog-btn" onClick={onModelDelete}>
+                  删除模型
+                </button>
+              )}
             </>
           ) : (
             <button
@@ -173,8 +185,8 @@ export function CutoutSection({
           )}
         </div>
         <p className="image-adjust-hint">
-          本地运行，图片不上传。第一次要先下载权重（自动选择国内镜像或 HuggingFace，镜像优先）；
-          下载后离线可用。12 MP 的图大约需要几秒。
+          本地运行，图片不上传。内置模型可直接使用；同模型也可在下载后离线使用，12 MP
+          的图大约需要几秒。
         </p>
       </div>
     </>

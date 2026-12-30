@@ -169,22 +169,51 @@ import {
   AgentLoop,
   COMPLETED_VIA_TOOLS_TEXT,
   composeSkills,
-  preRouteWithDecision,
   preRouteAllowed,
+  preRouteEditorTurn,
+  preRouteQuickAllowed,
   resetDecisionRouteState,
   withAttachedSkills,
   withDecideTool,
+  bytesToBase64,
+  encodeSpeechWav,
+  slicePcmBySeconds,
+  SPEECH_SAMPLE_RATE,
   type AgentImage,
 } from '@easyoffice/agent-core'
-import { imageGenerationAvailable, type AiSettings } from '@easyoffice/ai-provider/browser'
+import { candidateSkills } from '@easyoffice/local-models'
+import {
+  imageGenerationAvailable,
+  mediaAnalysisAvailable,
+  type AiSettings,
+} from '@easyoffice/ai-provider/browser'
 import { sendRoute } from '../ai/agent-configured'
-import { type WorkbookOperation } from '@easyoffice/xlsx-gateway/domain/workbook-dsl'
+import {
+  MAX_EXPANDED_CELL_OPS,
+  type WorkbookOperation,
+} from '@easyoffice/xlsx-gateway/domain/workbook-dsl'
+import { MAX_GRID_COLUMNS, MAX_GRID_ROWS } from '@easyoffice/xlsx-gateway/shared/grid-bounds'
 import {
   columnLabel,
+  formatAddress,
   parseAddress,
   rangeCellCount,
 } from '@easyoffice/xlsx-gateway/domain/cell-address'
 import { aggregateWorkbookRange } from './ai/aggregate-range'
+import { queryWorkbookTable } from './ai/table-query'
+import { queryWorkbookSql } from './ai/sql-query'
+import { runWorkbookScript } from './ai/script-sandbox'
+import { runWorkbookPython } from './ai/python-sandbox'
+import {
+  analysisTableMatrix,
+  buildAnalysisStyleOps,
+  buildAnalysisWriteBatches,
+  formatAnalysisChartSummary,
+  formatAnalysisWriteSummary,
+  MAX_ANALYSIS_WRITE_CELLS,
+  type AnalysisOutput,
+  type AnalysisResultTable,
+} from './ai/analysis-output'
 import { collectCellFormulaTexts, quadraticFormulaError } from './formula-cost'
 import {
   applyChartStateEdit,
@@ -243,7 +272,12 @@ import {
   resolveScopeChip,
   type DataExtent,
 } from './ai/selection-scope'
-import { isSelectionDrag, type Point, type SelectionAskAnchor } from './ai/selection-ask'
+import {
+  isSelectionDrag,
+  type Point,
+  type SelectionAskAnchor,
+  type ViewportBounds,
+} from './ai/selection-ask'
 import { createAiDocument } from './ai/create-document'
 import { createWorkbookSkill } from './ai/workbook-skill'
 import { findWorkbookCells, selectWorkbookRange } from './ai/workbook-search'
@@ -260,6 +294,14 @@ import { mergeAttachedWorkbooks } from './merge-workbooks'
 import { createSearchSkill } from './ai/search-skill'
 import { createSheetsDecideSkill } from './macros/decide-skill'
 import { createImageSkill } from './ai/image-skill'
+import { createMediaSkill } from './ai/media-skill'
+import { decodeAudioToSpeech, transcribePcm } from './ai/transcribe-audio'
+import {
+  buildActionRows,
+  renderMinutesHtml,
+  runMeetingExtraction,
+  type MeetingMinutes,
+} from './ai/meeting-pipeline'
 import { ATTACHMENT_IMAGE_EXTS } from '../shared/desktop-api'
 import type {
   AttachmentAddResult,
@@ -331,6 +373,7 @@ import {
   type WorkbookReadContext,
 } from './ai/workbook-readers'
 import { NO_REDACTIONS, sanitizeLabel, type RedactionIndex } from './ai/redact'
+import { redactGuardForOps } from './ai/redact-guard'
 import { modelSaveAsName } from './file-naming'
 import { redactionSessionFor } from './ai/redact-load'
 import { RedactDialog } from './components/RedactDialog'
@@ -536,7 +579,10 @@ import {
   type PrintPreviewHost,
   type PageLayoutContext,
 } from './page-layout-actions'
-import { IRenderManagerService as PageLayoutRenderManager } from '@univerjs/engine-render'
+import {
+  IRenderManagerService as PageLayoutRenderManager,
+  SHEET_VIEWPORT_KEY,
+} from '@univerjs/engine-render'
 import { assemblePrintHtml, PrintError } from './print-html'
 import type { PageLayoutResult } from './PageLayoutView'
 import { usePageLayout } from './use-page-layout'
@@ -685,6 +731,63 @@ function dateTextKind(value: string): 'date-like' | 'text' {
   if (dateTextKinds.size >= 50_000) dateTextKinds.clear()
   dateTextKinds.set(value, kind)
   return kind
+}
+
+/** Screen-space bounds of the active range, for placing the Ask AI trigger. */
+function gridScrollKey(runtime: UniverRuntime): string {
+  try {
+    const state = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()?.getScrollState()
+    return state
+      ? `${state.offsetX}:${state.offsetY}:${state.sheetViewStartRow}:${state.sheetViewStartColumn}`
+      : ''
+  } catch {
+    return ''
+  }
+}
+
+function selectionScreenBounds(
+  runtime: UniverRuntime,
+  bounds: { startRow: number; startColumn: number; endRow: number; endColumn: number },
+  host: HTMLElement,
+): ViewportBounds | null {
+  try {
+    const workbook = runtime.univerAPI.getActiveWorkbook()
+    const worksheet = workbook?.getActiveSheet()
+    if (!workbook || !worksheet) return null
+    let surface: DOMRect | null = null
+    for (const canvas of host.querySelectorAll('canvas')) {
+      const rect = canvas.getBoundingClientRect()
+      if (!surface || rect.width * rect.height > surface.width * surface.height) surface = rect
+    }
+    if (!surface) return null
+    const viewMain = runtime.univer
+      .__getInjector()
+      .get(PageLayoutRenderManager)
+      .getRenderById(workbook.getId())
+      ?.scene?.getViewport(SHEET_VIEWPORT_KEY.VIEW_MAIN)
+    const scrollX = viewMain?.viewportScrollX ?? 0
+    const scrollY = viewMain?.viewportScrollY ?? 0
+    const zoom = worksheet.getZoom() || 1
+    const corner = (row: number, column: number) => {
+      const r = worksheet.getRange(row, column, 1, 1).getCellRect()
+      return {
+        left: surface!.x + (r.left - scrollX) * zoom,
+        top: surface!.y + (r.top - scrollY) * zoom,
+        right: surface!.x + (r.right - scrollX) * zoom,
+        bottom: surface!.y + (r.bottom - scrollY) * zoom,
+      }
+    }
+    const a = corner(bounds.startRow, bounds.startColumn)
+    const b = corner(bounds.endRow, bounds.endColumn)
+    return {
+      left: Math.min(a.left, b.left),
+      top: Math.min(a.top, b.top),
+      right: Math.max(a.right, b.right),
+      bottom: Math.max(a.bottom, b.bottom),
+    }
+  } catch {
+    return null
+  }
 }
 
 export function App({
@@ -974,6 +1077,8 @@ export function App({
   /// only a range the user deliberately dragged or shift-selected does.
   const [aiScope, setAiScope] = useState<FrozenSelection | null>(null)
   const [aiSelectionAskAnchor, setAiSelectionAskAnchor] = useState<SelectionAskAnchor | null>(null)
+  /** Grid scroll position when the trigger was placed, so spurious Scroll echoes keep it. */
+  const aiSelectionAskScrollRef = useRef('')
   const selectionDragRef = useRef<{
     start: Point
     initialRangeKey: string | null
@@ -1400,7 +1505,7 @@ export function App({
   function proposeOperations(
     operations: readonly WorkbookOperation[],
     summary: string,
-  ): { ok: true; plan: ChangePlan } | { ok: false; error: string } {
+  ): { ok: true; plan: ChangePlan; applied: Promise<ApplyOutcome> } | { ok: false; error: string } {
     return proposeOperationsImpl(planContext(), operations, summary)
   }
 
@@ -1437,7 +1542,7 @@ export function App({
   // Display history survives restarts via localStorage; the AgentLoop's model
   // context does not, so restored turns are read-only transcript.
   const [chat, setChat] = useState<readonly AiChatMessage[]>([])
-  // A browser-approved Genspark login landed (from the chat's sign-in button
+  // A browser-approved EasyOffice login landed (from the chat's sign-in button
   // or any other surface): confirm it where the user is and retire the inline
   // sign-in buttons — nothing else in an editor view changes visibly on login.
   useEffect(
@@ -1460,6 +1565,10 @@ export function App({
   const [attachments, setAttachments] = useState<readonly AttachmentMeta[]>([])
   const [attachNotice, setAttachNotice] = useState<string | null>(null)
   const attachmentsRef = useRef(attachments)
+  /** Guards the meeting-minutes pipeline against double clicks / concurrent AI runs. */
+  const meetingBusyRef = useRef(false)
+  /** Direct meeting writes must not attach their badges/promises to an unrelated chat turn. */
+  const suppressAssistantPatchRef = useRef(false)
   attachmentsRef.current = attachments
   const [attachedSkills, setAttachedSkills] = useState<readonly string[]>([])
   const attachedSkillsRef = useRef(attachedSkills)
@@ -1753,6 +1862,8 @@ export function App({
   const agentLoopRef = useRef<AgentLoop | null>(null)
   const decideToolRef = useRef<ReturnType<typeof createSheetsDecideSkill> | null>(null)
   const preRouteAllowedRef = useRef(false)
+  const decisionUnavailableRef = useRef(false)
+  const quickAllowedRef = useRef(false)
   if (!decideToolRef.current) {
     decideToolRef.current = createSheetsDecideSkill({
       enabled: () => aiSettingsRef.current?.localLlm?.decision?.enabled === true,
@@ -1797,7 +1908,9 @@ export function App({
   if (!agentLoopRef.current) {
     const sheetsSkill = composeSkills('sheets+files', '', [
       createWorkbookSkill(sheetsSkillDeps()),
-      createFilesSkill(availableAttachments),
+      createFilesSkill(availableAttachments, () =>
+        mediaAnalysisAvailable(aiSettingsRef.current, gskLoggedInRef.current),
+      ),
       createMergeSkill({
         getAttachments: availableAttachments,
         mergePaths: (paths) => {
@@ -1810,26 +1923,42 @@ export function App({
       createImageSkill(() =>
         imageGenerationAvailable(aiSettingsRef.current, gskLoggedInRef.current),
       ),
+      createMediaSkill(availableAttachments, () =>
+        mediaAnalysisAvailable(aiSettingsRef.current, gskLoggedInRef.current),
+      ),
     ])
     const loopSkill = withDecideTool(
       sheetsSkill,
       () => decideToolRef.current,
-      () => aiSettingsRef.current?.localLlm?.decision?.enabled === true,
+      () =>
+        aiSettingsRef.current?.localLlm?.decision?.enabled === true &&
+        !decisionUnavailableRef.current,
     )
+    const transport = createElectronTransport(() => aiSettingsRef.current!)
     agentLoopRef.current = new AgentLoop({
-      transport: createElectronTransport(() => aiSettingsRef.current!),
+      transport,
       systemSuffix: aiLangDirective,
-      preRoute: (instruction, _signal, captureSnapshot) =>
-        preRouteAllowedRef.current
-          ? preRouteWithDecision({
-              app: 'sheets',
-              intent: instruction,
-              context: { hasWorkbook: true },
-              tool: decideToolRef.current,
-              shadow: aiSettingsRef.current?.localLlm?.decision?.shadow === true,
-              ...(captureSnapshot ? { captureSnapshot } : {}),
-            })
-          : null,
+      preRoute: async (instruction, signal, captureSnapshot) => {
+        decisionUnavailableRef.current = false
+        const decision = aiSettingsRef.current?.localLlm?.decision
+        const context = { hasWorkbook: true }
+        const outcome = await preRouteEditorTurn({
+          app: 'sheets',
+          intent: instruction,
+          context,
+          tool: decideToolRef.current,
+          quickAllowed: quickAllowedRef.current,
+          routeAllowed: preRouteAllowedRef.current,
+          shadow: decision?.enabled === true && decision?.shadow === true,
+          enabled: decision?.enabled === true,
+          transport,
+          candidates: candidateSkills('sheets', context),
+          ...(signal ? { signal } : {}),
+          ...(captureSnapshot ? { captureSnapshot } : {}),
+        })
+        decisionUnavailableRef.current = outcome.decisionUnavailable
+        return outcome.result
+      },
       skill: loopSkill,
       events: {
         onText: (text) => {
@@ -1972,13 +2101,13 @@ export function App({
           })
           // Signed-out failures get an inline sign-in button; detected via
           // gsk status rather than matching the localized error text — but only
-          // when Genspark is the provider: a BYOK user's error (e.g. their own
-          // provider's rate limit) must not advertise a Genspark sign-in (easyoffice#1948)
+          // when EasyOffice is the provider: a BYOK user's error (e.g. their own
+          // provider's rate limit) must not advertise a EasyOffice sign-in (easyoffice#1948)
           void window.desktopApi
             .aiGskStatus()
             .then((status) => {
               if (status.loggedIn) return
-              if ((aiSettingsRef.current?.provider ?? 'genspark') !== 'genspark') return
+              if ((aiSettingsRef.current?.provider ?? 'easyoffice') !== 'easyoffice') return
               setChat((previous) => {
                 const next = [...previous]
                 const last = next.at(-1)
@@ -2061,13 +2190,18 @@ export function App({
       .then(async (images) => {
         const modelInstruction = await withSkillBodies(instruction, sentSkills)
         runStartingRef.current = false
-        preRouteAllowedRef.current =
-          preRouteAllowed({
-            enabled: aiSettingsRef.current?.localLlm?.decision?.enabled === true,
-            images: images.length,
-            attachments: sentAttachments.length,
-            skills: sentSkills.length,
-          })
+        preRouteAllowedRef.current = preRouteAllowed({
+          enabled: aiSettingsRef.current?.localLlm?.decision?.enabled === true,
+          images: images.length,
+          attachments: sentAttachments.length,
+          skills: sentSkills.length,
+        })
+        quickAllowedRef.current = preRouteQuickAllowed({
+          shadow: aiSettingsRef.current?.localLlm?.decision?.enabled === true && aiSettingsRef.current?.localLlm?.decision?.shadow === true,
+          images: images.length,
+          attachments: sentAttachments.length,
+          skills: sentSkills.length,
+        })
         loop.run(modelInstruction, images)
       })
       .catch(async () => {
@@ -2077,6 +2211,7 @@ export function App({
         )
         runStartingRef.current = false
         preRouteAllowedRef.current = false
+        quickAllowedRef.current = false
         loop.run(modelInstruction)
       })
   }
@@ -2097,6 +2232,209 @@ export function App({
 
   async function handlePickAttachments(): Promise<void> {
     mergeAttachments(await window.desktopApi.pickAttachments())
+  }
+
+  /** Local OCR: pick an image or PDF, convert it into a new workbook and open it. */
+  async function handleImportMediaWorkbook(): Promise<void> {
+    try {
+      const result = await window.desktopApi.importMediaWorkbook()
+      if (result.canceled) return
+      if (!result.ok) {
+        const message = result.error ?? t('appOpenWorkbookTitle')
+        setMessage(message)
+        showToast(message, 'error')
+        return
+      }
+      const message = result.warnings?.length ? result.warnings.join('; ') : (result.path ?? '')
+      if (message) {
+        setMessage(message)
+        showToast(message, 'success')
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      setMessage(message)
+      showToast(message, 'error')
+    }
+  }
+
+  /** Deterministic writer: validated meeting minutes -> action-items sheet + DOCX. */
+  async function writeMeetingOutputs(
+    minutes: MeetingMinutes,
+  ): Promise<{ ok: boolean; error?: string }> {
+    suppressAssistantPatchRef.current = true
+    try {
+      return await writeMeetingOutputsInner(minutes)
+    } finally {
+      suppressAssistantPatchRef.current = false
+    }
+  }
+
+  async function writeMeetingOutputsInner(
+    minutes: MeetingMinutes,
+  ): Promise<{ ok: boolean; error?: string }> {
+    const info = getActiveSheetInfo()
+    if (info.mode === 'none') return { ok: false, error: t('appWorkbookNotReady') }
+    const base = t('aiMeetingActionsSheet')
+    const names = new Set(info.sheets.map((sheet) => sheet.name))
+    let sheetName = base
+    for (let n = 2; names.has(sheetName); n++) sheetName = `${base} ${n}`
+    const rows = buildActionRows(minutes)
+    const writeRows =
+      rows.length >= 2 ? rows : [...rows, ['—', 'TBD', 'TBD', 'TBD', 'TBD', 'TBD', 'TBD', 'TBD']]
+    const add = proposeOperations(
+      [
+        {
+          op: 'add_sheet',
+          name: sheetName,
+          rows: Math.max(100, writeRows.length + 10),
+          columns: 9,
+        },
+      ],
+      'create meeting action items sheet',
+    )
+    if (!add.ok) return { ok: false, error: add.error }
+    const added = await add.applied
+    if (!added.ok)
+      return { ok: false, error: added.reason ?? 'creating the action items sheet failed' }
+    const after = getActiveSheetInfo()
+    const sheet = after.sheets.find((entry) => entry.name === sheetName)
+    if (!sheet) return { ok: false, error: 'the action items sheet was not found after creation' }
+    // set_range expands to per-cell changes; keep each batch well under its cap
+    const batchRows = 200
+    for (let offset = 0; offset < writeRows.length; offset += batchRows) {
+      const chunk = writeRows.slice(offset, offset + batchRows)
+      const result = proposeOperations(
+        [{ op: 'set_range', sheetId: sheet.id, start: `A${offset + 1}`, values: chunk }],
+        'write meeting action items',
+      )
+      if (!result.ok) return { ok: false, error: result.error }
+      const applied = await result.applied
+      if (!applied.ok) return { ok: false, error: applied.reason ?? 'writing action items failed' }
+    }
+    const addTable = proposeOperations(
+      [
+        {
+          op: 'add_table',
+          sheetId: sheet.id,
+          range: `A1:H${writeRows.length}`,
+          style: 'TableStyleMedium2',
+        },
+      ],
+      'format meeting action items table',
+    )
+    if (addTable.ok) {
+      const tableApplied = await addTable.applied
+      if (!tableApplied.ok)
+        return { ok: false, error: tableApplied.reason ?? 'adding the action items table failed' }
+    } else {
+      return { ok: false, error: addTable.error }
+    }
+    const html = renderMinutesHtml(minutes, {
+      missing: 'TBD',
+      dateLabel: t('aiMeetingDateLabel'),
+      attendeesLabel: t('aiMeetingAttendeesLabel'),
+      sections: {
+        topics: t('aiMeetingTopics'),
+        decisions: t('aiMeetingDecisions'),
+        actions: t('aiMeetingActions'),
+        uncertainties: t('aiMeetingUncertainties'),
+      },
+    })
+    const title = (minutes.title || t('aiMeetingBtn')).replace(/[\\/:*?"<>|]/g, '_').slice(0, 80)
+    const created = await window.desktopApi.createDocument({ type: 'docx', title, content: html })
+    if (!created.ok)
+      return { ok: false, error: created.error ?? 'creating the minutes document failed' }
+    return { ok: true }
+  }
+
+  /**
+   * Meeting-minutes flow: pick audio, transcribe locally in pause-aware chunks,
+   * extract minutes in parallel LLM chunks, then write the action-items sheet
+   * and DOCX deterministically. The transcript stays attached for follow-ups.
+   */
+  async function handleMeetingMinutesAudio(): Promise<void> {
+    if (meetingBusyRef.current) return
+    meetingBusyRef.current = true
+    let transcriptAttachment: Awaited<
+      ReturnType<typeof window.desktopApi.saveMeetingTranscript>
+    > | null = null
+    try {
+      const result = await window.desktopApi.pickMeetingAudio()
+      if (!result) return
+      if (result.accepted.length === 0) {
+        mergeAttachments(result)
+        return
+      }
+      const audio = result.accepted[0]!
+      setAttachNotice(t('aiMeetingTranscribing'))
+      showToast(t('aiMeetingTranscribing'), 'info')
+      try {
+        const loaded = await window.desktopApi.readAttachmentAudio(audio.path)
+        if (!loaded.ok || !loaded.data)
+          throw new Error(loaded.error ?? t('aiMeetingTranscribeFailed'))
+        const pcm = await decodeAudioToSpeech(loaded.data)
+        const transcript = await transcribePcm(
+          pcm,
+          (payload) => window.desktopApi.voiceTranscribe(payload),
+          {
+            onProgress: ({ index, total }) =>
+              setAttachNotice(`${t('aiMeetingTranscribing')} ${index}/${total}`),
+          },
+        )
+        if (!transcript.ok) throw new Error(transcript.error)
+        if (!transcript.text.trim()) throw new Error(t('aiMeetingTranscribeFailed'))
+        transcriptAttachment = await window.desktopApi.saveMeetingTranscript(transcript.text)
+        mergeAttachments(transcriptAttachment)
+        const settings = aiSettingsRef.current ?? (await window.desktopApi.getAiSettings())
+        setAttachNotice(t('aiMeetingOrganizing'))
+        showToast(t('aiMeetingOrganizing'), 'info')
+        const extracted = await runMeetingExtraction(transcript.text, {
+          settings,
+          title: t('aiMeetingBtn'),
+          callChat: (request) => window.desktopApi.aiChat(request),
+          onProgress: ({ completed, total }) =>
+            setAttachNotice(`${t('aiMeetingOrganizing')} ${completed}/${total}`),
+        })
+        if (!extracted.ok) throw new Error(extracted.error)
+        for (const name of extracted.minutes.speakers) {
+          if (/^\u8bb2\u8bdd\u4eba\d+$/.test(name)) continue
+          const segment = transcript.segments.find((entry) => entry.text.includes(name))
+          if (!segment) continue
+          const sample = slicePcmBySeconds(
+            pcm,
+            SPEECH_SAMPLE_RATE,
+            segment.startSeconds,
+            segment.endSeconds,
+          )
+          if (sample.length === 0) continue
+          await window.desktopApi
+            .saveVoiceRecord({
+              speaker: name,
+              wavBase64: bytesToBase64(encodeSpeechWav(sample)),
+              source: audio.name,
+            })
+            .catch(() => undefined)
+        }
+        const written = await writeMeetingOutputs(extracted.minutes)
+        if (!written.ok) throw new Error(written.error ?? 'writing meeting outputs failed')
+        setAttachNotice(null)
+        setPrompt('')
+        setMessage(t('aiMeetingDone'))
+        showToast(t('aiMeetingDone'), 'success')
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        setAttachNotice(message)
+        setMessage(message)
+        showToast(message, 'error')
+        if (transcriptAttachment?.accepted.length) setPrompt(t('aiMeetingPrompt'))
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      setMessage(message)
+      showToast(message, 'error')
+    } finally {
+      meetingBusyRef.current = false
+    }
   }
 
   async function handleAddAttachmentPaths(paths: readonly string[]): Promise<void> {
@@ -2352,9 +2690,509 @@ export function App({
   }
 
   function sheetsSkillDeps(): SheetsSkillDeps {
+    async function writeAnalysisTable(
+      table: AnalysisResultTable,
+      target: AnalysisOutput,
+    ): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
+      const sheetName =
+        (typeof target.sheetName === 'string' ? target.sheetName.trim() : '') || 'Analysis'
+      if (sheetName.length > 31 || /[\[\]:*?/\\]/.test(sheetName)) {
+        return { ok: false, error: 'Invalid target sheet name: ' + sheetName }
+      }
+      const rawCell = typeof target.cell === 'string' ? target.cell.trim() : ''
+      let position
+      try {
+        position = parseAddress((rawCell || 'A1').toUpperCase())
+      } catch {
+        return { ok: false, error: 'Invalid target cell (use A1 notation): ' + (rawCell || 'A1') }
+      }
+      const cell = formatAddress(position.row, position.column)
+      const values = analysisTableMatrix(table)
+      const width = values[0]?.length ?? 0
+      if (
+        position.row + values.length > MAX_GRID_ROWS ||
+        position.column + width > MAX_GRID_COLUMNS
+      ) {
+        return {
+          ok: false,
+          error: 'The analysis result does not fit in the worksheet grid from ' + cell + '.',
+        }
+      }
+      const literalCells = values.reduce(
+        (count, row) =>
+          count +
+          row.filter((value) => typeof value === 'string' && value.startsWith('=')).length,
+        0,
+      )
+      const totalCells = values.length * width + literalCells
+      if (totalCells > MAX_ANALYSIS_WRITE_CELLS) {
+        return {
+          ok: false,
+          error:
+            'The analysis result is too large to write (' +
+            totalCells +
+            ' cells; limit ' +
+            MAX_ANALYSIS_WRITE_CELLS +
+            '). Aggregate or limit the result before writing.',
+        }
+      }
+      const styleRequest = target.style
+      if (
+        styleRequest !== undefined &&
+        (styleRequest === null || typeof styleRequest !== 'object' || Array.isArray(styleRequest))
+      ) {
+        return { ok: false, error: 'output.style must be an object.' }
+      }
+      if (styleRequest) {
+        const styleCheck = buildAnalysisStyleOps({
+          sheetId: 'pending',
+          position: { row: position.row, column: position.column },
+          values,
+          style: styleRequest,
+        })
+        if (!styleCheck.ok) {
+          return { ok: false, error: 'Could not style analysis result: ' + styleCheck.error }
+        }
+      }
+      const createSheet = target.createSheet !== false
+      const existingSheet = getActiveSheetInfo().sheets.find(
+        (sheet) => sheet.name.toLowerCase() === sheetName.toLowerCase(),
+      )
+      if (!existingSheet && !createSheet) {
+        return { ok: false, error: 'Target sheet does not exist and createSheet is false: ' + sheetName }
+      }
+      type ChartPlan = {
+        chart: NonNullable<AnalysisOutput['chart']>
+        columns: string[]
+        dataRange: string
+        title: string
+        anchorCell?: string
+      }
+      let chartPlan: ChartPlan | null = null
+      if (target.chart !== undefined) {
+        const chart = target.chart
+        const chartTypes = [
+          'column',
+          'bar',
+          'line',
+          'area',
+          'pie',
+          'doughnut',
+          'scatter',
+          'radar',
+          'combo',
+        ]
+        if (
+          !chart ||
+          typeof chart !== 'object' ||
+          Array.isArray(chart) ||
+          typeof chart.type !== 'string' ||
+          !chartTypes.includes(chart.type)
+        ) {
+          return {
+            ok: false,
+            error: 'Chart output needs a valid type (column, bar, line, area, pie, doughnut, scatter, radar or combo).',
+          }
+        }
+        if (width < 2) {
+          return {
+            ok: false,
+            error: 'Chart output needs at least a category column and a numeric series column.',
+          }
+        }
+        if (values.length < 2) {
+          return {
+            ok: false,
+            error: 'Chart output needs at least one data row in the result table.',
+          }
+        }
+        const numericLike = (value: unknown): boolean =>
+          (typeof value === 'number' && Number.isFinite(value)) ||
+          (typeof value === 'string' &&
+            value.trim() !== '' &&
+            Number.isFinite(Number(value.trim())))
+        let chartColumns: string[] = []
+        if (chart.columns !== undefined) {
+          if (!Array.isArray(chart.columns)) {
+            return { ok: false, error: 'Chart columns must be an array of column letters.' }
+          }
+          chartColumns = chart.columns.map((column) => String(column).trim().toUpperCase()).filter(Boolean)
+        }
+        if (chartColumns.length === 0) {
+          let seriesIndex = -1
+          for (let column = 1; column < width; column += 1) {
+            if (values.slice(1).some((row) => numericLike(row[column]))) {
+              seriesIndex = column
+              break
+            }
+          }
+          if (seriesIndex < 0) {
+            return {
+              ok: false,
+              error: 'Chart output found no numeric series column in the analysis result.',
+            }
+          }
+          chartColumns = [columnLabel(position.column), columnLabel(position.column + seriesIndex)]
+        }
+        if (chartColumns.length < 2 || chartColumns.length > 13) {
+          return {
+            ok: false,
+            error: 'Chart output needs 2-13 column letters (category first, then numeric series).',
+          }
+        }
+        if (chartColumns.length * values.length > 2000) {
+          return {
+            ok: false,
+            error:
+              'Chart columns cover more than 2000 cells (' +
+              chartColumns.length * values.length +
+              ' including the header row); limit the result rows or chart fewer columns.',
+          }
+        }
+        const seriesOffsets: number[] = []
+        for (const label of chartColumns) {
+          if (!/^[A-Z]{1,3}$/.test(label)) {
+            return {
+              ok: false,
+              error: 'Chart columns must be column letters like "A" or "B": ' + label,
+            }
+          }
+          const offset = parseAddress(label + '1').column - position.column
+          if (offset < 0 || offset >= width) {
+            return {
+              ok: false,
+              error:
+                'Chart column ' +
+                label +
+                ' lies outside the written result table at ' +
+                cell +
+                '.',
+            }
+          }
+          if (seriesOffsets.includes(offset)) {
+            return {
+              ok: false,
+              error: 'Chart columns must name distinct columns of the result table.',
+            }
+          }
+          seriesOffsets.push(offset)
+        }
+        for (let at = 1; at < seriesOffsets.length; at += 1) {
+          const offset = seriesOffsets[at]!
+          if (!values.slice(1).some((row) => numericLike(row[offset]))) {
+            return {
+              ok: false,
+              error: 'Chart column ' + chartColumns[at] + ' has no numeric values to chart.',
+            }
+          }
+        }
+        let title = 'Analysis result'
+        if (chart.title !== undefined) {
+          if (typeof chart.title !== 'string') {
+            return { ok: false, error: 'Chart title must be a string.' }
+          }
+          if (chart.title.length > 255) {
+            return { ok: false, error: 'Chart title must be at most 255 characters.' }
+          }
+          title = chart.title.trim() || 'Analysis result'
+        }
+        let anchorCell: string | undefined
+        if (chart.anchorCell !== undefined) {
+          if (typeof chart.anchorCell !== 'string') {
+            return { ok: false, error: 'Chart anchorCell must be an A1 address.' }
+          }
+          try {
+            const anchor = parseAddress(chart.anchorCell.trim().toUpperCase())
+            if (anchor.row >= MAX_GRID_ROWS || anchor.column >= MAX_GRID_COLUMNS) {
+              return { ok: false, error: 'Chart anchorCell is outside the worksheet grid.' }
+            }
+            anchorCell = formatAddress(anchor.row, anchor.column)
+          } catch {
+            return {
+              ok: false,
+              error: 'Invalid chart anchorCell (use A1 notation): ' + chart.anchorCell,
+            }
+          }
+        }
+        const dataRange =
+          columnLabel(position.column) +
+          (position.row + 1) +
+          ':' +
+          columnLabel(position.column + width - 1) +
+          (position.row + values.length)
+        chartPlan = {
+          chart: { ...chart, title },
+          columns: chartColumns,
+          dataRange,
+          title,
+          ...(anchorCell ? { anchorCell } : {}),
+        }
+      }
+      const activeWorkbook = univerRef.current?.univerAPI.getActiveWorkbook()
+      const activeSheetBeforeId = activeWorkbook?.getActiveSheet()?.getSheetId()
+      let targetSheet = existingSheet
+      let createdSheet = false
+      if (!targetSheet) {
+        const add = proposeOperationsImpl(
+          planContext(),
+          [
+            {
+              op: 'add_sheet',
+              name: sheetName,
+              rows: Math.min(MAX_GRID_ROWS, Math.max(1000, position.row + values.length + 5)),
+              columns: Math.min(
+                MAX_GRID_COLUMNS,
+                Math.max(20, position.column + width + 2),
+              ),
+            },
+          ] as unknown as WorkbookOperation[],
+          'Create analysis summary sheet',
+        )
+        if (!add.ok) return { ok: false, error: 'Could not create summary sheet: ' + add.error }
+        if (add.applied) {
+          const applied = await add.applied
+          if (!applied.ok) {
+            return {
+              ok: false,
+              error: 'Could not create summary sheet: ' + (applied.reason ?? 'apply failed'),
+            }
+          }
+        }
+        targetSheet = getActiveSheetInfo().sheets.find(
+          (sheet) => sheet.name.toLowerCase() === sheetName.toLowerCase(),
+        )
+        if (!targetSheet) return { ok: false, error: 'Summary sheet was not created: ' + sheetName }
+        createdSheet = true
+        // Writing a summary is not navigation: adding the sheet above activates
+        // it in Univer. Restore the sheet the user was on so later tool calls
+        // that omit sheetId keep reading the original data sheet.
+        const previousSheet =
+          activeSheetBeforeId && activeWorkbook
+            ? activeWorkbook.getSheetBySheetId(activeSheetBeforeId)
+            : null
+        if (previousSheet && activeWorkbook && previousSheet.getSheetId() !== targetSheet.id) {
+          try {
+            activeWorkbook.setActiveSheet(previousSheet)
+          } catch {
+            /* the summary sheet still exists; only focus could not be restored */
+          }
+        }
+      }
+      const displaySheetName = targetSheet.name
+      const styleOps = styleRequest
+        ? buildAnalysisStyleOps({
+            sheetId: targetSheet.id,
+            position: { row: position.row, column: position.column },
+            values,
+            style: styleRequest,
+          })
+        : { ok: true as const, ops: [] as Array<Record<string, unknown>> }
+      if (!styleOps.ok) {
+        return { ok: false, error: 'Could not style analysis result: ' + styleOps.error }
+      }
+      const writeBatches = buildAnalysisWriteBatches({
+        sheetId: targetSheet.id,
+        position: { row: position.row, column: position.column },
+        values,
+        maxExpandedCells: MAX_EXPANDED_CELL_OPS,
+        trailingOps: styleOps.ops,
+      })
+      const allWriteOps = writeBatches.flat()
+      const chartOp: Record<string, unknown> | null = chartPlan
+        ? {
+            op: 'add_chart',
+            sheetId: targetSheet.id,
+            chartType: chartPlan.chart.type,
+            dataRange: chartPlan.dataRange,
+            columns: chartPlan.columns,
+            title: chartPlan.title,
+            ...(chartPlan.anchorCell ? { anchorCell: chartPlan.anchorCell } : {}),
+          }
+        : null
+      const sheetNameOf = (sheetId: string): string | undefined =>
+        getActiveSheetInfo().sheets.find((sheet) => sheet.id === sheetId)?.name
+      const sheetIdOf = (name: string): string | undefined =>
+        getActiveSheetInfo().sheets.find((sheet) => sheet.name === name)?.id
+      const refusal = redactGuardForOps(
+        [...allWriteOps, ...(chartOp ? [chartOp] : [])],
+        redactionIndexRef.current ?? NO_REDACTIONS,
+        sheetNameOf,
+        sheetIdOf,
+      )
+      if (refusal) {
+        return { ok: false, error: 'Could not write analysis result: ' + refusal.reason }
+      }
+      let appliedBatches = 0
+      const batchFailure = (batchIndex: number, reason: string): string => {
+        if (batchIndex === 0 && !createdSheet) return 'Could not write analysis result: ' + reason
+        return (
+          'Analysis result was only partially written: ' +
+          appliedBatches +
+          ' of ' +
+          writeBatches.length +
+          ' value batches succeeded' +
+          (createdSheet ? ' and the target sheet was created' : '') +
+          '. Next batch (' +
+          (batchIndex + 1) +
+          '/' +
+          writeBatches.length +
+          ') failed: ' +
+          reason
+        )
+      }
+      for (let batchIndex = 0; batchIndex < writeBatches.length; batchIndex += 1) {
+        const write = proposeOperationsImpl(
+          planContext(),
+          writeBatches[batchIndex] as unknown as WorkbookOperation[],
+          writeBatches.length > 1
+            ? 'Write analysis result (batch ' + (batchIndex + 1) + ' of ' + writeBatches.length + ')'
+            : 'Write analysis result',
+        )
+        if (!write.ok) return { ok: false, error: batchFailure(batchIndex, write.error) }
+        if (write.applied) {
+          const applied = await write.applied
+          if (!applied.ok) {
+            return {
+              ok: false,
+              error: batchFailure(batchIndex, applied.reason ?? 'apply failed'),
+            }
+          }
+        }
+        appliedBatches += 1
+      }
+      let message = formatAnalysisWriteSummary(
+        { ...target, sheetName: displaySheetName, cell },
+        values.length - 1,
+        width,
+        createdSheet,
+        writeBatches.length,
+      )
+      if (chartPlan && chartOp) {
+        const addChart = proposeOperationsImpl(
+          planContext(),
+          [chartOp] as unknown as WorkbookOperation[],
+          'Create analysis chart',
+        )
+        if (!addChart.ok) {
+          return {
+            ok: false,
+            error: message + ' But the chart could not be created: ' + addChart.error,
+          }
+        }
+        if (addChart.applied) {
+          const applied = await addChart.applied
+          if (!applied.ok) {
+            return {
+              ok: false,
+              error:
+                message +
+                ' But the chart could not be created: ' +
+                (applied.reason ?? 'apply failed'),
+            }
+          }
+        }
+        message +=
+          ' ' +
+          formatAnalysisChartSummary(
+            { ...chartPlan.chart, title: chartPlan.title },
+            chartPlan.dataRange,
+            displaySheetName,
+          )
+      }
+      return { ok: true, message }
+    }
+
+    async function applyAnalysisOutput<T extends { ok: true; output: string; table?: AnalysisResultTable }>(
+      outcome: T | { ok: false; error: string },
+      output: AnalysisOutput | undefined,
+    ): Promise<(T & { written?: boolean }) | { ok: false; error: string }> {
+      if (output === undefined) return outcome
+      if (!('ok' in outcome) || !outcome.ok) return outcome
+      if (output === null || typeof output !== 'object' || Array.isArray(output)) {
+        return { ok: false, error: 'output must be an object.' }
+      }
+      if (!outcome.table) {
+        return { ok: false, error: 'The analysis produced no structured table to write back.' }
+      }
+      const write = await writeAnalysisTable(outcome.table, output)
+      if (!write.ok) return { ok: false, error: write.error }
+      return { ...outcome, output: outcome.output + '\n' + write.message, written: true }
+    }
+
     return {
       getActiveSheetInfo,
-      aggregateRange: (sheetId, bounds) => aggregateWorkbookRange(readContext(), sheetId, bounds),
+      aggregateRange: (sheetId, bounds, options) => {
+        const workbook = univerRef.current?.univerAPI.getActiveWorkbook()
+        const resolvedId = sheetId ?? workbook?.getActiveSheet()?.getSheetId()
+        const sheet = resolvedId ? workbook?.getSheetBySheetId(resolvedId)?.getSheet() : undefined
+        const includeHidden = options?.includeHiddenRows === true
+        return aggregateWorkbookRange(
+          readContext(),
+          sheetId,
+          bounds,
+          includeHidden
+            ? {}
+            : {
+                skipFileHiddenRows: true,
+                ...(sheet
+                  ? { isRowVisible: (row: number) => sheet.getRowVisible(row) }
+                  : {}),
+              },
+        )
+      },
+      queryTable: async (sheetId, input) => {
+        const workbook = univerRef.current?.univerAPI.getActiveWorkbook()
+        const resolvedId = sheetId ?? workbook?.getActiveSheet()?.getSheetId()
+        const sheet = resolvedId ? workbook?.getSheetBySheetId(resolvedId)?.getSheet() : undefined
+        return applyAnalysisOutput(
+          await queryWorkbookTable(readContext(), sheetId, input, {
+            ...(sheet ? { isRowVisible: (row: number) => sheet.getRowVisible(row) } : {}),
+          }),
+          input.output,
+        )
+      },
+      querySql: async (input) => {
+        const workbook = univerRef.current?.univerAPI.getActiveWorkbook()
+        return applyAnalysisOutput(
+          await queryWorkbookSql(readContext(), input, {
+            ...(workbook
+              ? {
+                  isRowVisible: (sheetId: string, row: number) =>
+                    workbook.getSheetBySheetId(sheetId)?.getSheet().getRowVisible(row) ?? true,
+                }
+              : {}),
+          }),
+          input.output,
+        )
+      },
+      runScript: async (input) => {
+        const workbook = univerRef.current?.univerAPI.getActiveWorkbook()
+        return applyAnalysisOutput(
+          await runWorkbookScript(readContext(), input, {
+            ...(workbook
+              ? {
+                  isRowVisible: (sheetId: string, row: number) =>
+                    workbook.getSheetBySheetId(sheetId)?.getSheet().getRowVisible(row) ?? true,
+                }
+              : {}),
+          }),
+          input.output,
+        )
+      },
+      runPythonScript: async (input) => {
+        const workbook = univerRef.current?.univerAPI.getActiveWorkbook()
+        return applyAnalysisOutput(
+          await runWorkbookPython(readContext(), input, {
+            ...(workbook
+              ? {
+                  isRowVisible: (sheetId: string, row: number) =>
+                    workbook.getSheetBySheetId(sheetId)?.getSheet().getRowVisible(row) ?? true,
+                }
+              : {}),
+          }),
+          input.output,
+        )
+      },
       ensureRangeLoaded: async (range, sheetId) => {
         const state = lazyWorkbookRef.current
         if (!state) return true
@@ -2461,7 +3299,9 @@ export function App({
           return { ok: false, changed: 0, error: String(error) }
         }
       },
-      decisionEnabled: () => aiSettingsRef.current?.localLlm?.decision?.enabled === true,
+      decisionEnabled: () =>
+        aiSettingsRef.current?.localLlm?.decision?.enabled === true &&
+        !decisionUnavailableRef.current,
     }
   }
 
@@ -2914,7 +3754,11 @@ export function App({
     const scrollDisposable = runtime.univerAPI.addEvent(
       runtime.univerAPI.Event.Scroll,
       (params) => {
-        setAiSelectionAskAnchor(null)
+        const scrollKey = gridScrollKey(runtime)
+        if (!aiSelectionAskScrollRef.current || scrollKey !== aiSelectionAskScrollRef.current) {
+          aiSelectionAskScrollRef.current = ''
+          setAiSelectionAskAnchor(null)
+        }
         const { worksheet } = params
         // The event carries the true post-scroll position; getVisibleRange
         // inside loadVisibleRange lags a frame.
@@ -4206,7 +5050,6 @@ export function App({
       const gesture = selectionDragRef.current
       selectionDragRef.current = null
       if (!gesture?.dragged || event.type === 'pointercancel') return
-      const pointer = { x: event.clientX, y: event.clientY }
       selectionAskSettling = true
       if (selectionAskRaf !== null) cancelAnimationFrame(selectionAskRaf)
       selectionAskRaf = requestAnimationFrame(() => {
@@ -4227,8 +5070,12 @@ export function App({
           const finalRangeKey = activeRangeKey()
           if (!gesture.selectionChanged && finalRangeKey === gesture.initialRangeKey) return
           const viewport = gridHost.getBoundingClientRect()
+          // A pointer drag updates the grid before the SelectionChanged echo arrives;
+          // refresh the AI scope here so the trigger's range check is current.
+          refreshSelectionFormatRef.current()
+          aiSelectionAskScrollRef.current = gridScrollKey(runtime)
           setAiSelectionAskAnchor({
-            pointer,
+            selection: selectionScreenBounds(runtime, bounds, gridHost),
             bounds: {
               left: viewport.left,
               top: viewport.top,
@@ -4656,13 +5503,14 @@ export function App({
         if (outcome.ok) {
           const undoSteps = Math.max(0, undoStackDepth(univerRef.current) - undoDepthBefore)
           // Patch last assistant message with inline undo button.
-          patchLastAssistant((entry) => ({
-            ...entry,
-            autoApplied: {
-              opCount: (entry.autoApplied?.opCount ?? 0) + opCount,
-              undoSteps: (entry.autoApplied?.undoSteps ?? 0) + undoSteps,
-            },
-          }))
+          if (!suppressAssistantPatchRef.current)
+            patchLastAssistant((entry) => ({
+              ...entry,
+              autoApplied: {
+                opCount: (entry.autoApplied?.opCount ?? 0) + opCount,
+                undoSteps: (entry.autoApplied?.undoSteps ?? 0) + undoSteps,
+              },
+            }))
         } else {
           // No manual-apply entry point: the failure reason is already in the
           // chat/status bar, and the preview card just collapses.
@@ -4671,7 +5519,8 @@ export function App({
         }
         return outcome
       })
-      aiApplyPromisesRef.current.push(apply.then((outcome) => outcome.ok))
+      if (!suppressAssistantPatchRef.current)
+        aiApplyPromisesRef.current.push(apply.then((outcome) => outcome.ok))
       return apply
     }
     // Non-lazy path: apply the passed plan directly (setPreview is async, so we
@@ -4736,13 +5585,14 @@ export function App({
       setPreview(null)
       setMessage(t('appAppliedRevision', { revision }))
       // Patch last assistant message to show inline undo button.
-      patchLastAssistant((entry) => ({
-        ...entry,
-        autoApplied: {
-          opCount: (entry.autoApplied?.opCount ?? 0) + opCount,
-          undoSteps: (entry.autoApplied?.undoSteps ?? 0) + 1,
-        },
-      }))
+      if (!suppressAssistantPatchRef.current)
+        patchLastAssistant((entry) => ({
+          ...entry,
+          autoApplied: {
+            opCount: (entry.autoApplied?.opCount ?? 0) + opCount,
+            undoSteps: (entry.autoApplied?.undoSteps ?? 0) + 1,
+          },
+        }))
       return Promise.resolve({ ok: true })
     } catch (error: unknown) {
       // Fall back to leaving the preview up so the user can Apply manually.
@@ -6707,6 +7557,8 @@ export function App({
         }
         emptyCsvNotice={emptyCsvNotice}
         onOpenWorkbook={() => void handleInspectWorkbook()}
+        onImportMediaWorkbook={() => void handleImportMediaWorkbook()}
+        onMeetingMinutesAudio={() => void handleMeetingMinutesAudio()}
         onDismissEmptyCsvNotice={() => setEmptyCsvNotice(false)}
         aiBusy={aiBusy}
         {...(sessionUsage !== undefined ? { sessionUsage } : {})}

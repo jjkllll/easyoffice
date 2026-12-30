@@ -2,28 +2,18 @@ import type { AgentToolDef } from './types'
 import type { AgentSkill } from './skill'
 
 /**
- * The reader's starred files (the star corpus) as a searchable, readable body.
+ * Knowledge base skill: search/read over the user's explicit knowledge-base
+ * sources (folders/files) indexed locally with embeddings + full-text. The
+ * corpus file listing is NOT injected; each turn carries only a compact summary
+ * and the model retrieves passages with semantic search.
  *
- * The skill is storage-agnostic on purpose: deps inject the three main-process
- * operations (list / search / read), so it carries no electron or index
- * dependency and is testable with mocks. The shell's knowledge-base gateway
- * (apps/shell/src/main/knowledge-base.ts) is the intended backing; the docs
- * panel is the first consumer.
- *
- * Citation contract: when an answer draws on corpus content it must cite the
- * source as [file name](filenav:///abs/path) — the same primitive the editors'
- * in-document citations use (see @easyoffice/ui file-nav). verifyResponse
- * rejects answers citing paths outside the corpus, the way fabricated
- * block numbers are rejected elsewhere.
+ * Citation contract: cite as [file name](filenav:///abs/path) using the cite
+ * link a search result gave verbatim. verifyResponse rejects citations that were
+ * not handed out by search/read in this conversation (or by a sibling skill).
  */
 
-/** characters of corpus listing injected before it degrades to names only */
-const KB_CONTEXT_MAX_CHARS = 12_000
-
 export interface KbFileInfo {
-  /** absolute path — also the citation target */
   path: string
-  /** owning folder name ("contracts" in /Users/me/contracts/lease.docx) */
   folder: string
   name: string
   ext: string
@@ -35,61 +25,67 @@ export interface KbSearchHit {
   name: string
   ext: string
   folder: string
-  /** plain text around the first match (marks stripped) */
   snippet: string
+  docId?: string
+  mode?: 'vector' | 'lexical' | 'hybrid'
 }
 
 export interface KbReadPage {
   text: string
-  /** total parsed characters — page on with offset when more remains */
   totalChars: number
   offset: number
 }
 
+export type KbSearchScope = 'auto' | 'local' | 'lan'
+
+export interface KbSummary {
+  sources: number
+  documents: number
+  chunks: number
+  embedded: number
+  pending: number
+  failed: number
+  embeddingState: 'idle' | 'ready' | 'lexical-only'
+  embeddingModel?: string
+  embeddingDims?: number
+}
+
 export interface KnowledgeBaseDeps {
-  /** the corpus as of this turn (a synchronous snapshot; the panel refreshes it on the starred-list IPC) */
-  listFiles(): KbFileInfo[]
-  search(query: string, limit: number): Promise<KbSearchHit[]>
-  /** one page of parsed text; path must be a corpus file */
+  /** cheap snapshot of the corpus as of this turn (synchronous; refreshed by the panel) */
+  summary(): KbSummary
+  search(
+    query: string,
+    limit: number,
+    options?: { scope?: KbSearchScope },
+  ): Promise<KbSearchHit[]>
+  /** one page of indexed text; path must be a knowledge-base document */
   read(path: string, offset: number): Promise<KbReadPage>
   /** paths outside the corpus an answer may still cite (files a sibling skill wrote this session) */
   alsoCitable?(): readonly string[]
+  /** how the how-to guide reaches the model: injected with each turn's context (editors, default) or fetched on demand via load_guide (general assistant) */
+  guideDelivery?: 'context' | 'tool'
 }
 
-/** keep in sync with FILE_NAV_SCHEME in @easyoffice/ui (this package must not
- *  depend on @easyoffice/ui: the ui barrel reaches react) */
 const FILE_NAV_SCHEME = 'filenav://'
 
 export function formatKbSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes}B`
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)}KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)}MB`
+  if (bytes < 1024) return bytes + 'B'
+  if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + 'KB'
+  return (bytes / 1024 / 1024).toFixed(1) + 'MB'
 }
 
-export const KB_GUIDE = `## Knowledge base
-The user's starred files form a knowledge base; each turn's context
-lists them (index | folder | file | type | size, with the absolute path).
-- Use it only when the request refers to those files or their contents; drafting,
-  rewriting or formatting the open document from the request alone never needs it.
-- When the request touches the knowledge base, search it first (search_knowledge_base)
-  and read the promising files (read_knowledge_file, paged by offset) before
-  answering. Never answer corpus questions from file names alone.
-- A full-text search matches literal words only: if it returns nothing, retry
-  with synonyms or the other language before
-  concluding the corpus does not cover the topic.
-- Long files are paged: the result reports totalChars and the next offset; keep
-  reading with offset while it matters.
-- Cite what you used: right after a statement drawn from a file, write
-  [file name](cite link) — copy the cite link exactly as the list or a search
-  result gives it (it is already encoded). Cite ONLY links that appear there;
-  never invent or edit one.
-- Say so plainly when the knowledge base does not contain the answer.`
+export const KB_GUIDE = [
+  '## Knowledge base',
+  "The user's knowledge base holds documents added as sources (folders/files), indexed locally as chunks with embedding vectors plus keyword search. This turn's context gives only a short summary, not a file list.",
+  '- Use it only when the request refers to knowledge-base content; drafting, rewriting or formatting the open document from the request alone never needs it.',
+  '- When the request touches the knowledge base, search first (search_knowledge_base) and read promising hits (read_knowledge_file with the returned path, paged by offset) before answering. Never answer corpus questions from snippets or file names alone.',
+  '- Search is semantic: query by meaning; if results are weak or empty retry with synonyms, a rephrasing, or the other language. Use scope "local" to stay local, or "lan" to also ask shared LAN peers when available.',
+  '- Long documents are paged: the result reports totalChars and the next offset; keep reading with offset while it matters.',
+  '- Cite what you used: right after a statement drawn from a file, write [file name](cite link) — copy the cite link exactly as a search result gave it (already encoded). Cite ONLY links returned by search results; never invent or edit one.',
+  '- Say so plainly when the knowledge base does not contain the answer.',
+].join('\n')
 
-/**
- * Same encoding as @easyoffice/ui file-nav (agent-core must not depend on the
- * renderer package): everything the inline-link grammar rejects — spaces, %,
- * CJK, parens, Windows backslashes — is percent-encoded, slashes stay.
- */
+/** Same encoding as @easyoffice/ui file-nav (agent-core must not depend on the renderer package). */
 export function kbCiteHref(path: string): string {
   const encoded = encodeURIComponent(path)
     .replace(/%2F/g, '/')
@@ -99,69 +95,95 @@ export function kbCiteHref(path: string): string {
 }
 
 const KB_EMPTY =
-  'The knowledge base is empty (the user has starred no files). Do not search it again; work from the request and the open document.'
+  'The knowledge base has no indexed documents (no sources added yet). Do not search it again; work from the request and the open document.'
 
-export function createKnowledgeBaseSkill(deps: KnowledgeBaseDeps): AgentSkill {
+function pathLabel(path: string): string {
+  const parts = path.split(/[\\/]/).filter(Boolean)
+  return parts.slice(-2).join('/') || path
+}
+
+export function createKnowledgeBaseSkill(deps: KnowledgeBaseDeps): AgentSkill & { resetLoadedGuides(): void } {
   const readTool: AgentToolDef = {
     name: 'read_knowledge_file',
     description:
-      'Read a page of a knowledge-base file’s parsed text (docx/pdf/xlsx/pptx/text are parsed locally). ' +
+      'Read a page of a knowledge-base document’s indexed text, using the path returned by a search result. ' +
       'Read offset=0 first; continue with the returned offset while totalChars says more remains.',
     inputSchema: {
       type: 'object',
       properties: {
-        index: {
-          type: 'integer',
-          description: 'file index from the knowledge-base list (0-based)',
-        },
+        path: { type: 'string', description: 'path from a knowledge-base search result' },
         offset: { type: 'integer', description: 'character offset to read from; default 0' },
       },
-      required: ['index'],
+      required: ['path'],
     },
   }
   const searchTool: AgentToolDef = {
     name: 'search_knowledge_base',
     description:
-      'Full-text search over the knowledge base (the user’s starred files), for requests that refer to those files; not for writing or formatting from the request alone. ' +
-      'Returns the matching files with a snippet around the first hit. Literal-word matching: ' +
-      'retry with synonyms or the other language when it returns nothing.',
+      'Semantic + keyword search over the knowledge base (the user’s added sources). ' +
+      'Returns the best matching passages with folder/name, path, cite link and snippet. ' +
+      'Query by meaning; if nothing useful returns, retry with synonyms or another language.',
     inputSchema: {
       type: 'object',
       properties: {
-        query: { type: 'string', description: 'search words' },
+        query: { type: 'string', description: 'what you are looking for' },
         limit: { type: 'integer', description: 'max results, default 8, at most 20' },
+        scope: {
+          type: 'string',
+          enum: ['auto', 'local', 'lan'],
+          description: 'search scope: auto (default), local only, or LAN peers too when available',
+        },
       },
       required: ['query'],
     },
   }
-  const empty = () => deps.listFiles().length === 0
+  const empty = () => deps.summary().documents === 0
+  /** Signature of the corpus whose guide was already delivered in this conversation. */
+  let guideSignature = ''
+  /** Paths handed out by search/read in this conversation; citations must come from here. */
+  const knownPaths = new Set<string>()
   return {
     id: 'knowledge-base',
-    // The guidance rides with the per-turn list below when files exist; nothing
-    // in the always-on system prompt, and no tools when nothing is starred so a
-    // model that searches on reflex has nothing to call.
     systemPrompt: '',
     get tools() {
       return empty() ? [] : [readTool, searchTool]
     },
     buildContext: () => {
-      const files = deps.listFiles()
-      if (files.length === 0) return ''
-      const plain = files.map(
-        (f, i) => `${i} | ${f.folder} | ${f.name} | .${f.ext} | ${formatKbSize(f.sizeBytes)}`,
+      // A general assistant keeps the always-on context small: the guide is
+      // fetched on demand (load_guide domain "knowledge-base") and a compact
+      // summary comes from its capability index instead.
+      if (deps.guideDelivery === 'tool') return ''
+      const summary = deps.summary()
+      if (summary.documents === 0) {
+        guideSignature = ''
+        return ''
+      }
+      const signature = summary.sources + ':' + summary.documents + ':' + summary.chunks + ':' + summary.embeddingState
+      const prefix =
+        guideSignature === signature
+          ? '<loaded-guides>knowledge-base (rules loaded earlier; call load_guide if needed)</loaded-guides>'
+          : KB_GUIDE
+      guideSignature = signature
+      const model = summary.embeddingModel
+        ? ' (' + summary.embeddingModel + (summary.embeddingDims ? ', ' + summary.embeddingDims + ' dims' : '') + ')'
+        : ''
+      const state =
+        summary.embeddingState === 'ready'
+          ? 'Semantic search is ready' + model + '.'
+          : 'Embedding vectors are not active yet (' + summary.pending + ' chunks pending' +
+            (summary.failed ? ', ' + summary.failed + ' failed' : '') + '); search falls back to keyword-only.'
+      return (
+        prefix +
+        '\n\nKnowledge base summary: ' + summary.sources + ' sources, ' + summary.documents + ' documents, ' + summary.chunks + ' chunks. ' + state +
+        '\nCall search_knowledge_base to find passages; search results carry the paths and cite links.'
       )
-      const paths = files.map((f, i) => `${i} = ${f.path}\n    cite: ${kbCiteHref(f.path)}`)
-      const withPaths = `${plain.join('\n')}\n\nAbsolute paths and cite links:\n${paths.join('\n')}`
-      // a large corpus degrades to names only: the model searches first anyway,
-      // and search results carry the real paths to cite
-      const body =
-        withPaths.length <= KB_CONTEXT_MAX_CHARS
-          ? withPaths
-          : `${plain.join('\n')}\n\n(The corpus is large; cite links come with search results.)`
-      return `${KB_GUIDE}\n\nKnowledge base — the user's starred files (index | folder | file | type | size):\n${body}`
+    },
+    resetLoadedGuides: () => {
+      guideSignature = ''
+      knownPaths.clear()
     },
     executeTool: async (call) => {
-      if (deps.listFiles().length === 0) {
+      if (empty()) {
         return { output: KB_EMPTY, isError: true, summary: 'knowledge base empty' }
       }
       if (call.name === 'search_knowledge_base') {
@@ -173,48 +195,53 @@ export function createKnowledgeBaseSkill(deps: KnowledgeBaseDeps): AgentSkill {
         const limit = Number.isFinite(limitRaw)
           ? Math.min(Math.max(1, Math.floor(limitRaw)), 20)
           : 8
-        const hits = await deps.search(query, limit)
+        const rawScope = call.input.scope
+        const scope =
+          rawScope === 'local' || rawScope === 'lan' || rawScope === 'auto' ? rawScope : 'auto'
+        const hits = await deps.search(query, limit, { scope })
         if (hits.length === 0)
-          return { output: 'no match. Retry with synonyms or the other language.', summary: query }
-        const lines = hits.map(
-          (h) =>
-            `${h.folder}/${h.name}\n  path: ${h.path}\n  cite: ${kbCiteHref(h.path)}\n  snippet: ${h.snippet}`,
-        )
-        return { output: lines.join('\n'), summary: `${query} → ${hits.length}` }
+          return {
+            output:
+              'no match. Retry with synonyms, a rephrasing, or the other language before concluding the knowledge base does not cover it.',
+            summary: query,
+          }
+        const lines = hits.map((h) => {
+          knownPaths.add(h.path)
+          return h.folder + '/' + h.name + '\n  path: ' + h.path + '\n  cite: ' + kbCiteHref(h.path) + '\n  snippet: ' + h.snippet
+        })
+        return { output: lines.join('\n\n'), summary: query + ' → ' + hits.length }
       }
       if (call.name === 'read_knowledge_file') {
-        const files = deps.listFiles()
-        const index = Number(call.input.index)
-        const file = Number.isInteger(index) ? files[index] : undefined
-        if (!file) {
-          return {
-            output: `no knowledge-base file at index ${call.input.index}`,
-            isError: true,
-            summary: `read #${call.input.index}`,
-          }
+        const path = typeof call.input.path === 'string' ? call.input.path.trim() : ''
+        if (!path) {
+          return { output: 'path must not be empty', isError: true, summary: 'read ""' }
         }
         const offsetRaw = Number(call.input.offset)
-        const page = await deps.read(file.path, Number.isFinite(offsetRaw) ? offsetRaw : 0)
-        const more = page.offset + page.text.length < page.totalChars
-        return {
-          output:
-            `${file.folder}/${file.name} — characters ${page.offset}..${page.offset + page.text.length} of ${page.totalChars}` +
-            (more ? ' (continue with offset)' : ' (end)') +
-            `\n\n${page.text}`,
-          summary: `${file.name}@${page.offset}`,
+        const offset = Number.isFinite(offsetRaw) ? Math.max(0, Math.floor(offsetRaw)) : 0
+        try {
+          const page = await deps.read(path, offset)
+          knownPaths.add(path)
+          const more = page.offset + page.text.length < page.totalChars
+          return {
+            output:
+              pathLabel(path) + ' — characters ' + page.offset + '..' + (page.offset + page.text.length) + ' of ' + page.totalChars +
+              (more ? ' (continue with offset)' : ' (end)') + '\n\n' + page.text,
+            summary: pathLabel(path) + '@' + page.offset,
+          }
+        } catch (error) {
+          return {
+            output: error instanceof Error ? error.message : String(error),
+            isError: true,
+            summary: 'read ' + pathLabel(path),
+          }
         }
       }
-      return { output: `unknown tool: ${call.name}`, isError: true, summary: call.name }
+      return { output: 'unknown tool: ' + call.name, isError: true, summary: call.name }
     },
     verifyResponse: (response) => {
       const cited = [...response.matchAll(/\]\((filenav:\/\/[^)\s]+)\)/g)].map((m) => m[1]!)
       if (cited.length === 0) return null
-      // hrefs arrive percent-encoded (the renderer's own generator encodes
-      // spaces/CJK); compare decoded forms so a hand-written raw href passes too
-      const known = new Set([
-        ...deps.listFiles().map((f) => f.path),
-        ...(deps.alsoCitable?.() ?? []),
-      ])
+      const known = new Set([...knownPaths, ...(deps.alsoCitable?.() ?? [])])
       const unknown = cited.filter((href) => {
         const raw = href.slice(FILE_NAV_SCHEME.length)
         let decoded = raw
@@ -227,8 +254,8 @@ export function createKnowledgeBaseSkill(deps: KnowledgeBaseDeps): AgentSkill {
       })
       if (unknown.length === 0) return null
       return (
-        `These citations are not knowledge-base paths: ${unknown.join(', ')}. ` +
-        'Cite only the cite links given verbatim in the knowledge-base list or a search result, or remove the citation.'
+        'These citations are not knowledge-base paths: ' + unknown.join(', ') + '. ' +
+        'Cite only the cite links given verbatim in a knowledge-base search result, or remove the citation.'
       )
     },
   }

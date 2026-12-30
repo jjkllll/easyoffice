@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
-import { isDecisionModel } from '../../../../../packages/local-models/src'
+import { isDecisionModel } from '@easyoffice/local-models'
 import { readGguf } from './gguf'
 import { modelDir } from './download'
 

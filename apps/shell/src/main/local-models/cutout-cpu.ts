@@ -5,9 +5,10 @@
  * takes about a minute, and running it on the main thread froze every window.
  * This side only spawns the worker, forwards requests and settles them.
  */
-import { cpSync, existsSync, mkdirSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { app, utilityProcess, type UtilityProcess } from 'electron'
+import { nativeRuntimeEnv, windowsRuntimeDllDirs } from '../native-env'
 
 interface Pending {
   resolve: (mask: Uint8Array) => void
@@ -27,7 +28,10 @@ const pending = new Map<number, Pending>()
  */
 function runtimeBase(): string {
   const target = join(app.getPath('userData'), 'ort', 'node_modules')
-  if (existsSync(join(target, 'onnxruntime-node', 'package.json'))) return target
+  if (existsSync(join(target, 'onnxruntime-node', 'package.json'))) {
+    ensureOrtRuntimeDlls(target)
+    return target
+  }
   const sources = app.isPackaged
     ? [join(process.resourcesPath, 'onnx', 'node_modules')]
     : [join(app.getAppPath(), '..', '..', 'node_modules')]
@@ -42,6 +46,7 @@ function runtimeBase(): string {
       cpSync(join(source, 'onnxruntime-common'), join(target, 'onnxruntime-common'), {
         recursive: true,
       })
+      ensureOrtRuntimeDlls(target)
       return target
     } catch {
       // a read-only profile falls back to the app copy directly
@@ -49,6 +54,23 @@ function runtimeBase(): string {
     }
   }
   return target
+}
+
+/** Copy the bundled Windows VC runtime DLLs beside onnxruntime for existing userData copies. */
+function ensureOrtRuntimeDlls(target: string): void {
+  if (process.platform !== 'win32') return
+  const source = windowsRuntimeDllDirs()[0]
+  if (!source) return
+  const bin = join(target, 'onnxruntime-node', 'bin', 'napi-v6', 'win32', process.arch)
+  try {
+    mkdirSync(bin, { recursive: true })
+    for (const name of readdirSync(source)) {
+      if (!/\.dll$/i.test(name)) continue
+      cpSync(join(source, name), join(bin, name), { force: true })
+    }
+  } catch {
+    // the native child still inherits the win-runtime PATH; do not fail inference setup
+  }
 }
 
 /** The worker script: inside the asar, or its unpacked twin when builder splits it. */
@@ -64,6 +86,7 @@ function ensureWorker(): UtilityProcess {
   const child = utilityProcess.fork(workerPath(), [], {
     serviceName: 'easyoffice-cutout',
     stdio: 'inherit',
+    env: nativeRuntimeEnv(),
   })
   child.on('message', (data: unknown) => {
     const message = data as { type?: string; id?: number; mask?: Uint8Array; message?: string }

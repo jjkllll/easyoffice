@@ -10,13 +10,14 @@ import {
   type ModelSpec,
   type Recommendation,
   type SourceProbe,
-} from '../../../../../packages/local-models/src'
+} from '@easyoffice/local-models'
 import type { TFunc } from './locale'
 import type { AiLocalPriority } from '@easyoffice/ai-provider/browser'
 import { DownloadAlert, useDownloadAlert } from './local-models-alert'
 import { llmFill, llmLabels } from './llm-labels'
 import { ModelRowList } from './LlmModelList'
 import { LanModelsControl } from './LanModelsControls'
+import { LocalLlmTestDialog } from './LocalLlmTestDialog'
 
 type LocalPriority = AiLocalPriority
 
@@ -62,8 +63,14 @@ interface LocalModelsApi {
   }>
   stopRuntime(role?: 'chat' | 'decision'): Promise<void>
   runtimeLog(): Promise<string[]>
-  runtimeInfo(): Promise<{ available: boolean; url: string; sizeHint: string; installed: boolean }>
-  fetchRuntime(): Promise<{ ok: boolean; path?: string; error?: string }>
+  runtimeInfo(): Promise<{
+    available: boolean
+    url: string
+    sizeHint: string
+    installed: boolean
+    cuda?: { supported: boolean; available: boolean; installed: boolean; sizeBytes: number }
+  }>
+  fetchRuntime(variant?: 'cuda'): Promise<{ ok: boolean; path?: string; error?: string }>
   pickRuntime(): Promise<{ ok: boolean; path: string }>
   autoStart(): Promise<boolean>
   setAutoStart(enabled: boolean): Promise<boolean>
@@ -76,9 +83,15 @@ interface LocalModelsApi {
   active(): Promise<string>
   setActive(modelId: string): Promise<string>
   endpoint(): Promise<{ baseUrl: string; apiKey: string; model: string; running: boolean }>
-  test(input: { modelId: string; context?: number; role?: 'chat' | 'decision' }): Promise<{
+  test(input: {
+    modelId: string
+    context?: number
+    role?: 'chat' | 'decision'
+    message?: string
+  }): Promise<{
     ok: boolean
     stages: Array<{ stage: 'runtime' | 'connect' | 'chat'; ok: boolean; detail: string }>
+    reply?: string
   }>
   openModels(): Promise<void>
 }
@@ -108,7 +121,10 @@ function api(): LocalModelsApi | undefined {
 export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
   const labels = llmLabels(document.documentElement.lang)
   const [platform, setPlatform] = useState<string>('')
-  const [runtimeInfo, setRuntimeInfo] = useState<{ available: boolean } | null>(null)
+  const [runtimeInfo, setRuntimeInfo] = useState<{
+    available: boolean
+    cuda?: { supported: boolean; available: boolean; installed: boolean; sizeBytes: number }
+  } | null>(null)
   const [machine, setMachine] = useState<MachineProfile | null>(null)
   const [llmCatalog, setLlmCatalog] = useState<readonly ModelSpec[]>(LLM_CATALOG)
   const [probing, setProbing] = useState(false)
@@ -136,17 +152,12 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
   const [autoStart, setAutoStartEnabled] = useState(false)
   const [parallel, setParallelState] = useState(2)
   const [parallelBusy, setParallelBusy] = useState(false)
-  const [testingRuntime, setTestingRuntime] = useState(false)
+  const [testOpen, setTestOpen] = useState(false)
   const [fetching, setFetching] = useState<{
     received: number
     total: number
     phase: string
   } | null>(null)
-  const [testResult, setTestResult] = useState<Array<{
-    stage: 'runtime' | 'connect' | 'chat'
-    ok: boolean
-    detail: string
-  }> | null>(null)
 
   useEffect(() => {
     const ua = navigator.userAgent.toLowerCase()
@@ -342,7 +353,6 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
     if (!bridge) return
     setNotice(null)
     setStarting(true)
-    setTestResult(null)
     try {
       const started = await bridge.startRuntime({ modelId })
       await bridge.setActive(modelId)
@@ -375,29 +385,6 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
     }
   }
 
-  /** Three-stage test: runtime present → server answers → a real chat round trip. */
-  const runTest = async (modelId: string): Promise<void> => {
-    const bridge = api()
-    if (!bridge) return
-    setTestingRuntime(true)
-    setTestResult(null)
-    try {
-      const result = await bridge.test({ modelId })
-      setTestResult(result.stages)
-      setRuntime(await bridge.runtimeStatus())
-    } catch (error) {
-      setTestResult([
-        {
-          stage: 'runtime',
-          ok: false,
-          detail: error instanceof Error ? error.message : String(error),
-        },
-      ])
-    } finally {
-      setTestingRuntime(false)
-    }
-  }
-
   const testSources = async (): Promise<void> => {
     const bridge = api()
     if (!bridge) return
@@ -406,6 +393,19 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
       setProbeResult(await bridge.probeSources())
     } finally {
       setTesting(false)
+    }
+  }
+
+  const fetchRuntime = async (variant?: 'cuda'): Promise<void> => {
+    const bridge = api()
+    if (!bridge) return
+    setNotice(null)
+    try {
+      const result = await bridge.fetchRuntime(variant)
+      if (!result.ok) setNotice(result.error ?? 'runtime download failed')
+      else await load()
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : String(error))
     }
   }
 
@@ -663,17 +663,46 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
               <button
                 type="button"
                 className="set-llm-btn primary"
-                onClick={() => {
-                  setNotice(null)
-                  void api()
-                    ?.fetchRuntime()
-                    .then((result) => {
-                      if (!result.ok) setNotice(result.error ?? 'runtime download failed')
-                      else void load()
-                    })
-                }}
+                onClick={() => void fetchRuntime()}
               >
                 {labels.downloadRuntime}
+              </button>
+            )}
+          </div>
+        )}
+        {runtimeInfo?.cuda?.supported && runtimeInfo.cuda.available && (
+          <div className="set-llm-row">
+            {runtimeInfo.cuda.installed ? (
+              <span className="set-llm-rowdesc">
+                NVIDIA CUDA 运行时已下载，启动本地模型时将优先使用。
+              </span>
+            ) : fetching && runtime?.source !== 'missing' ? (
+              <>
+                <span className="set-llm-progress-track">
+                  <span
+                    className="set-llm-progress-fill"
+                    style={{
+                      width: `${fetching.total > 0 ? Math.round((fetching.received / fetching.total) * 100) : 0}%`,
+                    }}
+                  />
+                </span>
+                <span className="set-llm-progress-text">
+                  {fetching.phase === 'verifying'
+                    ? labels.verifying
+                    : fetching.phase === 'extracting'
+                      ? labels.extracting
+                      : `${labels.downloading} ${(fetching.received / 1024 ** 2).toFixed(1)} MB`}
+                </span>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="set-llm-btn primary"
+                disabled={fetching !== null}
+                onClick={() => void fetchRuntime('cuda')}
+              >
+                下载 NVIDIA CUDA 运行时（约 {(runtimeInfo.cuda.sizeBytes / 1024 ** 3).toFixed(1)}{' '}
+                GB）
               </button>
             )}
           </div>
@@ -745,12 +774,9 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
         <LanModelsControl kind="llm" mode="share" />
 
         <div className="set-llm-row">
-          <span className="set-llm-rowname" style={{ minWidth: 128 }}>
-            {labels.parallelSlots}
-          </span>
+          <span className="set-llm-rowname">{labels.parallelSlots}</span>
           <select
             className="set-llm-select"
-            style={{ flex: 1, minWidth: 0 }}
             aria-label={labels.parallelSlots}
             value={parallel}
             disabled={parallelBusy || starting || stopping}
@@ -770,10 +796,9 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
             className="set-llm-select"
             aria-label={labels.installedModels}
             value={runtimeModelId}
-            disabled={starting || stopping || testingRuntime}
+            disabled={starting || stopping}
             onChange={(event) => {
               setRuntimeModelId(event.target.value)
-              setTestResult(null)
             }}
           >
             {installedChatModels.length === 0 ? (
@@ -789,7 +814,7 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
           <button
             type="button"
             className="set-llm-btn primary"
-            disabled={!runtimeModelId || chatRunning || starting || stopping || testingRuntime}
+            disabled={!runtimeModelId || chatRunning || starting || stopping}
             onClick={() => void startModel(runtimeModelId)}
           >
             {starting && <span className="set-ai-spin" aria-hidden="true" />}
@@ -807,33 +832,12 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
           <button
             type="button"
             className="set-llm-btn"
-            disabled={!runtimeModelId || testingRuntime || starting || stopping}
-            onClick={() => void runTest(runtimeModelId)}
+            disabled={!runtimeModelId || starting || stopping}
+            onClick={() => setTestOpen(true)}
           >
-            {testingRuntime && <span className="set-ai-spin" aria-hidden="true" />}
-            {testingRuntime ? labels.testing : labels.test}
+            {labels.test}
           </button>
         </div>
-
-        {testResult && (
-          <ul className="set-llm-models">
-            {testResult.map((stage) => (
-              <li key={stage.stage} className="set-llm-model">
-                <span className="set-llm-model-name">
-                  {stage.stage === 'runtime'
-                    ? labels.stageRuntime
-                    : stage.stage === 'connect'
-                      ? labels.stageConnect
-                      : labels.stageChat}
-                </span>
-                <span className={`set-llm-badge${stage.ok ? ' ok' : ''}`}>
-                  {stage.ok ? '✓' : '✗'}
-                </span>
-                <span className="set-llm-model-verdict">{stage.detail}</span>
-              </li>
-            ))}
-          </ul>
-        )}
         {runtime?.logTail && runtime.logTail.length > 0 && (
           <details className="set-llm-fold">
             <summary>{labels.logs}</summary>
@@ -841,6 +845,15 @@ export function LocalLlmPane({ t }: { t: TFunc }): React.JSX.Element {
           </details>
         )}
         {notice && <p className="set-llm-warn">{notice}</p>}
+        {testOpen && runtimeModelId && (
+          <LocalLlmTestDialog
+            modelId={runtimeModelId}
+            onClose={() => {
+              setTestOpen(false)
+              void load()
+            }}
+          />
+        )}
       </section>
 
       <section className="set-llm-card">

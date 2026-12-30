@@ -34,7 +34,7 @@ import type {
   AiSettings,
   AiStreamChunk,
   AiStreamRequest,
-  GenSparkAccountStatus,
+  EasyOfficeAccountStatus,
   VoiceStreamPushResult,
   VoiceStreamStartResult,
   VoiceStreamStopResult,
@@ -3241,6 +3241,11 @@ export const aiSettingsInputSchema = z
       })
       .strict()
       .optional(),
+    // Speech input and local-LLM preferences are owned by the shared
+    // ai-provider settings; pass them through so saving/chat requests keep
+    // working after those fields were added (the main process sanitizes on read).
+    voice: z.unknown().optional(),
+    localLlm: z.unknown().optional(),
     // bounds are enforced by clampMaxOutputTokens on read; the schema only
     // rejects nonsense (this object is .strict(), so an omitted key here would
     // make the whole settings save fail)
@@ -3494,6 +3499,9 @@ export type WorkbookCreateDocumentResult = z.infer<typeof workbookCreateDocument
 /** Image attachment extensions: no text extraction; read as base64 on send and
  * passed to the model as a multimodal image with the user message */
 export const ATTACHMENT_IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp'])
+
+/** Audio attachment extensions: no text extraction; analyzed by analyze_media (audio provider). */
+export const ATTACHMENT_AUDIO_EXTS = new Set(['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'])
 
 export interface AttachmentMeta {
   /** Absolute local path; the file never leaves the machine */
@@ -3776,19 +3784,19 @@ export interface DesktopApi {
   /// start a streaming AI call; deltas arrive via onAiStream with the same requestId
   aiStream(request: AiStreamRequest): Promise<void>
   aiStreamCancel(requestId: string): Promise<void>
-  /// Genspark account status (gsk login state); withEmail also returns the email
+  /// EasyOffice account status (gsk login state); withEmail also returns the email
   /// (needs a network request, slower)
-  aiGskStatus(withEmail?: boolean): Promise<GenSparkAccountStatus>
-  /// Opens the browser to sign in to Genspark (fire-and-forget; aiGskStatus
+  aiGskStatus(withEmail?: boolean): Promise<EasyOfficeAccountStatus>
+  /// Opens the browser to sign in to EasyOffice (fire-and-forget; aiGskStatus
   /// becomes signed-in on completion)
   aiGskLogin(): Promise<void>
-  /// A browser-approved Genspark login landed (whichever surface started it)
+  /// A browser-approved EasyOffice login landed (whichever surface started it)
   onGskLoginLanded(handler: () => void): () => void
   /// Web search (main-process Serper/DuckDuckGo, shared with docs/slides)
   webSearch(query: string, maxResults?: number): Promise<WebSearchResult>
   /// Image search (same shared main-process channel as docs/slides)
   imageSearch(query: string, maxResults?: number): Promise<ImageSearchResponse>
-  /// AI image generation via the Genspark account (sheets-owned channel)
+  /// AI image generation via the EasyOffice account (sheets-owned channel)
   generateImage(op: { prompt: string; aspectRatio?: string }): Promise<GenerateImageResult>
   /// Downloads an image URL in the main process (SSRF-guarded); null on failure
   fetchImage(url: string): Promise<{ base64: string; mime: string } | null>
@@ -3814,6 +3822,30 @@ export interface DesktopApi {
   readAttachmentImage(path: string): Promise<AttachmentImageResult>
   /// Absolute path of a File dropped onto the window (Electron webUtils)
   getPathForFile(file: File): string
+  /// Analyze attached/local/remote image, audio or video with the configured
+  /// media provider (EasyOffice or BYOK media key); returns analysis text.
+  analyzeMedia(op: { mediaUrls: string[]; requirements: string }): Promise<{ text?: string; error?: string }>
+  /// Convert a chosen image or PDF into a new workbook using local OCR and
+  /// open it in a new tab.
+  importMediaWorkbook(): Promise<{
+    ok: boolean
+    canceled?: boolean
+    path?: string
+    warnings?: string[]
+    error?: string
+  }>
+  /// Pick an audio recording for the meeting-minutes flow (audio dialog; null on cancel)
+  pickMeetingAudio(): Promise<AttachmentAddResult | null>
+  /// Read a granted audio attachment's bytes for local decoding/transcription
+  readAttachmentAudio(path: string): Promise<{
+    ok: boolean
+    data?: ArrayBuffer
+    error?: string
+  }>
+  /// Save a locally transcribed meeting transcript as a staged .txt attachment
+  saveMeetingTranscript(text: string): Promise<AttachmentAddResult>
+  /// Store a named speaker's voice sample locally (userData/voice-records)
+  saveVoiceRecord(request: { speaker: string; wavBase64: string; source?: string }): Promise<{ ok: boolean; path?: string; error?: string }>
 }
 
 export type MenuAction =

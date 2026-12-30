@@ -18,14 +18,13 @@ export interface LayersPanelProps {
   onDuplicate(): void
   onDelete(): void
   onMergeDown(): void
-  onMergeVisible(): void
   onFlatten(): void
   onUp(): void
   onDown(): void
   onMoveIntoGroup(id: string): void
   onMoveOutOfGroup(id: string): void
-  /** mask: add or drop on the active layer */
-  onToggleMask(): void
+  /** arm the canvas marquee to generate a transparent object on this layer */
+  onRegionGenerate(): void
   /** collapse/expand a group row */
   onToggleCollapsed(id: string): void
   /** rename a row */
@@ -33,12 +32,16 @@ export interface LayersPanelProps {
 }
 
 /** Display order is top-first; the model stores bottom-first. */
-function displayRows(nodes: readonly LayerNode[], depth = 0): Array<{ node: LayerNode; depth: number }> {
+function displayRows(
+  nodes: readonly LayerNode[],
+  depth = 0,
+): Array<{ node: LayerNode; depth: number }> {
   const rows: Array<{ node: LayerNode; depth: number }> = []
   for (let i = nodes.length - 1; i >= 0; i--) {
     const node = nodes[i]!
     rows.push({ node, depth })
-    if (node.kind === 'group' && !node.collapsed) rows.push(...displayRows(node.children, depth + 1))
+    if (node.kind === 'group' && !node.collapsed)
+      rows.push(...displayRows(node.children, depth + 1))
   }
   return rows
 }
@@ -93,13 +96,12 @@ export function LayersPanel({
   onDuplicate,
   onDelete,
   onMergeDown,
-  onMergeVisible,
   onFlatten,
   onUp,
   onDown,
   onMoveIntoGroup,
   onMoveOutOfGroup,
-  onToggleMask,
+  onRegionGenerate,
   onToggleCollapsed,
   onRename,
 }: LayersPanelProps): React.JSX.Element {
@@ -119,7 +121,9 @@ export function LayersPanel({
             value={Math.round((active?.opacity ?? 1) * 100)}
             aria-label="图层不透明度"
             disabled={!active}
-            onChange={(event) => active && onPatch(active.id, { opacity: Number(event.target.value) / 100 })}
+            onChange={(event) =>
+              active && onPatch(active.id, { opacity: Number(event.target.value) / 100 })
+            }
           />
           <em>{Math.round((active?.opacity ?? 1) * 100)}%</em>
         </label>
@@ -129,7 +133,9 @@ export function LayersPanel({
             value={active?.blend ?? 'normal'}
             aria-label="混合模式"
             disabled={!active}
-            onChange={(event) => active && onPatch(active.id, { blend: event.target.value as BlendMode })}
+            onChange={(event) =>
+              active && onPatch(active.id, { blend: event.target.value as BlendMode })
+            }
           >
             {BLEND_MODES.map((mode) => (
               <option key={mode} value={mode}>
@@ -174,10 +180,9 @@ export function LayersPanel({
                 </button>
               ) : null}
               <Thumb node={node} liveSource={isActive ? activeSource : null} />
-              {isActive &&
-                node.kind === 'raster' &&
-                node.mask &&
-                !node.mask.enabled && <span className="image-layer-tag">蒙版关</span>}
+              {isActive && node.kind === 'raster' && node.mask && !node.mask.enabled && (
+                <span className="image-layer-tag">蒙版关</span>
+              )}
               {renaming?.id === node.id ? (
                 <input
                   className="image-layer-rename"
@@ -196,7 +201,8 @@ export function LayersPanel({
                     }
                     if (event.key === 'Escape') setRenaming(null)
                   }}
-                />) : (
+                />
+              ) : (
                 <span
                   className="image-layer-name"
                   onDoubleClick={() => setRenaming({ id: node.id, value: node.name })}
@@ -247,19 +253,15 @@ export function LayersPanel({
         <button type="button" onClick={onDelete} title="删除图层" disabled={!active}>
           删除
         </button>
-        <button
-          type="button"
-          onClick={onToggleMask}
-          title={active?.kind === 'raster' && active.mask ? '删除蒙版' : '添加蒙版'}
-          disabled={!active || active.kind !== 'raster'}
-        >
-          蒙版
-        </button>
         <button type="button" onClick={onMergeDown} title="向下合并" disabled={!active}>
           合并
         </button>
-        <button type="button" onClick={onMergeVisible} title="合并可见图层">
-          合理
+        <button
+          type="button"
+          onClick={onRegionGenerate}
+          title="在画布上拉框，生成一个带透明通道的独立物品图层"
+        >
+          拉框生图
         </button>
         <button type="button" onClick={onFlatten} title="拼合图像（含隐藏层）">
           拼合

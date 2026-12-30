@@ -15,12 +15,19 @@ export type {
   ToolExecution,
 } from './types'
 export { addTokenUsage } from './types'
-export { composeSkills, withExtraTool } from './skill'
+export { composeSkills, withExtraTool, withoutSystemPrompt } from './skill'
 export { withDecideTool, type DecideToolLike } from './decide-tool'
 export { preRouteAllowed, type PreRouteEligibility } from './pre-route-eligibility'
 export { withAttachedSkills, type AttachedSkill } from './attached-skills'
 export { createKnowledgeBaseSkill, formatKbSize, KB_GUIDE } from './knowledge-base-skill'
-export type { KnowledgeBaseDeps, KbFileInfo, KbSearchHit, KbReadPage } from './knowledge-base-skill'
+export type {
+  KnowledgeBaseDeps,
+  KbFileInfo,
+  KbReadPage,
+  KbSearchHit,
+  KbSearchScope,
+  KbSummary,
+} from './knowledge-base-skill'
 export {
   createAttachmentsSkill,
   ATTACHMENT_IMAGE_EXTS,
@@ -54,6 +61,13 @@ export type {
 } from './cli-skill'
 export type { SkillFrontmatter, SkillRelevance } from './imported-skill'
 export { classifySkill, parseSkillFrontmatter, SKILL_FORMAT_TOKENS } from './imported-skill'
+export type { SkillCompatibility } from './skill-compat'
+export {
+  analyzeSkillCompatibility,
+  EASYOFFICE_DEFAULT_TOOLS,
+  EASYOFFICE_TOOL_ALIASES,
+  formatSkillCompatibility,
+} from './skill-compat'
 export {
   AgentLoop,
   COMPLETED_VIA_TOOLS_TEXT,
@@ -81,14 +95,73 @@ export {
   decisionBridge,
   DECISION_ROUTE_COOLDOWN_MS,
   DECISION_ROUTE_TIMEOUT_MS,
+  preRouteAssess,
   preRouteDecision,
+  preRoutePlan,
   preRouteWithDecision,
   resetDecisionRouteState,
 } from './decision-route'
+export {
+  hasMultipleActions,
+  looksLikeSimpleCommand,
+  parseQuickLlmChoice,
+  preRouteEditorTurn,
+  preRouteQuickAllowed,
+  preRouteResultFrom,
+  preRouteWithLlmFallback,
+  QUICK_LLM_ROUTE_TIMEOUT_MS,
+  routeQuickSkillsWithLlm,
+} from './quick-fallback'
+export type {
+  EditorPreRouteInput,
+  QuickFallbackOutcome,
+  QuickIntentTool,
+  QuickLlmChoice,
+  QuickRouteCandidate,
+} from './quick-fallback'
 export type {
   DecisionBridge,
   DecisionRouteResult,
   DecisionSkillExecution,
   DecisionSkillTool,
 } from './decision-route'
+export { PROMPT_PLAN_MIN_CONFIDENCE, normalizePromptPlan } from './prompt-plan'
+export type { PreRouteAssessment, PromptPlan, PromptPlanMode } from './prompt-plan'
 export type { IpcStreamChunk, IpcStreamStart, IpcTransportOptions } from './electron-transport'
+export { createWebSkill, WEB_GUIDE } from './web-skill'
+export type { WebSkillDeps, WebSearchHit, WebSearchResponse, WebFetchResponse } from './web-skill'
+export {
+  decodeAudioToSpeech,
+  resampleMono,
+  chunkPcm,
+  splitPcmAtPauses,
+  formatTimestamp,
+  transcribePcm,
+  encodeSpeechWav,
+  slicePcmBySeconds,
+  bytesToBase64,
+  splitTranscriptForLlm,
+  runMeetingExtraction,
+  buildActionRows,
+  renderMinutesHtml,
+  htmlEscape,
+  SPEECH_SAMPLE_RATE,
+  TRANSCRIBE_CHUNK_SECONDS,
+  MEETING_CHUNK_CHARS,
+  MEETING_LLM_CONCURRENCY,
+  ACTION_HEADERS,
+} from './meeting'
+export type {
+  MeetingActionItem,
+  MeetingMinutes,
+  MeetingChatRequest,
+  MeetingChatCall,
+  TranscribeProgress,
+  TranscribeSegment,
+  TranscribeStepResult,
+  TranscribeFn,
+  SpeechChunk,
+  MeetingExtractionOptions,
+  MeetingExtractionResult,
+  MinutesLabels,
+} from './meeting'

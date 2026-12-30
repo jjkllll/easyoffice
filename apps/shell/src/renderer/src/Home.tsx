@@ -6,7 +6,9 @@ import type {
 } from 'react'
 import logoLockup from './assets/easyoffice-logo.svg'
 import { KbAskPanel } from './KbAskPanel'
+import { KbManagePage } from './KbManagePage'
 import { FileTransfer } from './FileTransfer'
+import { LanGroupManager } from './LanGroupManager'
 import { FreeTokensView } from './FreeTokensView'
 import { FileBadge } from './file-badge'
 import { placeFolderMenu } from './folder-menu-position'
@@ -33,6 +35,8 @@ import type { I18n, StringKey } from './locale'
 import { ConfirmDialog } from './ConfirmDialog'
 import { SettingsModal } from './SettingsModal'
 import type { SettingsTarget } from './SettingsModal'
+import { FeedbackModal } from './FeedbackModal'
+import type { FeedbackTarget } from '../../shared/feedback-api'
 import { skillUpdateDue } from './IntegrationsPane'
 import { onFilesChanged } from './file-events'
 import { GearIcon } from './GearIcon'
@@ -779,7 +783,7 @@ function GroupPicker({ groups, count, onCancel, onPick, onCreate, onRemove }: Gr
 }
 
 // ── Account entry (bottom-left) ──────────────────────────
-// Currently the Genspark (gsk) login entry; to be upgraded to a signup/account system later.
+// Currently the EasyOffice (gsk) login entry; to be upgraded to a signup/account system later.
 // Clicking it opens the settings modal directly (SettingsModal.tsx), which hosts
 // login/logout plus preferences (language, theme, save location, update channel).
 
@@ -789,11 +793,13 @@ function AccountEntry({
   onStatusChange,
   onFileSearchSettingsChange,
   openRequest,
+  onReportProblem,
 }: {
   onStatusChange?: (status: AccountStatus | null) => void
   onFileSearchSettingsChange?: () => void
   /** a fresh object per request: the home list asks to open the modal on a given block */
   openRequest?: SettingsTarget | null
+  onReportProblem?: () => void
 }) {
   const { t } = useI18n()
   const [status, setStatus] = useState<AccountStatus | null>(null)
@@ -930,6 +936,10 @@ function AccountEntry({
           skillUpdateDue={skillUpdate}
           onSkillUpdateDue={setSkillUpdate}
           target={target}
+          onReportProblem={() => {
+            setSettingsOpen(false)
+            onReportProblem?.()
+          }}
         />
       )}
       {confirmSignOut && (
@@ -1033,7 +1043,7 @@ function AccountEntry({
   )
 }
 
-// ── Cloud (Genspark web) projects view ──────────────────
+// ── Cloud (EasyOffice web) projects view ──────────────────
 
 /** kind filter segments; labels shared with the recents type filter */
 const CLOUD_FILTERS = [
@@ -1180,7 +1190,7 @@ function CloudProjectsView() {
         <p className="empty proj-empty">
           <span className="empty-hint">{t('cloudLoginHint')}</span>
           <button className="btn btn-secondary" disabled={loginWaiting} onClick={startLogin}>
-            {loginWaiting ? t('waitingShort') : t('loginGenspark')}
+            {loginWaiting ? t('waitingShort') : t('loginEasyOffice')}
           </button>
         </p>
       )
@@ -1436,11 +1446,13 @@ export function Home() {
   const sidebarRef = useRef<HTMLElement>(null)
   const [view, setView] = useState<'recent' | 'starred'>('recent')
   const [transferMode, setTransferMode] = useState(false)
+  const [lanGroupMode, setLanGroupMode] = useState(false)
   const [freeTokenMode, setFreeTokenMode] = useState(false)
-  // Genspark web projects take over the content area (like a selected folder)
+  // EasyOffice web projects take over the content area (like a selected folder)
   const [cloudMode, setCloudMode] = useState(false)
-  // the knowledge-base ask panel takes over the content area the same way
+  // the knowledge-base ask panel and management page take over the content area
   const [askMode, setAskMode] = useState(false)
+  const [kbManageMode, setKbManageMode] = useState(false)
   const [filter, setFilter] = useState('all')
   // ── Starred groups (named buckets the Starred view can filter on) ──
   // groups that currently have at least one starred file (drives the pills)
@@ -1456,6 +1468,7 @@ export function Home() {
   // bumped when the Jev settings change so the current results are judged again (or the order dropped)
   const [rerankSettingsTick, setRerankSettingsTick] = useState(0)
   const [settingsRequest, setSettingsRequest] = useState<SettingsTarget | null>(null)
+  const [feedbackTarget, setFeedbackTarget] = useState<FeedbackTarget | null>(null)
   useEffect(
     () =>
       window.aiOffice.onOpenSettings?.((target) =>
@@ -1463,6 +1476,7 @@ export function Home() {
       ),
     [],
   )
+  useEffect(() => window.aiOffice.onOpenFeedback?.((target) => setFeedbackTarget(target)), [])
   const searchInputRef = useRef<HTMLInputElement>(null)
   // IME composition: wait for the committed text instead of searching each keystroke
   const composingRef = useRef(false)
@@ -1482,7 +1496,7 @@ export function Home() {
   const [confirmMissing, setConfirmMissing] = useState<RecentEntry | null>(null)
   // name in the greeting; omitted when logged out
   const [accountName, setAccountName] = useState('')
-  // Genspark Projects is web-account data, so its nav entry only shows when logged in
+  // EasyOffice Projects is web-account data, so its nav entry only shows when logged in
   const [loggedIn, setLoggedIn] = useState(false)
   // single source of account state: AccountEntry reports every change (initial
   // load, login, logout), keeping the greeting name and the nav entry in sync
@@ -1890,11 +1904,25 @@ export function Home() {
     setSelectedFolder(null)
     setCloudMode(false)
     setAskMode(false)
+    setKbManageMode(false)
     setTransferMode(false)
+    setLanGroupMode(false)
     setFreeTokenMode(false)
     setSelected(new Set())
     setRowMenu(null)
     setGroupFilter(null)
+  }
+
+  const openKbManage = () => {
+    setKbManageMode(true)
+    setAskMode(false)
+    setTransferMode(false)
+    setLanGroupMode(false)
+    setFreeTokenMode(false)
+    setCloudMode(false)
+    setSelectedFolder(null)
+    setSelected(new Set())
+    setRowMenu(null)
   }
 
   const changeFilter = (key: string) => {
@@ -1913,7 +1941,9 @@ export function Home() {
     setSelectedFolder(dir)
     setCloudMode(false)
     setAskMode(false)
+    setKbManageMode(false)
     setTransferMode(false)
+    setLanGroupMode(false)
     setFreeTokenMode(false)
     setSelected(new Set())
     setRowMenu(null)
@@ -3380,13 +3410,17 @@ export function Home() {
 
   const activeNav =
     !selectedFolder && !cloudMode
-      ? transferMode
-        ? 'transfer'
-        : freeTokenMode
-          ? 'freetokens'
-          : askMode
-            ? 'ask'
-            : view
+      ? lanGroupMode
+        ? 'langroups'
+        : transferMode
+          ? 'transfer'
+          : freeTokenMode
+            ? 'freetokens'
+            : askMode
+              ? 'ask'
+              : kbManageMode
+                ? 'kbmanage'
+                : view
       : null
 
   const onSidebarResizeStart = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -3465,8 +3499,10 @@ export function Home() {
             aria-current={activeNav === 'transfer' ? 'page' : undefined}
             onClick={() => {
               setTransferMode(true)
+              setLanGroupMode(false)
               setFreeTokenMode(false)
               setAskMode(false)
+              setKbManageMode(false)
               setSelectedFolder(null)
               setCloudMode(false)
               setSelected(new Set())
@@ -3491,12 +3527,47 @@ export function Home() {
             <span className="nav-label">文件传输</span>
           </button>
           <button
+            className={`nav-item${activeNav === 'langroups' ? ' active' : ''}`}
+            aria-current={activeNav === 'langroups' ? 'page' : undefined}
+            onClick={() => {
+              setLanGroupMode(true)
+              setTransferMode(false)
+              setFreeTokenMode(false)
+              setAskMode(false)
+              setKbManageMode(false)
+              setSelectedFolder(null)
+              setCloudMode(false)
+              setSelected(new Set())
+              setRowMenu(null)
+            }}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <circle cx="5.2" cy="5.4" r="2.2" stroke="currentColor" strokeWidth="1.3" />
+              <path
+                d="M1.8 13.2c0-2 1.5-3.4 3.4-3.4s3.4 1.4 3.4 3.4"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+              />
+              <circle cx="11.1" cy="6.4" r="1.8" stroke="currentColor" strokeWidth="1.3" />
+              <path
+                d="M8.8 13.2c0-1.7 1.2-2.8 2.3-2.8 1.2 0 2.3 1.1 2.3 2.8"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+              />
+            </svg>
+            <span className="nav-label">局域网与组</span>
+          </button>
+          <button
             className={`nav-item${activeNav === 'freetokens' ? ' active' : ''}`}
             aria-current={activeNav === 'freetokens' ? 'page' : undefined}
             onClick={() => {
               setFreeTokenMode(true)
+              setLanGroupMode(false)
               setTransferMode(false)
               setAskMode(false)
+              setKbManageMode(false)
               setSelectedFolder(null)
               setCloudMode(false)
               setSelected(new Set())
@@ -3520,12 +3591,37 @@ export function Home() {
             <span className="nav-label">免费 Token</span>
           </button>
           <button
+            className={`nav-item${activeNav === 'kbmanage' ? ' active' : ''}`}
+            aria-current={activeNav === 'kbmanage' ? 'page' : undefined}
+            onClick={openKbManage}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M3 2.5h6.2L13 6.3v7.2H3z"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M9.2 2.5v3.8H13M5.2 8.2h5.6M5.2 10.6h4"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+              />
+            </svg>
+            <span className="nav-label">
+              {lang === 'zh' || lang === 'zh-TW' ? '知识库' : 'Knowledge base'}
+            </span>
+          </button>
+          <button
             className={`nav-item${activeNav === 'ask' ? ' active' : ''}`}
             aria-current={activeNav === 'ask' ? 'page' : undefined}
             onClick={() => {
               setAskMode(true)
+              setLanGroupMode(false)
               setTransferMode(false)
               setFreeTokenMode(false)
+              setKbManageMode(false)
               setSelectedFolder(null)
               setCloudMode(false)
               setSelected(new Set())
@@ -3554,8 +3650,10 @@ export function Home() {
               onClick={() => {
                 setCloudMode(true)
                 setAskMode(false)
+                setLanGroupMode(false)
                 setTransferMode(false)
                 setFreeTokenMode(false)
+                setKbManageMode(false)
                 setSelectedFolder(null)
                 setSelected(new Set())
                 setRowMenu(null)
@@ -3595,11 +3693,16 @@ export function Home() {
           onStatusChange={handleAccountStatus}
           onFileSearchSettingsChange={() => setRerankSettingsTick((n) => n + 1)}
           openRequest={settingsRequest}
+          onReportProblem={() => setFeedbackTarget({ source: 'manual', module: 'home' })}
         />
       </aside>
       <div className="sidebar-resizer" onPointerDown={onSidebarResizeStart} />
       {selectedFolder && rootOf(selectedFolder, roots)?.readable ? (
         renderFolderContent()
+      ) : kbManageMode ? (
+        <KbManagePage />
+      ) : lanGroupMode ? (
+        <LanGroupManager />
       ) : transferMode ? (
         <FileTransfer />
       ) : freeTokenMode ? (
@@ -3607,7 +3710,7 @@ export function Home() {
       ) : askMode ? (
         <KbAskPanel
           onOpenPath={(path) => void window.aiOffice.openPath(path)}
-          onGoToRecents={() => changeView('recent')}
+          onGoToRecents={openKbManage}
           onOpenModelSettings={() => setSettingsRequest({ section: 'aiModel' })}
         />
       ) : cloudMode ? (
@@ -3750,6 +3853,9 @@ export function Home() {
       )}
 
       <DropToOpenOverlay />
+      {feedbackTarget && (
+        <FeedbackModal target={feedbackTarget} onClose={() => setFeedbackTarget(null)} />
+      )}
     </div>
   )
 }

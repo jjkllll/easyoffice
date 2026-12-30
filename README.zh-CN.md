@@ -1,12 +1,19 @@
 <h1 align="center"><a href="https://easyoffice.top">EasyOffice</a></h1>
 
-<h2 align="center"><a href="https://easyoffice.top">官网 · easyoffice.top</a></h2>
+<h1 align="center"><a href="https://easyoffice.top"><strong>官网 · https://easyoffice.top</strong></a></h1>
 
-**EasyOffice 是一款开源的 AI 原生桌面办公套件**，运行于 Windows、macOS 和 Linux：文档、表格、演示、PDF、Markdown、HTML 和图片编辑统一在一个多标签页应用中，每个编辑器旁都有一个可审阅的 AI 助手。它打开并保存真正的 Office 格式（`.docx`、`.xlsx`、`.pptx`），在本地编辑 PDF 与图片，文件始终留在你的电脑上。
+<p align="center">
+  <a href="https://github.com/jjkllll/easyoffice"><img src="https://img.shields.io/badge/GitHub-jjkllll%2Feasyoffice-181717?style=for-the-badge&logo=github" alt="GitHub repository"></a>
+  <a href="https://github.com/jjkllll/easyoffice/releases/latest"><img src="https://img.shields.io/github/v/release/jjkllll/easyoffice?style=for-the-badge&label=Latest%20Release" alt="Latest GitHub release"></a>
+</p>
+
+**EasyOffice 是一款开源、AI 原生的跨平台桌面办公套件，致力于尽可能降低办公软件使用 AI 的成本。它以便捷易用为设计核心，将文档、表格、演示、PDF、Markdown、HTML 与图片编辑整合在一个应用中，让个人和团队以更低门槛、更少配置、更加简单直观的方式完成日常工作。**
+
+支持 Windows、macOS 和 Linux，直接打开并保存真实的 Office 格式（`.docx`、`.xlsx`、`.pptx`），在本地编辑 PDF 与图片，文件始终留在你的电脑上。
 
 EasyOffice 是 **[GenOffice](https://github.com/genspark-ai/genoffice)**（Apache-2.0，Copyright 2026 Mainfunc, Inc.）的衍生版本，重新品牌化、重新打包并做了扩展。本项目与 Mainfunc, Inc. 或 Genspark 无隶属或背书关系。
 
-[English](README.md) | 简体中文 | [官网](https://easyoffice.top) | [GitHub 仓库](https://github.com/jjkllll/easyoffice) | [★ 点星支持](https://github.com/jjkllll/easyoffice)
+[English](README.md) | 简体中文 | [官网](https://easyoffice.top) | [GitHub 仓库](https://github.com/jjkllll/easyoffice) | [最新 Release](https://github.com/jjkllll/easyoffice/releases/latest) | [★ 点星支持](https://github.com/jjkllll/easyoffice)
 
 ## 核心亮点
 
@@ -86,16 +93,18 @@ EasyOffice 基于 GenOffice 代码库，沿用其核心架构 —— Electron、
 
 ### 8. 主页 AI 助手（新增）
 
-- **通用助手，而非仅知识库面板：** 主界面侧栏入口改名为 **AI 助手**（多语言同步）。系统提示词包含身份与路由规则（普通问题直接回答，只在需要时用工具）和精简的能力索引，不再把知识库指南写进每一轮用户消息；知识库操作规则通过 `load_guide` 按需加载。
+- **基于能力的提示词架构（新增）：** 首页 AI 助手的系统提示词按 DSH 风格构造（`home-prompt.ts`）：按顺序排列、带名称的分段——`identity` → `policy` → 各能力段 → `runtime context`，不再是以知识库为中心的大段提示。能力段（计划、记忆、文件、文档文件、Office 构建、知识库、网页、媒体、本地模型、交互、提醒、本地命令、MCP、技能）只在当前轮该能力可用时渲染；旧的各技能独立提示块（`## Creating documents`、`## Building documents with easyoffice` 等）在首页助手内被抑制，但它们的工具、上下文、执行与“已保存”声明校验保持不变。知识库只是其中一个有条件的能力段；详细规则仍按需通过 `load_guide` / `load_skill` 加载。
 - **工具：** 知识库检索/读取（仅在请求依赖已存来源时使用）；复用各编辑器搜索服务商链路的 `web_search` 与带 SSRF 防护的 `web_fetch`（可读文本上限 20,000 字符、原始响应上限 20 MB，HTML 转纯文本；PDF 文本/OCR 与 Office 文档在本地提取；图片先做本地 OCR，并可交给已配置的多模态模型按可选提取要求分析；音频与视频 URL 在模型支持时也由该多模态模型分析）；对主页文件树可见文件的 `search_files` 与分页 `read_file`；通过 `create_document` 或受限的 `run_easyoffice` 生成文档；以及用于多步任务的 `update_plan`。
-- **已安装技能自动发现：** 能力索引列出已安装 SKILL.md 的名称与描述（有长度上限，完整目录用 `list_skills`），模型可自行用 `load_skill` 加载匹配的技能正文；输入框的技能标签仍可强制附加技能。
+- **已安装技能自动发现：** 能力索引列出允许模型调用的已安装 SKILL.md 名称与描述（有长度上限，完整目录用 `list_skills`），并明确指示模型在行动前对匹配技能调用 `load_skill`，附带资源用 `read_skill_resource` 读取。带 `disable-model-invocation: true` 的技能不会出现在模型能力索引、`list_skills` 与 `load_skill` 中，但用户仍可在 `user-invocable` 允许时通过输入框技能标签使用；`user-invocable: false` 的技能不会出现在输入框技能标签中。技能标签仍可强制附加技能到请求。
 - **技能兼容性提示（新增）：** 加载技能时会扫描正文中引用的工具名，并与助手实际可用工具（含已连接 MCP 工具与已开启的本地命令工具）比对，在工具结果末尾追加简洁的 `[Skill compatibility]` 说明：直接可用的工具、映射到 EasyOffice 工具的外部名称（`todo_write → update_plan`、`document_render/convert/recalculate → run_easyoffice`、开启本地命令时的 `bash/run_command → run_local_command`），以及无法在此运行的工具（`comfy_*`、`canvas_*`、`extract_frame`、未连接的 `mcp__*`），让助手如实告知用户而不是假装执行。 引用了不可用工具的技能也会在设置 → 技能列表中显示对应列表。
 - **更聪明的助手闭环（新增）：** 本地长期记忆（`remember_memory` / `recall_memory` / `forget_memory`，自动召回相关记忆并支持用户要求遗忘），安全的工作区文本文件工具（`write_file` / `edit_file` / `copy_file`，限定在助手工作目录/输出目录，绝不覆盖已有文件），兼容 DSH 的 SKILL.md 解析（YAML 多行块、`whenToUse`、调用控制字段），技能自带资源清单与受限的 `read_skill_resource`，以及把这些写入工具计入的“已保存”声明校验。
 - **外部 MCP 工具（新增）：** 设置 → 集成 → 外部 MCP 工具中配置用户提供的 stdio 或 Streamable HTTP MCP 服务器（保存于 `userData/mcp-servers.json`）。已连接服务器的工具以 `mcp__<server>__<tool>` 出现在首页 AI 助手中；只读工具（`readOnlyHint`）直接执行，其他工具每次调用都弹出允许/拒绝确认框。EasyOffice 不会安装服务器或执行市场安装；设置页会显示已禁用的服务器与连接错误。输出上限 20,000 字符，图片字节不会进入上下文。
 - **本地媒体、文档与交互（新增）：** `view_document` 通过各编辑器的无头 PDF 路径把本地 PDF/Word/Excel/PowerPoint 的选定页面（最多 6 页）渲染成图片，交给已配置的多模态模型阅读，视觉分析不可用时回退到本地文本提取；`transcribe_audio_file` 在本地解码音频，优先用已配置的本地语音引擎转写，失败时回退多模态模型；`run_js` 在独立 V8 上下文中运行 JSON 进/JSON 出的小型计算（2 秒超时，无文件系统/网络/进程访问），用于精确计算和数据变换；`ask_user_question` 显示交互卡片（最多 6 个选项、自定义回答、取消），并阻塞该轮直到用户回答。本地文件读取仍受文件树可见性校验。
 - **计划与记忆管理界面（新增）：** `update_plan` 现在按对话持久化最新计划（`userData/assistant-plans/`），首页在输入框上方显示进度、清除按钮，以及让助手从第一个未完成步骤继续的「继续执行」按钮。设置 → AI 记忆 可查看、编辑、添加和删除已保存的长期记忆。
-- **可选本地命令工具（新增）：** 设置 → 集成 → 本地命令工具 可开启 `run_local_command`（默认关闭，保存于 `userData/assistant-settings.json`）。开启后助手只能在对话工作目录内运行 shell 命令；每次执行都会显示命令与工作目录并要求「仅本次允许/拒绝」确认，超时 60 秒、输出上限 20,000 字符，超时或输出失控会被终止。输出按不可信数据处理；Office 任务仍优先走 `run_easyoffice` 与 `run_js`。
+- **本地命令工具（新增）：** 设置 → 集成 → 本地命令工具 控制 `run_local_command`（默认开启，可在设置中关闭，保存于 `userData/assistant-settings.json`）。助手可从对话工作目录启动 shell 命令；命令内可使用绝对路径（例如把 GitHub 项目 `git clone` 并安装到指定文件夹）。每次执行都会显示命令与工作目录并要求「仅本次允许/拒绝」确认，最长 10 分钟（默认 120 秒），输出超过 20,000 字符时只保留开头和结尾，不再因此终止命令；仅在超时时终止整棵进程树。输出按不可信数据处理；Office 任务仍优先走 `run_easyoffice` 与 `run_js`。
 - **提醒（新增）：** 助手可从能力索引的 `Now (local)` 获取当前本地时间，并使用 `create_reminder` / `list_reminders` / `cancel_reminder`。提醒持久化在 `userData/assistant-reminders.json`（最多 100 条），EasyOffice 运行时到期发送一次系统通知，错过的会在下次启动时补发。`create_reminder` 可选 `repeat`（`daily`、`weekdays`、`weekly`），在每次通知后按同一本地时间重新排期；仍然不会在后台运行模型。待办提醒显示在首页输入框上方并可直接取消。
+- **DSH npm 插件兼容（新增）：** 首页 AI 助手提供 `install_dsh_plugin`、`list_dsh_plugins`、`uninstall_dsh_plugin`。插件 npm 包自动安装到 `userData/dsh-plugins`（npm 或 pnpm，允许安装脚本执行；命令使用 `--legacy-peer-deps` 并附带 `@deepseek-ai/schemastery` 运行时）。内置小型 Cordis 兼容垫片加载插件的 `apply(ctx, config)`，提供 `ctx.tools.register`、`ctx.settings`、`ctx.systemPrompt`、`ctx.skills`、logger 与 effect 等兼容接口；注册的工具会加入助手工具集（与 EasyOffice 现有工具重名时以 `dsh__<plugin>__<name>` 暴露），包内 `skills/*/SKILL.md` 会自动导入为 EasyOffice 技能，并合并插件 patch 配置与可选安装配置。每次调用插件工具仍会弹出“仅本次允许/拒绝”确认。兼容性是部分的：使用常见 `ctx.tools` 接口的工具类插件可用（已用 `dsh-hindsight` 验证）；宿主 UI/LLM 类插件和 MCP-client 包装插件会在 `list_dsh_plugins` 中报告兼容错误（MCP 类插件请直接配置到集成 → MCP 工具）。
+- **DSH 插件管理界面（新增）：** 设置 → 集成 → DSH 插件 会列出已安装包及其版本、状态、工具、内置技能与兼容错误；支持安装（npm/pnpm）、更新/重装、启用/停用、JSON 配置编辑、卸载（可选同时移除该插件导入的技能）以及安装/加载日志查看。状态保存在插件目录旁（`dsh-plugins.json`、`dsh-plugin-disabled.json`、`dsh-plugin-config.json`、`dsh-plugin-skills.json`、`dsh-plugins.log`）。
 - **提示预算与界面：** 系统提示词（含能力索引与最坏情况下的本地模型段）保持在 3,000 字符以内；按需指南覆盖 `knowledge-base`、`web`、`cli` 与 `docs`/`sheets`/`slides`。主页文案在所有界面语言中改为「AI 助手」，对话以本地保存的线程形式可切换。
 
 ## 本地模型：在本机运行 AI
@@ -184,6 +193,14 @@ EasyOffice 把本地推理作为一等 AI 后端集成，而不是要求用户�
 | **Shell** | 多标签窗口、主页、搜索、知识库管理与问答、设置、本地模型面板和集成设置。 |
 | **CLI / MCP** | 无界面 `easyoffice` 命令行、智能体技能与 stdio/HTTP MCP 服务。 |
 
+## 发布与下载
+
+- **最新 Release：** [EasyOffice v0.3.10](https://github.com/jjkllll/easyoffice/releases/latest) —— 2026-12-21 发布。
+  - `EasyOffice.Setup.0.3.10.exe`：Windows 安装包
+  - `SHA256SUMS.txt`：校验和
+- 当前 Release 尚未附带 macOS / Linux 安装包；可从下方源码构建，或使用 `.github/workflows/` 中的发布工作流生成。
+- 源码仓库：[github.com/jjkllll/easyoffice](https://github.com/jjkllll/easyoffice)
+
 ## 从源码构建
 
 环境要求：
@@ -229,4 +246,4 @@ npm run dist:linux     # Linux AppImage、deb、rpm
 - **贡献：** [CONTRIBUTING.md](CONTRIBUTING.md) 说明开发环境、检查项和约定；[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) 适用于所有社区空间。
 - **安全：** 请通过本仓库 GitHub 的私密漏洞报告渠道提交漏洞；见 [SECURITY.md](SECURITY.md)。
 - **隐私：** 文档默认保留在本机；见 [PRIVACY.md](PRIVACY.md)。
-- **下载：** 仓库不附带预编译安装包，可自行从源码构建，或用 `.github/workflows/` 中的工作流发布自己的发布产物。
+- **发布：** 最新预编译 Windows 安装包见 [GitHub Release](https://github.com/jjkllll/easyoffice/releases/latest)；macOS / Linux 可从源码构建，或使用 `.github/workflows/` 中的发布工作流生成。

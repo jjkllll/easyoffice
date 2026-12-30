@@ -2,20 +2,20 @@ import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { availableParallelism, cpus, totalmem } from 'node:os'
 import { execFile } from 'node:child_process'
 import { rmSync, statfsSync, statSync } from 'node:fs'
-import { join } from 'node:path'
 import {
   probeMachine,
   type MachineProfile,
   type ModelSpec,
-} from '../../../../../packages/local-models/src'
+} from '@easyoffice/local-models'
 import {
+  buildPromptPlanQuestions,
   CONTEXT_STEPS,
   budgetFor,
   contextWindowFor,
   estimateKvGB,
   setLocalReadinessProbe,
   type DownloadSource,
-} from '../../../../../packages/local-models/src'
+} from '@easyoffice/local-models'
 import {
   clearActiveIf,
   installModel,
@@ -42,6 +42,8 @@ import {
   setStartMemoryGuard,
   probeSystemOne,
   smokeChat,
+  testChat,
+  sendSystemOne,
   startRuntime,
   stopRole,
   readMeasured,
@@ -58,6 +60,7 @@ import {
 } from './runtime'
 import { installRuntime, runtimeDownloadInfo, type RuntimeDownloadProgress } from './runtime-fetch'
 import { runMattingCpu, stopMattingCpu } from './cutout-cpu'
+import { activeMattingModel, userMattingModelPath } from './matting-model'
 import { broadcastAiModelChanged } from '../../../../image/src/main/image-main'
 import { readSettings } from './endpoint'
 import {
@@ -615,11 +618,12 @@ export function registerLocalModelIpc(): void {
   })
 
   /** One-click runtime install: downloads, verifies and unpacks into user space. */
-  ipcMain.handle('local-models:fetch-runtime', async () => {
+  ipcMain.handle('local-models:fetch-runtime', async (_event, variantRaw: unknown) => {
+    const variant = variantRaw === 'cuda' ? 'cuda' : 'vulkan'
     try {
       const exe = await installRuntime((progress: RuntimeDownloadProgress) => {
         broadcast('local-models:runtime-progress', progress)
-      })
+      }, variant)
       return { ok: true, path: exe }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
@@ -643,7 +647,6 @@ export function registerLocalModelIpc(): void {
    * kind instead of a "coming soon" placeholder.
    */
   ipcMain.handle('local-models:matting-list', () => {
-    const dir = join(app.getPath('userData'), 'models')
     const known = [{ id: 'u2netp', label: '通用抠图 U2Net 便携版', minBytes: 3 * 1024 * 1024 }]
     const out: Array<{
       id: string
@@ -651,25 +654,26 @@ export function registerLocalModelIpc(): void {
       bytes: number
       ready: boolean
       partialBytes: number
+      bundled?: boolean
     }> = []
-    for (const spec of known) {
-      const file = join(dir, `${spec.id}.onnx`)
-      const part = `${file}.part`
-      const sizeOf = (path: string): number => {
-        try {
-          return statSync(path).size
-        } catch {
-          return 0
-        }
+    const sizeOf = (path: string): number => {
+      try {
+        return statSync(path).size
+      } catch {
+        return 0
       }
-      const bytes = sizeOf(file)
+    }
+    for (const spec of known) {
+      const chosen = activeMattingModel(spec.id, spec.minBytes)
+      const part = userMattingModelPath(spec.id) + '.part'
       const partialBytes = sizeOf(part)
       out.push({
         id: spec.id,
         label: spec.label,
-        bytes,
-        ready: bytes >= spec.minBytes,
+        bytes: chosen.bytes,
+        ready: chosen.bytes >= spec.minBytes,
         partialBytes,
+        bundled: chosen.bundled,
       })
     }
     return out
@@ -689,7 +693,7 @@ export function registerLocalModelIpc(): void {
     const spec = MATTING_SPECS[id]
     if (!spec) throw new Error(`unknown matting model: ${id}`)
     const mask = await runMattingCpu({
-      modelPath: join(app.getPath('userData'), 'models', `${id}.onnx`),
+      modelPath: activeMattingModel(id).path,
       side,
       rgba,
       mean: spec.mean,
@@ -707,9 +711,9 @@ export function registerLocalModelIpc(): void {
   ipcMain.handle('local-models:matting-remove', (_event, modelId: unknown) => {
     const id = typeof modelId === 'string' ? modelId : ''
     if (!['u2netp'].includes(id)) throw new Error('unknown model')
-    const dir = join(app.getPath('userData'), 'models')
-    rmSync(join(dir, `${id}.onnx`), { force: true })
-    rmSync(join(dir, `${id}.onnx.part`), { force: true })
+    const file = userMattingModelPath(id)
+    rmSync(file, { force: true })
+    rmSync(file + '.part', { force: true })
     // invalidate both caches: the renderer's ONNX session and the main-process
     // CPU session both point at bytes that are gone
     // the worker holds the graph: recycle it so a replaced file cannot be reused
@@ -748,6 +752,7 @@ export function registerLocalModelIpc(): void {
         intent,
         context: (input.context ?? {}) as never,
         shadow: (input as { shadow?: unknown }).shadow === true,
+        plan: (input as { plan?: unknown }).plan === true,
         ...(controller ? { signal: controller.signal } : {}),
       })
     } finally {
@@ -803,8 +808,14 @@ export function registerLocalModelIpc(): void {
    * Each stage reports separately so the UI can name what failed.
    */
   ipcMain.handle('local-models:test', async (_event, input: unknown) => {
-    const raw = (input ?? {}) as { modelId?: unknown; context?: unknown; role?: unknown }
+    const raw = (input ?? {}) as {
+      modelId?: unknown
+      context?: unknown
+      role?: unknown
+      message?: unknown
+    }
     const modelId = typeof raw.modelId === 'string' ? raw.modelId : ''
+    const message = typeof raw.message === 'string' ? raw.message.trim() : ''
     const role: 'chat' | 'decision' =
       raw.role === 'decision' || (raw.role !== 'chat' && isDecisionCapableModel(modelId))
         ? 'decision'
@@ -860,15 +871,31 @@ export function registerLocalModelIpc(): void {
 
     if (info) {
       const spec = modelSpecFor(info.modelId)
+      let reply = ''
+      let decision: Awaited<ReturnType<typeof sendSystemOne>> | undefined
       if (role === 'decision' || spec?.api === 'systemone') {
         // decision models answer typed questions, not chat: prove that instead
-        const probe = await probeSystemOne()
-        stages.push({ stage: 'chat', ok: probe.ok, detail: probe.detail })
+        if (message) {
+          const probe = await sendSystemOne(message, buildPromptPlanQuestions())
+          decision = probe
+          stages.push({ stage: 'chat', ok: probe.ok, detail: probe.detail })
+        } else {
+          const probe = await probeSystemOne()
+          stages.push({ stage: 'chat', ok: probe.ok, detail: probe.detail })
+        }
       } else {
-        const smoke = await smokeChat()
+        const smoke = message ? await testChat(message) : { ...(await smokeChat()), reply: '' }
         stages.push({ stage: 'chat', ok: smoke.ok, detail: smoke.detail })
+        reply = smoke.reply
         // a real measurement replaces the estimate in the recommendation
         if (smoke.ok && smoke.tokPerSec !== undefined) recordMeasured(modelId, smoke.tokPerSec)
+      }
+      if (started) stopRole(role)
+      return {
+        ok: stages.every((stage) => stage.ok),
+        stages,
+        ...(reply ? { reply } : {}),
+        ...(decision ? { decision } : {}),
       }
     }
     if (started) stopRole(role)

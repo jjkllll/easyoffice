@@ -18,6 +18,8 @@ export type UserDoc = {
   usageSec?: number
   /** 注册/登录密码的 scrypt 哈希（邮箱+密码方式；不对外返回） */
   passwordHash?: string
+  /** 最近一次通过密码找回修改密码的时间 */
+  passwordChangedAt?: Date
   disabledAt?: Date
 }
 
@@ -54,6 +56,8 @@ export type LoginCodeDoc = {
   expiresAt: Date
   tries: number
   ip: string
+  /** 验证码用途；旧记录缺省按 login 处理 */
+  purpose?: 'login' | 'reset'
 }
 
 export type SettingDoc = {
@@ -128,6 +132,8 @@ export type FeatureConfig = {
   uploadMaxBytes: number
   /** 每个注册用户的免费容量（字节） */
   freeStorageBytes: number
+  /** 是否允许使用云文档（上传/列表/下载/删除） */
+  cloudFilesEnabled: boolean
 }
 
 export type SessionDoc = {

@@ -8,7 +8,12 @@ import {
   createDocumentSkill,
   createIpcTransport,
   createKnowledgeBaseSkill,
+  createWebSkill,
+  decodeAudioToSpeech,
   formatKbSize,
+  preRoutePlan,
+  transcribePcm,
+  withoutSystemPrompt,
   RUN_EASYOFFICE_TOOL,
   withAttachedSkills,
   type AgentImage,
@@ -16,6 +21,7 @@ import {
   type CliContext,
   type CreateDocumentFormat,
   type KbFileInfo,
+  type KbSummary,
 } from '@easyoffice/agent-core'
 import {
   AI_VOICE_LABELS,
@@ -39,6 +45,18 @@ import { activeProvider } from '@easyoffice/ai-provider/browser'
 import type { ChatMessage, ChatMeta, ProjectApi } from '@easyoffice/project-store'
 import { useI18n } from './locale'
 import { createLocalModelsSkill } from './local-models-skill'
+import { createMediaGenerationSkill } from './media-skill'
+import { createMcpSkill, type McpSkillTool } from './mcp-skill'
+import { createDshPluginSkill, type DshPluginSkillTool } from './dsh-plugin-skill'
+import {
+  COPY_FILE_TOOL,
+  EDIT_FILE_TOOL,
+  WRITE_FILE_TOOL,
+  createHomeAssistantSkill,
+  HOME_ASSISTANT_INTRO,
+  HOME_EXTRA_GUIDES,
+  type HomeSkillInfo,
+} from './home-assistant'
 import type { AttachmentAddResult } from '../../shared/home-api'
 import { AskAttachments } from './AskAttachments'
 import { FileBadge } from './file-badge'
@@ -78,6 +96,8 @@ const TOOL_NOTE_LABEL = {
   read: 'askToolRead',
   create: 'askToolCreate',
   cli: 'askToolCli',
+  skill: 'askToolSkill',
+  plan: 'askToolPlan',
 } as const
 
 interface AskMessage {
@@ -214,6 +234,15 @@ export function KbAskPanel({
   const [gskEmail, setGskEmail] = useState<string | null>(null)
   const [provider, setProvider] = useState<string | null>(null)
   const corpusRef = useRef<KbFileInfo[]>([])
+  const summaryRef = useRef<KbSummary>({
+    sources: 0,
+    documents: 0,
+    chunks: 0,
+    embedded: 0,
+    pending: 0,
+    failed: 0,
+    embeddingState: 'idle',
+  })
   /** the @ token open at the end of the draft (null when none is being typed) */
   const mention = useMemo(() => mentionToken(draft), [draft])
   /** corpus files matching the typed mention, in starred order */
@@ -237,6 +266,45 @@ export function KbAskPanel({
   const scrollRef = useRef<HTMLDivElement>(null)
   /** bumped by Stop: an ask still refreshing the corpus must not start its run */
   const askSeqRef = useRef(0)
+  /** Synchronous start lock: held through kbList/withSkillBodies/collectImages before loop.run. */
+  const askStartingRef = useRef(0)
+  /** Only plain questions without attachments/images/skills may be prompt-planned. */
+  const planPromptAllowedRef = useRef(false)
+  const kbSkillRef = useRef<ReturnType<typeof createKnowledgeBaseSkill> | null>(null)
+  const cliSkillRef = useRef<ReturnType<typeof createCliSkill> | null>(null)
+  /** installed user skills, read fresh before each turn for the capability index */
+  const installedSkillsRef = useRef<HomeSkillInfo[]>([])
+  /** long-term memory count for the capability index (refreshed before each ask) */
+  const memoryCountRef = useRef(0)
+  /** connected external MCP tools (user-configured servers) */
+  const mcpToolsRef = useRef<McpSkillTool[]>([])
+  /** tools registered by compatible npm-installed DSH plugins */
+  const dshPluginToolsRef = useRef<DshPluginSkillTool[]>([])
+  /** whether the local command tool is enabled (on by default) */
+  const localCommandEnabledRef = useRef(false)
+  /** pending ask_user_question card (one at a time) */
+  const [pendingQuestion, setPendingQuestion] = useState<{
+    question: string
+    options: string[]
+  } | null>(null)
+  const pendingQuestionRef = useRef<{
+    resolve: (result: { answer?: string; cancelled?: boolean }) => void
+  } | null>(null)
+  const [questionDraft, setQuestionDraft] = useState('')
+  /** latest plan of the active conversation (persisted per chat id) */
+  const [plan, setPlan] = useState<
+    Array<{ content: string; status: 'pending' | 'in_progress' | 'completed' }>
+  >([])
+  /** pending one-shot reminders shown above the composer */
+  const [reminders, setReminders] = useState<
+    Array<{
+      id: string
+      text: string
+      dueAt: string
+      createdAt: string
+      repeat?: 'daily' | 'weekdays' | 'weekly'
+    }>
+  >([])
   /** tokens billed so far in the in-flight answer (summed across turns) */
   const runUsageRef = useRef<AiTokenUsageView | undefined>(undefined)
   /** tokens billed across the panel's session (the composer chip) */
@@ -301,6 +369,14 @@ export function KbAskPanel({
       .then((ids) => {
         if (!current) return
         chatIdsRef.current = ids
+        if (typeof window.aiOffice.getPlan === 'function') {
+          void window.aiOffice
+            .getPlan(ids.chatId)
+            .then((items) => {
+              if (current) setPlan(Array.isArray(items) ? items : [])
+            })
+            .catch(() => undefined)
+        }
         for (const entry of pendingRef.current.splice(0)) persist(entry)
       })
       .catch(() => undefined)
@@ -330,7 +406,11 @@ export function KbAskPanel({
   // The model's history and the stored ids belong to the thread being left;
   // a question typed before the next claim resolves queues in pendingRef.
   const leaveThread = (): void => {
+    askSeqRef.current++
+    askStartingRef.current = 0
     loopRef.current?.reset()
+    kbSkillRef.current?.resetLoadedGuides()
+    cliSkillRef.current?.resetLoadedGuides()
     chatIdsRef.current = null
     pendingRef.current = []
     messagesRef.current = []
@@ -382,6 +462,142 @@ export function KbAskPanel({
       .catch(() => undefined)
   }
 
+  const refreshInstalledSkills = async (): Promise<void> => {
+    if (typeof window.aiOffice?.skillsList !== 'function') return
+    try {
+      const list = await window.aiOffice.skillsList()
+      if (!Array.isArray(list)) return
+      installedSkillsRef.current = list
+        .filter((entry) => typeof entry?.name === 'string' && entry.name.trim())
+        .map((entry) => ({
+          name: entry.name.trim(),
+          description: typeof entry.description === 'string' ? entry.description : '',
+          ...(entry.modelInvocable === false ? { modelInvocable: false } : {}),
+          ...(entry.userInvocable === false ? { userInvocable: false } : {}),
+        }))
+    } catch {
+      // keep the previous snapshot; the capability index stays honest to it
+    }
+  }
+
+  const refreshMcpTools = async (): Promise<void> => {
+    if (typeof window.aiOffice?.mcpSnapshot !== 'function') return
+    try {
+      const snapshot = await window.aiOffice.mcpSnapshot()
+      mcpToolsRef.current = Array.isArray(snapshot?.tools)
+        ? snapshot.tools.map((tool) => ({
+            name: tool.name,
+            server: tool.server,
+            description: tool.description,
+            inputSchema: tool.inputSchema,
+          }))
+        : []
+    } catch {
+      // keep the previous tool list
+    }
+  }
+
+  const refreshDshPlugins = async (): Promise<void> => {
+    if (typeof window.aiOffice?.dshPluginsSnapshot !== 'function') return
+    try {
+      const snapshot = await window.aiOffice.dshPluginsSnapshot()
+      dshPluginToolsRef.current = Array.isArray(snapshot?.tools)
+        ? snapshot.tools.map((tool) => ({
+            name: tool.name,
+            originalName: tool.originalName,
+            plugin: tool.plugin,
+            description: tool.description,
+            inputSchema: tool.inputSchema,
+          }))
+        : []
+    } catch {
+      // keep the previous list
+    }
+  }
+
+  const refreshAssistantSettings = async (): Promise<void> => {
+    if (typeof window.aiOffice?.getAssistantSettings !== 'function') return
+    try {
+      const settings = await window.aiOffice.getAssistantSettings()
+      localCommandEnabledRef.current = settings?.allowLocalCommand === true
+    } catch {
+      // keep the previous value
+    }
+  }
+
+  const refreshMemoryCount = async (): Promise<void> => {
+    if (typeof window.aiOffice?.listMemories !== 'function') return
+    try {
+      const entries = await window.aiOffice.listMemories()
+      memoryCountRef.current = Array.isArray(entries) ? entries.length : 0
+    } catch {
+      // keep the previous count
+    }
+  }
+
+  const savePlanToChat = (
+    items: Array<{ content: string; status: 'pending' | 'in_progress' | 'completed' }>,
+  ): void => {
+    setPlan(items)
+    if (typeof window.aiOffice.savePlan === 'function') {
+      void window.aiOffice.savePlan(activeChatRef.current, items).catch(() => undefined)
+    }
+  }
+
+  const refreshReminders = async (): Promise<void> => {
+    if (typeof window.aiOffice?.listReminders !== 'function') return
+    try {
+      const list = await window.aiOffice.listReminders()
+      setReminders(Array.isArray(list) ? list : [])
+    } catch {
+      // keep the previous list
+    }
+  }
+
+  const cancelReminderUi = async (id: string): Promise<void> => {
+    if (typeof window.aiOffice?.cancelReminder !== 'function') return
+    try {
+      await window.aiOffice.cancelReminder(id)
+      await refreshReminders()
+    } catch {
+      // keep the previous list
+    }
+  }
+
+  useEffect(() => {
+    void refreshReminders()
+    const off =
+      typeof window.aiOffice?.onRemindersChanged === 'function'
+        ? window.aiOffice.onRemindersChanged(() => {
+            void refreshReminders()
+          })
+        : undefined
+    return () => {
+      off?.()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only; refreshes a state setter
+  }, [])
+
+  /** skill body plus the bundled resource list so the model knows what exists. */
+  const loadSkillText = async (name: string): Promise<string> => {
+    const body = await window.aiOffice.skillText(name)
+    let resources: string[] = []
+    if (typeof window.aiOffice.skillResources === 'function') {
+      try {
+        resources = await window.aiOffice.skillResources(name)
+      } catch {
+        resources = []
+      }
+    }
+    if (resources.length === 0) return body
+    return (
+      body +
+      `\n\n[Skill resources — read with read_skill_resource(name="${name}", path="..."):\n` +
+      resources.map((path) => `- ${path}`).join('\n') +
+      ']'
+    )
+  }
+
   useEffect(() => window.aiOffice.onAiSettingsChanged?.(refreshSettings), [])
 
   const modelBridge = useMemo<AiModelPickerBridge>(
@@ -407,6 +623,27 @@ export function KbAskPanel({
     setCorpusCount(files.length)
   }
 
+  const loadKbState = async (): Promise<void> => {
+    const summaryPromise =
+      typeof window.aiOffice.kbSummary === 'function'
+        ? window.aiOffice.kbSummary().catch(() => null)
+        : Promise.resolve(null)
+    const [files, summary] = await Promise.all([
+      window.aiOffice.kbList().catch(() => [] as KbFileInfo[]),
+      summaryPromise,
+    ])
+    summaryRef.current = summary ?? {
+      sources: 0,
+      documents: files.length,
+      chunks: 0,
+      embedded: 0,
+      pending: 0,
+      failed: 0,
+      embeddingState: 'idle',
+    }
+    applyCorpus(files)
+  }
+
   useEffect(() => {
     // one corpus snapshot per mount; sends refresh it again (see ask()).
     // A bridge without the kb channel (defensive: the shell always exposes
@@ -415,10 +652,12 @@ export function KbAskPanel({
       setCorpusCount(0)
       return
     }
-    void window.aiOffice
-      .kbList()
-      .then(applyCorpus)
-      .catch(() => applyCorpus([]))
+    void loadKbState().catch(() => applyCorpus([]))
+    void refreshInstalledSkills()
+    void refreshMemoryCount()
+    void refreshMcpTools()
+    void refreshDshPlugins()
+    void refreshAssistantSettings()
     refreshSettings()
     void window.aiOffice
       .aiGskStatus()
@@ -431,6 +670,8 @@ export function KbAskPanel({
           ...request,
           sources: availableAttachments().map((a) => a.path),
         }),
+      extraGuides: HOME_EXTRA_GUIDES,
+      alsoSaves: [WRITE_FILE_TOOL, EDIT_FILE_TOOL, COPY_FILE_TOOL],
     })
     const filesSkill = createAttachmentsSkill({
       list: availableAttachments,
@@ -447,8 +688,184 @@ export function KbAskPanel({
     })
     const docSkill = createDocumentSkill({
       create: (request) => window.aiOffice.kbCreateDocument(request),
-      alsoSaves: [RUN_EASYOFFICE_TOOL],
+      alsoSaves: [RUN_EASYOFFICE_TOOL, WRITE_FILE_TOOL, EDIT_FILE_TOOL, COPY_FILE_TOOL],
     })
+    const localModelsSkill = createLocalModelsSkill()
+    const mediaGenerationSkill = createMediaGenerationSkill()
+    const kbSkill = createKnowledgeBaseSkill({
+      summary: () => summaryRef.current,
+      search: (query, limit, options) =>
+        window.aiOffice.kbSearch({
+          q: query,
+          limit,
+          ...(options?.scope ? { scope: options.scope } : {}),
+        }),
+      read: (path, offset) => window.aiOffice.kbRead(path, offset),
+      alsoCitable: () => [
+        ...docSkill.createdPaths(),
+        ...cliSkill.createdPaths(),
+        ...availableAttachments().map((a) => a.path),
+      ],
+      guideDelivery: 'tool',
+    })
+    const webSkill = createWebSkill({
+      search: async (query, maxResults) => {
+        const result = await window.aiOffice.webSearch(query, maxResults)
+        return {
+          results: Array.isArray(result?.results)
+            ? result.results.map((hit) => ({
+                title: String(hit.title ?? ''),
+                url: String(hit.url ?? ''),
+                snippet: String(hit.snippet ?? ''),
+              }))
+            : [],
+          ...(typeof result?.method === 'string' ? { method: result.method } : {}),
+          ...(typeof result?.answer === 'string' ? { answer: result.answer } : {}),
+          ...(typeof result?.error === 'string' ? { error: result.error } : {}),
+        }
+      },
+      fetch: (url, maxChars, requirements) => window.aiOffice.webFetch(url, maxChars, requirements),
+    })
+    const assistantSkill = createHomeAssistantSkill({
+      kbSummary: () => summaryRef.current,
+      memoryCount: () => memoryCountRef.current,
+      mcpToolCount: () => mcpToolsRef.current.length,
+      dshPluginCount: () => dshPluginToolsRef.current.length,
+      installDshPlugin: async (request) => {
+        if (typeof window.aiOffice.dshPluginInstall !== 'function') {
+          return { ok: false, error: 'DSH plugins are unavailable in this build' }
+        }
+        const result = await window.aiOffice.dshPluginInstall(request)
+        await refreshDshPlugins()
+        return result
+      },
+      listDshPlugins: () => window.aiOffice.dshPluginsSnapshot(),
+      uninstallDshPlugin: async (packageName, packageManager, removeSkills) => {
+        if (typeof window.aiOffice.dshPluginUninstall !== 'function') {
+          return { ok: false, error: 'DSH plugins are unavailable in this build' }
+        }
+        const result = await window.aiOffice.dshPluginUninstall(packageName, packageManager, removeSkills)
+        await refreshDshPlugins()
+        return result
+      },
+      localCommandEnabled: () => localCommandEnabledRef.current,
+      addReminder: (request) => window.aiOffice.addReminder(request),
+      listReminders: () => window.aiOffice.listReminders(),
+      cancelReminder: (id) => window.aiOffice.cancelReminder(id),
+      skillAvailableTools: () => [
+        ...(localCommandEnabledRef.current ? ['run_local_command'] : []),
+        ...mcpToolsRef.current.map((tool) => tool.name),
+        ...dshPluginToolsRef.current.flatMap((tool) => [tool.name, tool.originalName]),
+      ],
+      runLocalCommand: (command, options) =>
+        window.aiOffice.runLocalCommand({
+          sessionId: activeChatRef.current,
+          command,
+          ...(options?.cwd ? { cwd: options.cwd } : {}),
+          ...(options?.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
+        }),
+      webAvailable: () =>
+        typeof window.aiOffice.webSearch === 'function' &&
+        typeof window.aiOffice.webFetch === 'function',
+      skills: () => installedSkillsRef.current,
+      searchFiles: async (query, ext, limit) => {
+        const page = await window.aiOffice.searchFiles({
+          q: query,
+          ...(ext ? { ext } : {}),
+          limit,
+        })
+        return {
+          hits: page.hits.map((hit) => ({
+            name: hit.name,
+            path: hit.path,
+            ...(hit.snippet ? { snippet: hit.snippet.map((part) => part.text).join('') } : {}),
+          })),
+          total: page.total,
+        }
+      },
+      readFile: (path, offset, maxChars) => window.aiOffice.readLocalFile(path, offset, maxChars),
+      loadSkill: (name) => loadSkillText(name),
+      readSkillResource: (name, resourcePath, offset, maxChars) =>
+        window.aiOffice.readSkillResource(name, resourcePath, offset, maxChars),
+      rememberMemory: (content) => window.aiOffice.rememberMemory(content),
+      recallMemory: (query, limit) => window.aiOffice.searchMemories(query, limit),
+      forgetMemory: (id) => window.aiOffice.forgetMemory(id),
+      writeFile: (request) => window.aiOffice.writeWorkspaceFile(activeChatRef.current, request),
+      editFile: (request) => window.aiOffice.editWorkspaceFile(activeChatRef.current, request),
+      copyFile: (request) => window.aiOffice.copyWorkspaceFile(activeChatRef.current, request),
+      savePlan: (items) => savePlanToChat(items),
+      viewDocument: (path, options) => window.aiOffice.viewDocument(path, options),
+      transcribeAudio: async (path, requirements) => {
+        if (typeof window.aiOffice.readAudioFile === 'function') {
+          try {
+            const read = await window.aiOffice.readAudioFile(path)
+            if (read.ok && read.data) {
+              const pcm = await decodeAudioToSpeech(read.data)
+              const result = await transcribePcm(pcm, (chunk) =>
+                window.aiOffice.voiceTranscribe({
+                  ...chunk,
+                  settings: settingsRef.current as AiSettings,
+                }),
+              )
+              if (result.ok) return { ok: true, text: result.text, via: 'local speech engine' }
+            }
+          } catch {
+            // fall through to multimodal analysis
+          }
+        }
+        if (typeof window.aiOffice.analyzeMediaFile === 'function') {
+          const fallback = await window.aiOffice.analyzeMediaFile(
+            path,
+            requirements ||
+              'Transcribe the audio faithfully in its original language, with approximate timestamps and speaker labels when clear.',
+          )
+          if (fallback.ok && fallback.text) {
+            return {
+              ok: true,
+              text: fallback.text,
+              via: fallback.note ?? 'configured multimodal model',
+            }
+          }
+          return { ok: false, error: fallback.error ?? 'audio transcription failed' }
+        }
+        return { ok: false, error: 'audio transcription is unavailable in this build' }
+      },
+      askUser: (request) =>
+        new Promise<{ answer?: string; cancelled?: boolean }>((resolve) => {
+          const prior = pendingQuestionRef.current
+          if (prior) prior.resolve({ cancelled: true })
+          pendingQuestionRef.current = { resolve }
+          setPendingQuestion({ question: request.question, options: request.options })
+        }),
+      runJs: (code, input) =>
+        typeof window.aiOffice.runJs === 'function'
+          ? window.aiOffice.runJs(code, input)
+          : Promise.resolve({ ok: false, error: 'run_js is unavailable in this build' }),
+    })
+    const mcpSkill = createMcpSkill({
+      tools: () => mcpToolsRef.current,
+      callTool: (name, input) =>
+        typeof window.aiOffice.mcpCallTool === 'function'
+          ? window.aiOffice.mcpCallTool(name, input)
+          : Promise.resolve({
+              ok: false,
+              output: 'MCP tools are unavailable in this build',
+              error: 'unavailable',
+            }),
+    })
+    const dshPluginSkill = createDshPluginSkill({
+      tools: () => dshPluginToolsRef.current,
+      callTool: (name, input) =>
+        typeof window.aiOffice.dshPluginCallTool === 'function'
+          ? window.aiOffice.dshPluginCallTool(name, input)
+          : Promise.resolve({
+              ok: false,
+              output: 'DSH plugin tools are unavailable in this build',
+              error: 'unavailable',
+            }),
+    })
+    kbSkillRef.current = kbSkill
+    cliSkillRef.current = cliSkill
     loopRef.current = new AgentLoop({
       transport: createIpcTransport<AiSettings>({
         onStream: (listener) => window.aiOffice.onAiStream(listener),
@@ -457,21 +874,45 @@ export function KbAskPanel({
         getSettings: () => settingsRef.current as AiSettings,
         unknownErrorText: () => t('askUnknownError'),
       }),
-      skill: composeSkills('home-ask', '', [
-        createKnowledgeBaseSkill({
-          listFiles: () => corpusRef.current,
-          search: (query, limit) => window.aiOffice.kbSearch({ q: query, limit }),
-          read: (path, offset) => window.aiOffice.kbRead(path, offset),
-          alsoCitable: () => [
-            ...docSkill.createdPaths(),
-            ...cliSkill.createdPaths(),
-            ...availableAttachments().map((a) => a.path),
-          ],
-        }),
+      planPrompt: (instruction) => {
+        const allowed = planPromptAllowedRef.current
+        planPromptAllowedRef.current = false
+        if (!allowed) return null
+        const bridge = (
+          globalThis as {
+            localModels?: {
+              decisionReady?: () => Promise<boolean>
+              route?: (input: unknown) => Promise<unknown>
+              cancelRoute?: (requestId: string) => void
+            }
+          }
+        ).localModels
+        if (!bridge?.route || !bridge.decisionReady) return null
+        return preRoutePlan({
+          app: 'home',
+          intent: instruction,
+          shadow: settingsRef.current?.localLlm?.decision?.shadow === true,
+          bridge: {
+            decisionReady: bridge.decisionReady,
+            route: bridge.route as never,
+            ...(bridge.cancelRoute ? { cancelRoute: bridge.cancelRoute } : {}),
+          },
+        })
+      },
+      skill: composeSkills('home-ask', HOME_ASSISTANT_INTRO, [
+        kbSkill,
         filesSkill,
-        docSkill,
-        cliSkill,
-        createLocalModelsSkill(),
+        // Capability guidance for these lives in home-prompt.ts's ordered
+        // capability sections, so their legacy standalone prompt is unused here;
+        // tools, context, execution and claim guards stay untouched.
+        withoutSystemPrompt(docSkill),
+        withoutSystemPrompt(cliSkill),
+        withoutSystemPrompt(localModelsSkill),
+        mediaGenerationSkill,
+        webSkill,
+        assistantSkill,
+        mcpSkill,
+        dshPluginSkill,
       ]),
       events: {
         onText: (text) => patchLast({ text }),
@@ -508,7 +949,11 @@ export function KbAskPanel({
           })),
       },
     })
-    return () => loopRef.current?.cancel()
+    return () => {
+      loopRef.current?.cancel()
+      pendingQuestionRef.current?.resolve({ cancelled: true })
+      pendingQuestionRef.current = null
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only; the loop reads live refs
   }, [])
 
@@ -660,7 +1105,7 @@ export function KbAskPanel({
     const bodies = await Promise.all(
       names.map(async (name) => {
         try {
-          return { name, body: await window.aiOffice.skillText(name) }
+          return { name, body: await loadSkillText(name) }
         } catch {
           return null
         }
@@ -673,7 +1118,9 @@ export function KbAskPanel({
   }
 
   const listSkillsForMenu = async () =>
-    (await window.aiOffice.skillsList()).map(({ name, description }) => ({ name, description }))
+    (await window.aiOffice.skillsList())
+      .filter((entry) => entry.userInvocable !== false)
+      .map(({ name, description }) => ({ name, description }))
   const toggleSkill = (name: string) =>
     setAttachedSkills((prev) =>
       prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name],
@@ -685,7 +1132,7 @@ export function KbAskPanel({
     skills: readonly string[] = [],
     files: readonly AttachmentInfo[] = [],
   ): Promise<void> => {
-    if (!instruction || busy) return
+    if (!instruction || busy || askStartingRef.current) return
     setBusy(true)
     refreshSettings()
     if (files.length > 0) {
@@ -696,14 +1143,25 @@ export function KbAskPanel({
       ]
     }
     const seq = ++askSeqRef.current
+    askStartingRef.current = seq
     runUsageRef.current = undefined
-    // freshly starred files are answerable this very turn
+    // freshly added sources and installed skills are visible this very turn
     try {
-      applyCorpus(await window.aiOffice.kbList())
+      await Promise.all([
+        loadKbState().catch(() => undefined),
+        refreshInstalledSkills(),
+        refreshMemoryCount(),
+        refreshMcpTools(),
+        refreshDshPlugins(),
+        refreshAssistantSettings(),
+      ])
     } catch {
       // keep the mount snapshot
     }
-    if (askSeqRef.current !== seq) return
+    if (askSeqRef.current !== seq) {
+      if (askStartingRef.current === seq) askStartingRef.current = 0
+      return
+    }
     // An empty knowledge base must not block ordinary chat: the KB skill already
     // hides itself when there is no corpus, so a greeting/general question goes
     // straight to the model. Only a host without the KB bridge has no loop.
@@ -716,6 +1174,7 @@ export function KbAskPanel({
       persist({ role: 'user', text: instruction })
       persist({ role: 'assistant', text: t('askEmptyCorpus') })
       setBusy(false)
+      if (askStartingRef.current === seq) askStartingRef.current = 0
       return
     }
     setMessages((prev) => [
@@ -736,11 +1195,42 @@ export function KbAskPanel({
         withSkillBodies(instruction, skills),
         collectImages(files),
       ])
-      if (askSeqRef.current !== seq) return
-      await loopRef.current!.run(text, images)
+      let memoryNote = ''
+      if (typeof window.aiOffice.searchMemories === 'function') {
+        try {
+          const hits = await window.aiOffice.searchMemories(instruction.slice(0, 300), 4)
+          if (Array.isArray(hits) && hits.length > 0) {
+            memoryNote = hits.map((entry) => `- ${entry.content}`).join('\n')
+          }
+        } catch {
+          // memory recall is best-effort; proceed without it
+        }
+      }
+      if (askSeqRef.current !== seq) {
+        if (askStartingRef.current === seq) askStartingRef.current = 0
+        return
+      }
+      if (askStartingRef.current === seq) askStartingRef.current = 0
+      const runText = memoryNote
+        ? `${text}\n\n[Saved memory relevant to this request (context only; the current user request wins):]\n${memoryNote}`
+        : text
+      planPromptAllowedRef.current =
+        skills.length === 0 && files.length === 0 && images.length === 0
+      await loopRef.current!.run(runText, images)
     } catch {
+      if (askStartingRef.current === seq) askStartingRef.current = 0
       finishLast()
     }
+  }
+
+  const answerQuestion = (value: string | null): void => {
+    const pending = pendingQuestionRef.current
+    pendingQuestionRef.current = null
+    setPendingQuestion(null)
+    setQuestionDraft('')
+    if (!pending) return
+    if (value === null) pending.resolve({ cancelled: true })
+    else pending.resolve({ answer: value })
   }
 
   const fileNav = createFileNav((path) => onOpenPath(path))
@@ -871,31 +1361,9 @@ export function KbAskPanel({
             </div>
             <h3>{t('askTitle')}</h3>
             <p>{t('askHeroTagline')}</p>
-            <div className="kb-ask-steps">
-              <div className="kb-ask-step">
-                <span className="kb-ask-step-num">1</span>
-                <div>
-                  <b>{t('askStep1Title')}</b>
-                  <span>{t('askStep1Desc')}</span>
-                </div>
-              </div>
-              <div className="kb-ask-step">
-                <span className="kb-ask-step-num">2</span>
-                <div>
-                  <b>{t('askStep2Title')}</b>
-                  <span>{t('askStep2Desc')}</span>
-                </div>
-              </div>
-              <div className="kb-ask-step">
-                <span className="kb-ask-step-num">3</span>
-                <div>
-                  <b>{t('askStep3Title')}</b>
-                  <span>{t('askStep3Desc')}</span>
-                </div>
-              </div>
-            </div>
+
             <button className="kb-ask-cta" type="button" onClick={onGoToRecents}>
-              <IconStar />
+              <IconBookOpen />
               {t('askCtaRecents')}
             </button>
           </div>
@@ -1034,7 +1502,7 @@ export function KbAskPanel({
           {t('askNoSave')}
         </p>
       )}
-      {gskEmail === null && provider === 'genspark' && (
+      {gskEmail === null && provider === 'easyoffice' && (
         <p className="kb-ask-login">{t('askNeedsLogin')}</p>
       )}
       {attachNotice && (
@@ -1091,6 +1559,116 @@ export function KbAskPanel({
               {t('askMentionEmpty')}
             </div>
           ))}
+        {reminders.length > 0 && (
+          <div className="kb-ask-plan" role="region" aria-label={t('askRemindersTitle')}>
+            <div className="kb-ask-plan-head">
+              <span className="kb-ask-plan-title">{t('askRemindersTitle')}</span>
+            </div>
+            <ul className="kb-ask-plan-list">
+              {reminders.map((reminder) => (
+                <li key={reminder.id} className="kb-ask-reminder-item">
+                  <span className="kb-ask-reminder-time">
+                    {new Date(reminder.dueAt).toLocaleString()}
+                  </span>
+                  <span className="kb-ask-reminder-text">{reminder.text}</span>
+                  {reminder.repeat && (
+                    <span className="kb-ask-reminder-repeat">
+                      {t(
+                        reminder.repeat === 'daily'
+                          ? 'repeatDaily'
+                          : reminder.repeat === 'weekdays'
+                            ? 'repeatWeekdays'
+                            : 'repeatWeekly',
+                      )}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="kb-ask-action"
+                    onClick={() => void cancelReminderUi(reminder.id)}
+                  >
+                    {t('cancel')}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {plan.length > 0 && (
+          <div className="kb-ask-plan" role="region" aria-label={t('askPlanTitle')}>
+            <div className="kb-ask-plan-head">
+              <span className="kb-ask-plan-title">{t('askPlanTitle')}</span>
+              <button type="button" className="kb-ask-action" onClick={() => savePlanToChat([])}>
+                {t('askPlanClear')}
+              </button>
+            </div>
+            <ul className="kb-ask-plan-list">
+              {plan.map((item, index) => (
+                <li
+                  key={`${index}-${item.content}`}
+                  className={`kb-ask-plan-item is-${item.status}`}
+                >
+                  <span aria-hidden="true">
+                    {item.status === 'completed' ? '✓' : item.status === 'in_progress' ? '◐' : '○'}
+                  </span>
+                  <span>{item.content}</span>
+                </li>
+              ))}
+            </ul>
+            {plan.some((item) => item.status !== 'completed') && (
+              <button
+                type="button"
+                className="kb-ask-action"
+                disabled={busy}
+                onClick={() => void askWith('请继续执行当前计划，从第一个未完成步骤开始。')}
+              >
+                {t('askPlanContinue')}
+              </button>
+            )}
+          </div>
+        )}
+        {pendingQuestion && (
+          <div className="kb-ask-question" role="group" aria-label={t('askQuestionTitle')}>
+            <div className="kb-ask-question-title">{t('askQuestionTitle')}</div>
+            <div className="kb-ask-question-text">{pendingQuestion.question}</div>
+            {pendingQuestion.options.length > 0 && (
+              <div className="kb-ask-question-options">
+                {pendingQuestion.options.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    className="kb-ask-action"
+                    onClick={() => answerQuestion(option)}
+                  >
+                    {option}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="kb-ask-question-form">
+              <input
+                value={questionDraft}
+                placeholder={t('askQuestionOther')}
+                onChange={(event) => setQuestionDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && questionDraft.trim())
+                    answerQuestion(questionDraft.trim())
+                }}
+              />
+              <button
+                type="button"
+                className="kb-ask-action"
+                disabled={!questionDraft.trim()}
+                onClick={() => answerQuestion(questionDraft.trim())}
+              >
+                {t('askQuestionSubmit')}
+              </button>
+              <button type="button" className="kb-ask-action" onClick={() => answerQuestion(null)}>
+                {t('cancel')}
+              </button>
+            </div>
+          </div>
+        )}
         <AiComposer
           voice={
             voiceSettings.enabled
@@ -1170,7 +1748,9 @@ export function KbAskPanel({
           onSend={() => void ask()}
           onStop={() => {
             askSeqRef.current++
+            if (!loopRef.current?.busy) askStartingRef.current = 0
             loopRef.current?.cancel()
+            answerQuestion(null)
             finishLast()
           }}
         />
@@ -1195,23 +1775,6 @@ function IconBookOpen(): React.JSX.Element {
     >
       <path d="M12 6.8C10.2 5.4 7.9 4.7 5.5 4.7c-.4 0-.8 0-1.2.1v12.9c.4-.1.8-.1 1.2-.1 2.4 0 4.7.7 6.5 2.1 1.8-1.4 4.1-2.1 6.5-2.1.4 0 .8 0 1.2.1V4.8c-.4-.1-.8-.1-1.2-.1-2.4 0-4.7.7-6.5 2.1z" />
       <path d="M12 6.8v12.9" />
-    </svg>
-  )
-}
-
-function IconStar(): React.JSX.Element {
-  return (
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M12 3.6l2.6 5.2 5.8.9-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.9z" />
     </svg>
   )
 }

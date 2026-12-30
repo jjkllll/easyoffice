@@ -14,12 +14,14 @@ import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactElement } from 'react'
 import {
   AgentLoop,
-  preRouteWithDecision,
   preRouteAllowed,
+  preRouteEditorTurn,
+  preRouteQuickAllowed,
   withAttachedSkills,
   withDecideTool,
   resetDecisionRouteState,
 } from '@easyoffice/agent-core'
+import { candidateSkills } from '@easyoffice/local-models'
 import { imageGenerationAvailable, type AiSettings } from '@easyoffice/ai-provider/browser'
 import {
   AI_VOICE_LABELS,
@@ -372,8 +374,15 @@ export function AiPanel({
 
   // The loop is built once; every mutable value goes through a ref getter
   const loopRef = useRef<AgentLoop | null>(null)
+  /** Synchronous start lock: held through the async settings/skills wait before loop.run. */
+  const runStartingRef = useRef(0)
+  /** Incremented by Stop / a newer send; stale pre-run sends must not start or clear a newer lock. */
+  const sendSeqRef = useRef(0)
+  const pdfSkillRef = useRef<ReturnType<typeof createPdfSkill> | null>(null)
   const decideToolRef = useRef<ReturnType<typeof createPdfDecideSkill> | null>(null)
   const preRouteAllowedRef = useRef(false)
+  const decisionUnavailableRef = useRef(false)
+  const quickAllowedRef = useRef(false)
   if (!decideToolRef.current) {
     decideToolRef.current = createPdfDecideSkill({
       enabled: () => settingsRef.current?.localLlm?.decision?.enabled === true,
@@ -479,28 +488,45 @@ export function AiPanel({
       imageGenAvailable: () =>
         imageGenerationAvailable(settingsRef.current, gskLoggedInRef.current),
       fetchImage: (url) => apiRef.current.fetchImage(url),
+      decisionEnabled: () =>
+        settingsRef.current?.localLlm?.decision?.enabled === true &&
+        !decisionUnavailableRef.current,
     }
     const pdfSkill = createPdfSkill(deps)
+    pdfSkillRef.current = pdfSkill
     // Only a serializable tool definition may enter tools; execution is local.
     const loopSkill = withDecideTool(
       pdfSkill,
       () => decideToolRef.current,
-      () => settingsRef.current?.localLlm?.decision?.enabled === true,
+      () =>
+        settingsRef.current?.localLlm?.decision?.enabled === true &&
+        !decisionUnavailableRef.current,
     )
+    const transport = createElectronTransport(() => settingsRef.current!)
     loopRef.current = new AgentLoop({
-      transport: createElectronTransport(() => settingsRef.current!),
+      transport,
       skill: loopSkill,
-      preRoute: (instruction, _signal, captureSnapshot) =>
-        preRouteAllowedRef.current
-          ? preRouteWithDecision({
-              app: 'pdf',
-              intent: instruction,
-              context: { hasPdf: true },
-              tool: decideToolRef.current,
-              shadow: settingsRef.current?.localLlm?.decision?.shadow === true,
-              ...(captureSnapshot ? { captureSnapshot } : {}),
-            })
-          : null,
+      preRoute: async (instruction, signal, captureSnapshot) => {
+        decisionUnavailableRef.current = false
+        const decision = settingsRef.current?.localLlm?.decision
+        const context = { hasPdf: true }
+        const outcome = await preRouteEditorTurn({
+          app: 'pdf',
+          intent: instruction,
+          context,
+          tool: decideToolRef.current,
+          quickAllowed: quickAllowedRef.current,
+          routeAllowed: preRouteAllowedRef.current,
+          shadow: decision?.enabled === true && decision?.shadow === true,
+          enabled: decision?.enabled === true,
+          transport,
+          candidates: candidateSkills('pdf', context),
+          ...(signal ? { signal } : {}),
+          ...(captureSnapshot ? { captureSnapshot } : {}),
+        })
+        decisionUnavailableRef.current = outcome.decisionUnavailable
+        return outcome.result
+      },
       systemSuffix: () => aiLangDirective(langRef.current),
       events: {
         onText: (text) => {
@@ -613,7 +639,9 @@ export function AiPanel({
   ): void => {
     const instruction = text.trim()
     const loop = loopRef.current
-    if (!instruction || !loop || loop.busy) return
+    if (!instruction || !loop || loop.busy || runStartingRef.current) return
+    const seq = ++sendSeqRef.current
+    runStartingRef.current = seq
     stickToBottomRef.current = true
     const scope = retryScope !== undefined ? (retryScope ?? undefined) : selectionScopeQuote()
     persistMessage('user', instruction, undefined, scope)
@@ -641,13 +669,28 @@ export function AiPanel({
     void (async () => {
       try {
         settingsRef.current = await window.pdfApi.getAiSettings()
-        preRouteAllowedRef.current =
-          preRouteAllowed({
-            enabled: settingsRef.current?.localLlm?.decision?.enabled === true,
-            skills: sentSkills.length,
-          })
-        await loop.run(await withSkillBodies(instruction, sentSkills))
+        if (sendSeqRef.current !== seq) {
+          if (runStartingRef.current === seq) runStartingRef.current = 0
+          return
+        }
+        preRouteAllowedRef.current = preRouteAllowed({
+          enabled: settingsRef.current?.localLlm?.decision?.enabled === true,
+          skills: sentSkills.length,
+        })
+        quickAllowedRef.current = preRouteQuickAllowed({
+          shadow: settingsRef.current?.localLlm?.decision?.enabled === true && settingsRef.current?.localLlm?.decision?.shadow === true,
+          skills: sentSkills.length,
+        })
+        const withSkills = await withSkillBodies(instruction, sentSkills)
+        if (sendSeqRef.current !== seq) {
+          if (runStartingRef.current === seq) runStartingRef.current = 0
+          return
+        }
+        runStartingRef.current = 0
+        await loop.run(withSkills)
       } catch (err) {
+        if (runStartingRef.current === seq) runStartingRef.current = 0
+        if (sendSeqRef.current !== seq) return
         patchLast({
           streaming: false,
           text: err instanceof Error ? err.message : String(err),
@@ -660,7 +703,15 @@ export function AiPanel({
 
   const stop = (): void => {
     msgQueue.hold()
-    loopRef.current?.cancel()
+    const loop = loopRef.current
+    const pending = !loop?.busy && runStartingRef.current !== 0
+    sendSeqRef.current++
+    if (!loop?.busy) runStartingRef.current = 0
+    loop?.cancel()
+    if (pending) {
+      setBusy(false)
+      patchLast({ streaming: false })
+    }
   }
 
   /** the attached skills' full text in front of the request; a skill that vanished is skipped */
@@ -819,6 +870,7 @@ export function AiPanel({
               onClick={() => {
                 stop()
                 loopRef.current?.reset()
+                pdfSkillRef.current?.resetLoadedGuides()
                 msgQueue.clear()
                 setBusy(false)
                 setChat([])

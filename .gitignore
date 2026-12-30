@@ -54,6 +54,14 @@ _scratch-*
 # local LLM runtime fetched by tools/fetch-llama-runtime.mjs (large binaries)
 apps/shell/build/llama/
 
+# Staged bundled models (u2netp + one speech model) copied by
+# tools/stage-bundled-models.mjs; never commit large weights.
+apps/shell/build/models/
+
+# Staged redistributable Windows runtime DLLs copied by
+# tools/stage-windows-runtime-deps.mjs; never commit Microsoft binaries.
+apps/shell/build/win-runtime/
+
 # Local build / staging output (never source)
 /apps/shell/build/sd/
 /apps/shell/release-next/

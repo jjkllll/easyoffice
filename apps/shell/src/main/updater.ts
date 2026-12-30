@@ -534,7 +534,6 @@ const tUpd = createI18n({
 })
 
 const FIRST_CHECK_DELAY_MS = 15_000
-const RECHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
 
 // After this many failed download/apply attempts for the same version the
 // dialog stops offering "retry" and guides the user to a manual download
@@ -546,9 +545,9 @@ const MANUAL_FALLBACK_AFTER = 2
 // and signing track, so a stable/legacy-track user could land on the wrong
 // build. Preferred is the CDN installer derived from the user's own update
 // feed (see manualDownloadUrlFor), which matches channel, track, and arch.
-// Temporary site address (jjkllll.top); the packaged build bakes the real one
-// through electron-builder extraMetadata.easyofficeService.siteUrl.
-const DOWNLOAD_PAGE_URL = 'https://eo.jjkllll.top/'
+// Site address; the packaged build bakes the real one through
+// electron-builder extraMetadata.easyofficeService.siteUrl.
+const DOWNLOAD_PAGE_URL = 'https://easyoffice.top/'
 
 function downloadPageUrl(): string {
   const site = updateSiteBaseUrl()
@@ -666,7 +665,11 @@ let quietCheck = false
 // without a baked service URL, in which case the legacy feed-only flow runs
 let forcedByPolicy = false
 let policyPushEnabled = true
+let policyRolloutEligible = true
 let policyNotes = ''
+// feed channel currently installed in electron-updater; refreshed when the
+// server policy resolves a different channel (beta disabled → stable)
+let currentFeedChannel: UpdateChannel | null = null
 let policyDeviceId: () => string = () => ''
 let skippedVersionGetter: () => string | null = () => null
 let skippedVersionSetter: (version: string | null) => void = () => {}
@@ -724,6 +727,7 @@ async function refreshUpdatePolicy(channel: UpdateChannel): Promise<void> {
   if (!updateServiceBaseUrl()) return
   forcedByPolicy = false
   policyPushEnabled = true
+  policyRolloutEligible = true
   policyNotes = ''
   const current = app.getVersion()
   const fresh = await fetchUpdatePolicy({
@@ -733,12 +737,28 @@ async function refreshUpdatePolicy(channel: UpdateChannel): Promise<void> {
   })
   const policy = fresh ?? cachedUpdatePolicy(channel)
   if (!policy) return
+  // the server may resolve a disabled channel to the other one (beta → stable):
+  // align the feed so a disabled beta cannot still fetch beta.yml. Drop any
+  // download flow of the old feed before switching.
+  if (updaterActive && currentFeedChannel !== policy.channel) {
+    log('policy channel fallback:', currentFeedChannel, '→', policy.channel)
+    resetDownloadFlow?.()
+    currentFeedChannel = policy.channel
+    autoUpdater.channel = CHANNEL_FEED[policy.channel]
+    autoUpdater.allowDowngrade = false
+  }
   forcedByPolicy = shouldForceUpdate(policy, current)
   policyPushEnabled = policy.push.enabled
+  policyRolloutEligible = policy.push.rolloutEligible
   policyNotes = policy.push.notes
   log(
     'policy:',
-    JSON.stringify({ channel, latest: policy.push.latestVersion, forced: forcedByPolicy }),
+    JSON.stringify({
+      channel: policy.channel,
+      latest: policy.push.latestVersion,
+      rolloutEligible: policy.push.rolloutEligible,
+      forced: forcedByPolicy,
+    }),
   )
 }
 
@@ -749,6 +769,7 @@ export function applyUpdateChannel(channel: UpdateChannel): void {
   quietCheck = false
   channelForPolicy = channel
   autoUpdater.channel = CHANNEL_FEED[channel]
+  currentFeedChannel = channel
   // the channel setter unconditionally flips allowDowngrade to true; force it
   // back off since a beta user switching to stable must not downgrade
   autoUpdater.allowDowngrade = false
@@ -879,6 +900,7 @@ export function initAutoUpdater(
 
   updaterActive = true
   autoUpdater.channel = CHANNEL_FEED[initialChannel]
+  currentFeedChannel = initialChannel
   // the channel setter unconditionally flips allowDowngrade to true; force it
   // back off since a beta user switching to stable must not downgrade
   autoUpdater.allowDowngrade = false
@@ -945,6 +967,7 @@ export function initAutoUpdater(
     percent = 0
     forcedByPolicy = false
     policyPushEnabled = true
+    policyRolloutEligible = true
     policyNotes = ''
     clearUpdateState()
   }
@@ -1001,6 +1024,12 @@ export function initAutoUpdater(
       log('update available:', info.version, 'skipped by the user for this version')
       return
     }
+    // staged rollout gates automatic offers; the user's explicit check and
+    // forced updates still get the update (same rule as push.enabled).
+    if (!forced && quietCheck && !policyRolloutEligible) {
+      log('update available:', info.version, 'not eligible in rollout', policyRolloutEligible)
+      return
+    }
     const notes = policyNotes || releaseNotesText(info)
     const sameVersionRecheck = info.version === latestSeenVersion
     // progress/downloaded/error events carry no version, so a newer release
@@ -1029,20 +1058,22 @@ export function initAutoUpdater(
     latestSeenVersion = info.version
     manualDownloadUrl = manualDownloadUrlFor(info)
     log('update available:', info.version, forced ? '(forced)' : '')
-    if (quietCheck && (forced || (silentInstallEnabled() && !isLinuxDeb))) {
+    if (quietCheck && !isLinuxDeb && (forced || silentInstallEnabled())) {
       // quiet path: no card, the package downloads in the background and the
-      // app installs it when it quits (easyoffice#2389). Not for a deb: its
+      // app installs it when it quits (easyoffice#2389). Never for a deb: its
       // install is the pkexec-backed `dpkg -i` that only the explicit
       // "Restart to install" button may start, so a silent download with no
-      // card would leave the package sitting there uninstalled
-      if (forced) {
-        // publish the state (for Settings → About) without opening a window
-        setUpdateStateQuietly({
+      // card would leave the package sitting there uninstalled — forced deb
+      // updates therefore show the card instead of downloading silently.
+      // Publish the state (and real actions) for Settings → About too.
+      setUpdateStateQuietly(
+        {
           ...initialState(info.version),
-          forced: true,
+          ...(forced ? { forced: true } : {}),
           ...(notes ? { notes } : {}),
-        })
-      }
+        },
+        actions,
+      )
       startDownload()
       return
     }
@@ -1077,37 +1108,22 @@ export function initAutoUpdater(
     setPhase({ phase: 'downloaded', percent: 100 })
   })
 
-  // Period comes from the server policy (default 4h). A forced update still
-  // checks when the user turned automatic checks off: that is the fallback.
-  const scheduleNextCheck = (): void => {
-    const hours = cachedUpdatePolicy(channelForPolicy)?.push.checkIntervalHours
-    const interval = (hours && hours >= 1 ? hours : 4) * 60 * 60 * 1000
-    setTimeout(runBackgroundCheck, interval)
-  }
+  // Startup checks once after the initial delay; later checks are manual (`checkForUpdatesNow`).
+  // This avoids periodic policy/feed requests during long-running sessions.
   const runBackgroundCheck = (): void => {
     if (updateServiceBaseUrl()) {
       void refreshUpdatePolicy(channelForPolicy).then(() => {
         if (!forcedByPolicy) {
           // turned off: only an explicit check asks the feed
-          if (!autoCheckEnabled() || !policyPushEnabled) {
-            scheduleNextCheck()
-            return
-          }
+          if (!autoCheckEnabled() || !policyPushEnabled) return
         }
-        // a background check is quiet: the package downloads in the background
-        // and the app installs it when it quits (easyoffice#2389)
         quietCheck = true
         autoUpdater.checkForUpdates().catch((err) => log('check failed:', err?.message ?? err))
-        scheduleNextCheck()
       })
     } else {
-      if (!autoCheckEnabled()) {
-        scheduleNextCheck()
-        return
-      }
+      if (!autoCheckEnabled()) return
       quietCheck = true
       autoUpdater.checkForUpdates().catch((err) => log('check failed:', err?.message ?? err))
-      scheduleNextCheck()
     }
   }
   setTimeout(runBackgroundCheck, FIRST_CHECK_DELAY_MS)

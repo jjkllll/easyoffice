@@ -22,8 +22,8 @@ vi.mock('electron', () => ({
 }))
 
 vi.mock('@easyoffice/ai-provider', () => ({
-  activeProvider: (settings: { provider?: string }) => settings.provider ?? 'genspark',
-  defaultAiSettings: () => ({ provider: 'genspark', providers: {}, customEndpoints: [] }),
+  activeProvider: (settings: { provider?: string }) => settings.provider ?? 'easyoffice',
+  defaultAiSettings: () => ({ provider: 'easyoffice', providers: {}, customEndpoints: [] }),
   resolveAiSettings: (stored: unknown, defaults: unknown) => ({
     ...(defaults as object),
     ...(stored as object),
@@ -248,5 +248,26 @@ describe('free-tokens main module (catalog + pool + loopback gateway)', () => {
     expect(((await failed.json()) as { error: { message: string } }).error.message).toContain(
       '全部免费来源均失败',
     )
+  })
+
+  it('saves a key locally even without connecting, and verifies the saved key later', async () => {
+    mod = await import('../src/main/free-tokens')
+    mod.initFreeTokens()
+
+    const saved = mod.saveFreeTokenKeyOnly('p1', 'sk-saved-key-123456')
+    expect(saved.ok).toBe(true)
+    expect(saved.status?.providers.find((p) => p.providerId === 'p1')).toMatchObject({
+      verified: false,
+    })
+
+    const verified = await mod.saveFreeTokenKey('p1', '')
+    expect(verified.ok).toBe(true)
+    expect(verified.status?.providers.find((p) => p.providerId === 'p1')).toMatchObject({
+      verified: true,
+    })
+
+    const removed = await mod.removeFreeTokenKey('p1')
+    expect(removed.ok).toBe(true)
+    expect(removed.status?.providers.find((p) => p.providerId === 'p1')).toBeUndefined()
   })
 })

@@ -310,8 +310,14 @@ const api: DesktopApi = {
   readAttachment: (path: string, offset: number, maxChars: number) =>
     ipcRenderer.invoke('files:read', path, offset, maxChars),
   readAttachmentImage: (path: string) => ipcRenderer.invoke('files:read-image', path),
+  pickMeetingAudio: () => ipcRenderer.invoke('docs:pick-meeting-audio'),
+  readAudioAttachment: (path: string) => ipcRenderer.invoke('docs:read-audio-attachment', path),
+  saveVoiceRecord: (request: { speaker: string; wavBase64: string; source?: string }) =>
+    ipcRenderer.invoke('docs:save-voice-record', request),
   kbList: () => ipcRenderer.invoke('kb:list'),
-  kbSearch: (query: { q: string; limit?: number }) => ipcRenderer.invoke('kb:search', query),
+  kbSummary: () => ipcRenderer.invoke('kb:summary'),
+  kbSearch: (query: { q: string; limit?: number; scope?: 'auto' | 'local' | 'lan' }) =>
+    ipcRenderer.invoke('kb:search', query),
   kbRead: (path: string, offset: number) => ipcRenderer.invoke('kb:read', { path, offset }),
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   openNewTab: (openPath?: string | null) => ipcRenderer.invoke('win:new', openPath ?? null),

@@ -47,11 +47,11 @@ Les paramètres peuvent enregistrer EasyOffice comme gestionnaire de .docx / .xl
 - Aide ▸ Mentions relatives aux logiciels tiers : l’inventaire complet des licences open source livré avec l’application.
 - Aide ▸ Vérifier les mises à jour : déclenche une vérification manuelle ; une version plus récente propose l’installation.
 
-## Connexion à Genspark
+## Connexion à EasyOffice
 
 - Le point de connexion (paramètres ou liste des projets cloud) utilise un flux par **code d’appareil** : EasyOffice affiche un code et ouvre la connexion dans le navigateur ; la suite est automatique une fois terminée.
-- La connexion sert uniquement à : la liste des projets cloud et aux modèles hébergés de Genspark. Sans elle, toutes les fonctions locales et les modèles personnalisés continuent de fonctionner.
-- La déconnexion demande d'abord une confirmation, puis déconnecte toutes les fonctions IA liées au compte Genspark (projets cloud et modèles hébergés) ; les fonctions locales continuent de fonctionner.
+- La connexion sert uniquement à : la liste des projets cloud et aux modèles hébergés de EasyOffice. Sans elle, toutes les fonctions locales et les modèles personnalisés continuent de fonctionner.
+- La déconnexion demande d'abord une confirmation, puis déconnecte toutes les fonctions IA liées au compte EasyOffice (projets cloud et modèles hébergés) ; les fonctions locales continuent de fonctionner.
 
 ## Intégration MCP (pour les utilisateurs avancés / clients IA)
 

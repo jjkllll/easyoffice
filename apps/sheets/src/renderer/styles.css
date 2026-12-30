@@ -725,7 +725,7 @@ html.easyoffice-popover-open .ribbon-tabs {
   overflow-x: scroll;
   overflow-y: hidden;
   /* Slim visible scrollbar so mouse users can reach overflowed groups
-     (genspark-ai/easyoffice#55). Its 5px lane is carved out of the bottom
+     (easyoffice-ai/easyoffice#55). Its 5px lane is carved out of the bottom
      padding, keeping the 80px band and the content area unchanged; Chromium
      paints a thumb only while the row actually overflows. */
   padding: 6px 12px 1px;
@@ -769,7 +769,7 @@ html.easyoffice-popover-open .ribbon-tabs {
 }
 
 /* The AI group leads the band in every app: 4px side padding like the
-   docs/slides .ribbon-group, so the Genspark mark sits at the same x. */
+   docs/slides .ribbon-group, so the EasyOffice mark sits at the same x. */
 .ribbon-group:has(.ai-entry) {
   padding: 2px 4px;
 }
@@ -922,7 +922,7 @@ html.easyoffice-popover-open .ribbon-tabs {
 }
 
 .ribbon-tool.large.as-button.ai-entry.active {
-  /* neutral gray, shared with the docs/slides Genspark entries */
+  /* neutral gray, shared with the docs/slides EasyOffice entries */
   background: var(--ribbon-active);
 }
 
@@ -1111,7 +1111,7 @@ html.easyoffice-popover-open .ribbon-tabs {
   .ribbon {
     gap: 1px;
     /* keep the 6px 12px band padding: docs/slides never compact it, and a
-       narrower inset shifts the shared Genspark entry 2px when switching apps */
+       narrower inset shifts the shared EasyOffice entry 2px when switching apps */
   }
 
   .ribbon-group {
@@ -2196,6 +2196,7 @@ button.check-item:hover {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  white-space: nowrap;
   padding: 5px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-30);
@@ -2237,6 +2238,41 @@ button.check-item:hover {
   margin-top: -4px;
   color: var(--color-text-secondary);
   font-size: 12px;
+}
+/* The shared AI composer (voice button included) sits compactly inside the
+   send-now popover. */
+.ai-ask-pop .ai-input-box {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: var(--radius-8);
+  box-shadow: none;
+}
+
+.ai-ask-pop .ai-input-box textarea {
+  min-height: 40px;
+  margin: 8px 0 2px;
+  padding: 0 10px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.ai-ask-pop .ai-input-footer {
+  gap: 6px;
+  padding: 2px 6px 6px 8px;
+}
+
+.ai-ask-pop .ai-send-btn {
+  width: 30px;
+  height: 30px;
+}
+
+.ai-ask-pop .ai-ask-cancel {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.ai-ask-pop .ai-input-hint {
+  font-size: 11px;
 }
 
 .ai-ask-pop-input {
@@ -2405,15 +2441,15 @@ button.check-item:hover {
   box-shadow: var(--sheets-shadow-badge);
 }
 
-/* Genspark brand logo (shared by the collapse button and the AI panel title) */
-.genspark-badge {
+/* EasyOffice brand logo (shared by the collapse button and the AI panel title) */
+.easyoffice-badge {
   display: block;
   width: 22px;
   height: 22px;
   border-radius: 50%;
 }
 
-.ai-panel-title .genspark-badge {
+.ai-panel-title .easyoffice-badge {
   width: 18px;
   height: 18px;
 }
@@ -4075,7 +4111,7 @@ textarea:focus {
   gap: 8px;
 }
 
-/* Genspark DS modal footer buttons: secondary = bg-subtle, primary = black (#232425) */
+/* EasyOffice DS modal footer buttons: secondary = bg-subtle, primary = black (#232425) */
 .dialog-actions button,
 .select-data-actions button {
   display: inline-flex;
@@ -5444,7 +5480,7 @@ textarea:focus {
 }
 
 /* textarea: 16px / 24px fixed line-height (chat body size), auto-grow band
- * (resting height 25% taller than default, matching the Genspark for PowerPoint prompt box) */
+ * (resting height 25% taller than default, matching the EasyOffice for PowerPoint prompt box) */
 .ai-input-box textarea {
   display: block;
   width: 100%;
@@ -5617,7 +5653,7 @@ textarea:focus {
 .ai-attachments {
   display: flex;
   gap: 8px;
-  /* single row inside the prompt box, above the textarea (Genspark composer style):
+  /* single row inside the prompt box, above the textarea (EasyOffice composer style):
      extra images run past the box edge and scroll horizontally.
      scroll (not auto) + zero bottom padding: the always-present 4px scrollbar lane
      doubles as the bottom padding, so overflowing never grows the strip and
@@ -5725,7 +5761,7 @@ textarea:focus {
   background: var(--bg-content);
 }
 
-/* the type icon sits in its own bordered white tile, like the Genspark card */
+/* the type icon sits in its own bordered white tile, like the EasyOffice card */
 .ai-attachment-card-icon {
   display: flex;
   flex-shrink: 0;

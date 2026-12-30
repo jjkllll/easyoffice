@@ -2,6 +2,9 @@ import { mcpLaunch, type McpLaunch } from '@easyoffice/cli/mcp-launch'
 import { useCallback, useEffect, useState } from 'react'
 import type { TFunc } from './locale'
 import { McpServerSection } from './McpServerSection'
+import { McpToolsSection } from './McpToolsSection'
+import { LocalCommandSetting } from './LocalCommandSetting'
+import { DshPluginsSection } from './DshPluginsSection'
 import type {
   AgentId,
   AgentTarget,
@@ -486,6 +489,14 @@ export function IntegrationsPane({
           <div className="set-field-desc set-intg-lead">{t('intgMcpHttpDesc')}</div>
           <McpServerSection t={t} />
         </div>
+
+        <div className="set-intg-mcp-tools">
+          <McpToolsSection t={t} />
+        </div>
+
+        <DshPluginsSection t={t} />
+
+        <LocalCommandSetting t={t} />
 
         <h5 className="set-intg-sub">{t('intgStep2Title')}</h5>
         <div className="set-field-desc set-intg-lead">{t('intgStep2Desc')}</div>

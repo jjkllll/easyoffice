@@ -37,6 +37,10 @@ export function randomSixDigitCode(): string {
   return String(randomInt(0, 1_000_000)).padStart(6, '0')
 }
 
+export function randomFourDigitCode(): string {
+  return String(randomInt(0, 10_000)).padStart(4, '0')
+}
+
 export function safeEqualHex(a: string, b: string): boolean {
   if (a.length !== b.length) return false
   try {

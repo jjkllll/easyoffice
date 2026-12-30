@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { runtimePreamble } from '@easyoffice/agent-core'
 import { createImageSkill } from '../src/renderer/src/ai-skill'
-import { buildSkillQuestion, candidateSkills } from '../../../packages/local-models/src/skills'
+import { buildSkillQuestion, candidateSkills } from '@easyoffice/local-models'
 
 describe('Image prompt budget and decision candidate', () => {
-  it('keeps the composed system prompt within 3,000 characters', () => {
-    const skill = createImageSkill({ describeDocument: () => '' } as never)
-    const total = runtimePreamble().length + skill.systemPrompt.length
+  it('keeps the composed system prompt within 3,000 characters with the longest language suffix', () => {
+    const skill = createImageSkill({ describeDocument: () => '', decisionEnabled: () => true } as never)
+    const total = runtimePreamble().length + skill.systemPrompt.length + 121
     console.log('IMAGE-SYSTEM-CHARS', total, 'base', skill.systemPrompt.length)
     expect(total).toBeLessThanOrEqual(3000)
     expect(skill.systemPrompt).toContain('decide(intent=')
@@ -15,6 +15,20 @@ describe('Image prompt budget and decision candidate', () => {
       expect(names).toContain(name)
     }
     expect(names).not.toContain('decide')
+  })
+
+  it('adds the decide line only while local decision is enabled and keeps the tool schema compact', () => {
+    const on = createImageSkill({ describeDocument: () => '', decisionEnabled: () => true } as never)
+    const off = createImageSkill({ describeDocument: () => '', decisionEnabled: () => false } as never)
+    expect(on.systemPrompt).toContain('decide(intent=')
+    expect(off.systemPrompt).not.toContain('decide(intent=')
+    expect(off.systemPrompt.length).toBeLessThanOrEqual(2100)
+    expect(runtimePreamble().length + on.systemPrompt.length + 121).toBeLessThanOrEqual(3000)
+    const tools = off.tools.reduce(
+      (n, tool) => n + JSON.stringify({ d: tool.description, s: tool.inputSchema }).length,
+      0,
+    )
+    expect(tools).toBeLessThanOrEqual(5500)
   })
 
   it('keeps the decision question tiny and app-scoped', () => {

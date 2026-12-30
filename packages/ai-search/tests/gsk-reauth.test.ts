@@ -27,7 +27,7 @@ import {
   resetGskRejectedKeys,
 } from '../src/gsk'
 
-const AUTH_URL = `https://www.genspark.ai/api/office_addin_auth/verify?code=${'a'.repeat(64)}`
+const AUTH_URL = `https://easyoffice.top/api/office_addin_auth/verify?code=${'a'.repeat(64)}`
 
 let dir: string
 
@@ -127,8 +127,8 @@ describe('gsk CLI 401 recovery', () => {
   }
 
   function sharedLogin(): string {
-    const config = join(dir, '.genspark-tool-cli', 'config.json')
-    mkdirSync(join(dir, '.genspark-tool-cli'), { recursive: true })
+    const config = join(dir, '.easyoffice-tool-cli', 'config.json')
+    mkdirSync(join(dir, '.easyoffice-tool-cli'), { recursive: true })
     writeFileSync(config, JSON.stringify({ api_key: 'gsk-other-app', key_name: 'other app' }))
     return config
   }

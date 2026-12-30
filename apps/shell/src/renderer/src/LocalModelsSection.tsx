@@ -3,8 +3,8 @@ import { useI18n } from './locale'
 import { VoiceModelTable } from './VoiceModelTable'
 import { ModelRowList } from './LlmModelList'
 import { ImageModelManager } from './ImageModelManager'
-import { DECISION_CATALOG, LLM_CATALOG } from '../../../../../packages/local-models/src'
-import type { ModelSpec } from '../../../../../packages/local-models/src'
+import { DECISION_CATALOG, LLM_CATALOG } from '@easyoffice/local-models'
+import type { ModelSpec } from '@easyoffice/local-models'
 import { localModelsApi } from './local-models-api'
 import { llmLabels } from './llm-labels'
 
@@ -20,6 +20,7 @@ interface MattingEntry {
   bytes: number
   ready: boolean
   partialBytes: number
+  bundled?: boolean
 }
 
 /** Cutout weights live as plain .onnx files; this lists and removes them. */
@@ -82,12 +83,14 @@ function MattingList(): React.JSX.Element {
     void bridge.mattingRemove(id).then(() => load())
   }
 
-  const size = (gb: number): string => `${Math.round(gb * 10) / 10} GB`
+  const size = (bytes: number): string =>
+    bytes >= 1024 ** 3
+      ? `${Math.round((bytes / 1024 ** 3) * 10) / 10} GB`
+      : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`
 
   return (
     <ul className="set-llm-rows">
       {entries.map((entry) => {
-        const gb = entry.bytes / 1024 ** 3
         const partialGb = entry.partialBytes / 1024 ** 3
         return (
           <li key={entry.id} className="set-llm-rowitem">
@@ -120,7 +123,7 @@ function MattingList(): React.JSX.Element {
               )}
               {/* an unfinished download must be removable too: a stuck .part
                   otherwise occupies disk with no way to clear it */}
-              {(entry.ready || entry.partialBytes > 0) && busy !== entry.id && (
+              {(entry.ready || entry.partialBytes > 0) && !entry.bundled && busy !== entry.id && (
                 <button
                   type="button"
                   className="set-llm-btn danger-btn set-llm-nowrap"
@@ -131,7 +134,7 @@ function MattingList(): React.JSX.Element {
               )}
             </span>
             <span className="set-llm-rowsize">
-              {entry.ready ? size(gb) : partialGb > 0 ? `${labels.downloading}` : '—'}
+              {entry.ready ? size(entry.bytes) : partialGb > 0 ? `${labels.downloading}` : '—'}
             </span>
           </li>
         )
@@ -258,7 +261,7 @@ export function LocalModelsSection(): React.JSX.Element {
       </section>
 
       {/* bottom of the local-model page: refresh the downloaded, imported and cloud lists */}
-      <div className="set-voice-actions" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
+      <div className="set-voice-actions set-list-bar set-local-models-foot">
         <button
           type="button"
           className="set-btn"

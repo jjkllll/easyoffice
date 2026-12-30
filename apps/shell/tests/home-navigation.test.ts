@@ -59,7 +59,10 @@ beforeEach(async () => {
     onOpenSettings: () => () => {},
     onAccountLogin: () => () => {},
     kbList: async () => [],
+    kbSummary: async () => ({ sources: 0, documents: 0, chunks: 0, embedded: 0, pending: 0, failed: 0, embeddingState: 'idle' }),
     aiGetSettings: async () => defaultAiSettings(),
+    getAiSettings: async () => defaultAiSettings(),
+    setAiSettings: async () => undefined,
     aiGskStatus: async () => ({ loggedIn: false }),
     onAiSettingsChanged: () => () => {},
   } as unknown as Window['aiOffice']
@@ -91,13 +94,13 @@ function selected(): string[] {
 }
 
 describe('Home sidebar navigation', () => {
-  it.each(['Recent', 'Starred'])('shows only Ask AI as selected after leaving %s', async (from) => {
+  it.each(['Recent', 'Starred'])('shows only AI Assistant as selected after leaving %s', async (from) => {
     await click(nav(from))
     expect(selected()).toEqual([from])
-    await click(nav('Ask AI'))
+    await click(nav('AI Assistant'))
     expect(container.querySelector('.kb-ask')).not.toBeNull()
-    expect(selected()).toEqual(['Ask AI'])
-    expect(nav('Ask AI').getAttribute('aria-current')).toBe('page')
+    expect(selected()).toEqual(['AI Assistant'])
+    expect(nav('AI Assistant').getAttribute('aria-current')).toBe('page')
     expect(nav(from).hasAttribute('aria-current')).toBe(false)
     expect(fetch).not.toHaveBeenCalled()
     await click(nav(from))
@@ -109,15 +112,15 @@ describe('Home sidebar navigation', () => {
       expect(container.querySelector('.content')?.textContent).not.toContain('budget.xlsx')
   })
 
-  it('keeps the file-type filter when returning from Ask AI', async () => {
+  it('keeps the file-type filter when returning from AI Assistant', async () => {
     const docs = [...container.querySelectorAll<HTMLButtonElement>('.filter-pill')].find(
       (button) => button.textContent === 'Docs',
     )!
     await click(docs)
     expect(container.querySelector('.content')?.textContent).toContain('brief.docx')
     expect(container.querySelector('.content')?.textContent).not.toContain('budget.xlsx')
-    await click(nav('Ask AI'))
-    expect(selected()).toEqual(['Ask AI'])
+    await click(nav('AI Assistant'))
+    expect(selected()).toEqual(['AI Assistant'])
     await click(nav('Recent'))
     expect(container.querySelector('.filter-pill.active')?.textContent).toBe('Docs')
     expect(container.querySelector('.content')?.textContent).toContain('brief.docx')
@@ -125,5 +128,13 @@ describe('Home sidebar navigation', () => {
     expect(window.aiOffice.recents).toHaveBeenLastCalledWith(
       expect.objectContaining({ ext: 'docx' }),
     )
+  })
+
+  it('keeps Knowledge base before AI Assistant in the sidebar order', () => {
+    const labels = [...container.querySelectorAll('.sidebar-nav .nav-label')].map(
+      (label) => label.textContent,
+    )
+    expect(labels.indexOf('Knowledge base')).toBeGreaterThanOrEqual(0)
+    expect(labels.indexOf('AI Assistant')).toBeGreaterThan(labels.indexOf('Knowledge base'))
   })
 })

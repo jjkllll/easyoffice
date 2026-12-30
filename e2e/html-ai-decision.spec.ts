@@ -84,7 +84,7 @@ test('HTML pre-route executes replace-text without the main LLM', async () => {
   const { launched, html, composer } = await launchWithDecision(false)
   try {
     await stubDecision(launched.app)
-    await composer.fill('把 alpha 替换成 gamma')
+    await composer.fill('请确认把 alpha 替换成 gamma')
     await composer.press('Enter')
     await expect(html.locator('.ai-chat')).toContainText('已执行', { timeout: 20_000 })
     const result = await launched.app.evaluate(() => {
@@ -103,7 +103,7 @@ test('HTML pre-route shadow records the route and leaves the request to the main
   const { launched, html, composer } = await launchWithDecision(true)
   try {
     await stubDecision(launched.app)
-    await composer.fill('把 alpha 替换成 gamma')
+    await composer.fill('整理网页文案')
     await composer.press('Enter')
     await expect(html.locator('.ai-chat')).toContainText('LLM_OK', { timeout: 30_000 })
     await expect(html.locator('.ai-chat')).not.toContainText('已执行')
@@ -115,5 +115,24 @@ test('HTML pre-route shadow records the route and leaves the request to the main
     expect(result.shadow).toEqual([true])
   } finally {
     await closeAndSaveVideo(launched, 'html-ai-shadow')
+  }
+})
+
+test('HTML quick command replaces text without decision or main LLM', async () => {
+  test.setTimeout(120_000)
+  const { launched, html, composer } = await launchWithDecision(false)
+  try {
+    await stubDecision(launched.app)
+    await composer.fill('把 alpha 替换成 gamma')
+    await composer.press('Enter')
+    await expect(html.locator('.ai-chat')).toContainText('已执行', { timeout: 20_000 })
+    const result = await launched.app.evaluate(() => {
+      const g = globalThis as unknown as { __aiCalls: number; __routeCalls: unknown[] }
+      return { ai: g.__aiCalls, routes: g.__routeCalls }
+    })
+    expect(result.ai).toBe(0)
+    expect(result.routes.length).toBe(0)
+  } finally {
+    await closeAndSaveVideo(launched, 'html-ai-quick')
   }
 })

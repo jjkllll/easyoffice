@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { serverArgs } from '../src/main/local-models/runtime'
+import { describeRuntimeExit, serverArgs, testChatMessages } from '../src/main/local-models/runtime'
 import { llmLabels } from '../src/renderer/src/llm-labels'
 
 /**
@@ -45,6 +45,45 @@ describe('llama-server arguments', () => {
     })
     expect(parallelArgs[parallelArgs.indexOf('-c') + 1]).toBe('32768')
     expect(parallelArgs[parallelArgs.indexOf('--parallel') + 1]).toBe('2')
+  })
+
+  it('starts an embedding model with embedding mode, pooling and normalisation', () => {
+    const embedArgs = serverArgs({
+      modelFile: 'C:/models/e.gguf',
+      port: 8124,
+      apiKey: 'k',
+      alias: 'qwen3-embedding-0.6b-q8',
+      context: 2048,
+      threads: 4,
+      gpuLayers: 0,
+      embedding: true,
+      pooling: 'last',
+    })
+    expect(embedArgs).toContain('--embedding')
+    expect(embedArgs[embedArgs.indexOf('--pooling') + 1]).toBe('last')
+    expect(embedArgs[embedArgs.indexOf('--embd-normalize') + 1]).toBe('2')
+    // chat-only flags belong to the chat slot and are not sent to an embedding model
+    expect(embedArgs).not.toContain('--jinja')
+    expect(embedArgs).not.toContain('--flash-attn')
+    expect(embedArgs).not.toContain('-ctk')
+  })
+})
+
+describe('llama-server exit diagnostics', () => {
+  it('explains Windows DLL-missing and other NTSTATUS exits', () => {
+    const dll = describeRuntimeExit(3221225781)
+    expect(dll).toContain('0xC0000135')
+    expect(dll).toContain('运行库 DLL')
+    expect(describeRuntimeExit(0xc000007b)).toContain('0xC000007B')
+    expect(describeRuntimeExit(0xc0000005)).toContain('访问冲突')
+  })
+})
+
+describe('manual local-model chat test', () => {
+  it('sends only the user message, never a system prompt', () => {
+    const messages = testChatMessages('你好，介绍一下你自己')
+    expect(messages).toEqual([{ role: 'user', content: '你好，介绍一下你自己' }])
+    expect(messages.some((entry) => entry.role === 'system')).toBe(false)
   })
 })
 

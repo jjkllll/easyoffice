@@ -2,7 +2,7 @@ import type { AgentMessage, AgentToolCall, AgentToolDef } from '@easyoffice/agen
 import type { AiVoiceSettings } from './voice-settings'
 
 export type AiProviderId =
-  | 'genspark'
+  | 'easyoffice'
   | 'codex'
   | 'anthropic'
   | 'gemini'
@@ -34,8 +34,8 @@ export type AiProviderId =
   | 'commandcode'
   | 'custom'
 
-/** Genspark account status (gsk login state; the sole auth source for AI features) */
-export interface GenSparkAccountStatus {
+/** EasyOffice account status (gsk login state; the sole auth source for AI features) */
+export interface EasyOfficeAccountStatus {
   loggedIn: boolean
   email?: string
 }
@@ -59,7 +59,7 @@ export interface AiProviderConfig {
  * already implements, so a self-hosted gateway that ships an Anthropic- or
  * Gemini-shaped route becomes reachable without any code change.
  */
-export type AiCustomProtocol = 'openai-compatible' | 'anthropic' | 'gemini'
+export type AiCustomProtocol = 'openai-compatible' | 'anthropic' | 'gemini' | 'openai-responses'
 
 /**
  * Vendor quirks an endpoint can declare instead of leaving the built-in
@@ -184,7 +184,8 @@ export interface AiProviderMeta {
 
 /** Image generation / media analysis backends (separate from the chat provider) */
 export type AiMediaProviderId =
-  | 'genspark'
+  | 'easyoffice'
+  | 'server'
   | 'openai'
   | 'gemini'
   | 'doubao'
@@ -200,7 +201,14 @@ export type AiMediaProviderId =
 
 /** wire shape of the image endpoint */
 export type AiImageProtocol =
-  'openai-images' | 'gemini' | 'dashscope' | 'minimax' | 'stability' | 'bfl' | 'mai'
+  | 'openai-images'
+  | 'gemini'
+  | 'dashscope'
+  | 'minimax'
+  | 'stability'
+  | 'bfl'
+  | 'mai'
+  | 'easyoffice-server'
 /** wire shape of the understanding endpoint */
 export type AiAnalysisProtocol = 'openai-chat' | 'gemini'
 
@@ -221,7 +229,7 @@ export interface AiMediaProviderMeta {
   description: string
   keyPlaceholder: string
   needsBaseUrl?: boolean
-  /** '' for genspark (gsk login) and custom (user-supplied) */
+  /** '' for easyoffice (gsk login) and custom (user-supplied) */
   defaultBaseUrl: string
   /** absent = the provider does not generate images */
   imageProtocol?: AiImageProtocol
@@ -249,7 +257,7 @@ export interface AiMediaSettings {
 
 /** web/image search backends; Parallel and Keenable take a user key or run free and keyless */
 export type AiSearchProviderId =
-  | 'genspark'
+  | 'easyoffice'
   | 'serper'
   | 'serply'
   | 'searchapi'
@@ -269,7 +277,7 @@ export interface AiSearchProviderMeta {
 
 export interface AiSearchSettings {
   provider: AiSearchProviderId
-  providers: Record<Exclude<AiSearchProviderId, 'genspark'>, { apiKey: string }>
+  providers: Record<Exclude<AiSearchProviderId, 'easyoffice'>, { apiKey: string }>
 }
 
 export interface AiSettings {
@@ -281,10 +289,10 @@ export interface AiSettings {
   customEndpoint?: string | undefined
   /**
    * Provider for generate_image / analyze_media. Absent (pre-media settings
-   * files) means Genspark, i.e. the gsk login + gskToolsEnabled gate.
+   * files) means EasyOffice, i.e. the gsk login + gskToolsEnabled gate.
    */
   media?: AiMediaSettings | undefined
-  /** web/image search backend; absent means Genspark (gsk when signed in, then the free chain) */
+  /** web/image search backend; absent means EasyOffice (gsk when signed in, then the free chain) */
   search?: AiSearchSettings | undefined
   /**
    * Speech input: cloud transcription API or the local model catalog.
@@ -292,7 +300,7 @@ export interface AiSettings {
    */
   voice?: AiVoiceSettings | undefined
   /**
-   * Genspark cloud tools (web/image search via gsk, image generation, media
+   * EasyOffice cloud tools (web/image search via gsk, image generation, media
    * analysis). Default true; false makes tools skip the gsk backend entirely
    * (search falls back to free sources, gsk-only tools are unavailable).
    * Only meaningful while signed in — signed out, the gsk backend is
@@ -380,7 +388,7 @@ export interface AiStreamRequest {
 }
 
 /** Token usage a provider reported for one model turn. Both fields are best-effort:
- * some providers (and the Genspark proxy) never report usage, and consumers must
+ * some providers (and the EasyOffice proxy) never report usage, and consumers must
  * treat an absent figure as "unknown", never as zero. */
 export interface AiTokenUsage {
   inputTokens?: number

@@ -320,6 +320,10 @@ interface ExcelShellProps {
   readonly cellMode?: CellMode
   readonly emptyCsvNotice: boolean
   readonly onOpenWorkbook: () => void
+  /** Local OCR: pick an image/PDF, convert into a new workbook tab */
+  readonly onImportMediaWorkbook: () => void
+  /** Meeting-minutes flow: pick audio as a chat attachment and prefill the request */
+  readonly onMeetingMinutesAudio: () => void
   readonly onDismissEmptyCsvNotice: () => void
   /// Zoom of the active sheet in percent, echoed by the status-bar slider.
   readonly zoomPercent: number
@@ -599,6 +603,8 @@ export function ExcelShell({
   cellMode = 'ready',
   emptyCsvNotice,
   onOpenWorkbook,
+  onImportMediaWorkbook,
+  onMeetingMinutesAudio,
   onDismissEmptyCsvNotice,
   zoomPercent,
   statusBarFuncs,
@@ -797,7 +803,10 @@ export function ExcelShell({
       else if (protection.hasPassword) setProtectSheetMode('unprotect')
       else onCommand('sheet-unprotect')
     } else if (command === 'ai-open-panel') setIsCopilotOpen(true)
-    else if (command === 'ai-toggle-panel') setIsCopilotOpen((v) => !v)
+    else if (command === 'meeting-minutes') {
+      setIsCopilotOpen(true)
+      onMeetingMinutesAudio()
+    } else if (command === 'ai-toggle-panel') setIsCopilotOpen((v) => !v)
     else if (command === 'chart-element-title') setChartTextTarget('title')
     else if (command === 'chart-element-axis-cat') setChartTextTarget('axis-category')
     else if (command === 'chart-element-axis-val') setChartTextTarget('axis-value')
@@ -1108,6 +1117,7 @@ export function ExcelShell({
           onRefreshPivot={onRefreshPivot}
           onIsSelectionInPivot={onIsSelectionInPivot}
           onOpenWorkbook={onOpenWorkbook}
+          onImportMediaWorkbook={onImportMediaWorkbook}
           onCommand={dispatchCommand}
           onAiRun={(nextPrompt) => {
             setIsCopilotOpen(true)
@@ -2118,6 +2128,7 @@ function Ribbon({
   onRefreshPivot,
   onIsSelectionInPivot,
   onOpenWorkbook,
+  onImportMediaWorkbook,
 }: {
   readonly activeTab: RibbonTab
   readonly selectionFormat: SelectionFormat | null
@@ -2157,6 +2168,7 @@ function Ribbon({
   readonly onRefreshPivot: () => string | null
   readonly onIsSelectionInPivot: () => boolean
   readonly onOpenWorkbook: () => void
+  readonly onImportMediaWorkbook: () => void
 }): React.JSX.Element {
   const { t, lang } = useI18n()
   /** re-render key so the bar-visibility button reflects the new state */
@@ -3830,6 +3842,20 @@ function Ribbon({
             <strong>{t('aiAnalyzeBtn')}</strong>
           </span>
         </button>
+        <RibbonButton
+          large
+          label={t('aiImportMediaBtn')}
+          detail={t('aiImportMediaDetail')}
+          symbol="🖼"
+          onClick={onImportMediaWorkbook}
+        />
+        <RibbonButton
+          large
+          label={t('aiMeetingBtn')}
+          detail={t('aiMeetingDetail')}
+          symbol="🎙"
+          onClick={() => onCommand('meeting-minutes')}
+        />
       </RibbonGroup>
       <RibbonGroup label={t('appGroupClipboard')}>
         <button

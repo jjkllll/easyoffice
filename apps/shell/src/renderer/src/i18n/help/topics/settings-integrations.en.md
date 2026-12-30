@@ -47,11 +47,11 @@ Settings can register EasyOffice as the handler for .docx / .xlsx / .pptx / .pdf
 - Help ▸ Third-party notices: the full OSS license inventory shipped with the app.
 - Help ▸ Check for updates: triggers a manual check; a newer version prompts to install.
 
-## Genspark sign-in
+## EasyOffice sign-in
 
 - The sign-in entry (settings or the cloud project list) uses a **device-code** flow: EasyOffice shows a code and opens the browser login; it continues automatically once done.
-- Sign-in is used only for: the cloud project list and Genspark's hosted models. Without it, every local feature and custom models keep working.
-- Signing out asks for confirmation first, then signs out every Genspark-backed AI feature (cloud projects and hosted models); local features keep working.
+- Sign-in is used only for: the cloud project list and EasyOffice's hosted models. Without it, every local feature and custom models keep working.
+- Signing out asks for confirmation first, then signs out every EasyOffice-backed AI feature (cloud projects and hosted models); local features keep working.
 
 ## MCP integration (for advanced users / AI clients)
 

@@ -13,6 +13,7 @@ import {
   type ServiceAuthResult,
   type ServiceAuthSnapshot,
 } from '../shared/service-auth-api'
+import { refreshServerAiModels } from './server-ai-models'
 
 const REQUEST_TIMEOUT_MS = 15_000
 
@@ -101,6 +102,7 @@ async function authenticate(
       return { ok: false, message: '登录响应缺少会话令牌' }
     const user = asAccount(data.user)
     storeServiceSessionToken(data.token)
+    await refreshServerAiModels({ force: true })
     return {
       ok: true,
       message: mode === 'register' ? '注册成功，已自动登录' : '登录成功',
@@ -111,8 +113,104 @@ async function authenticate(
   }
 }
 
+export async function requestServicePasswordReset(emailInput: unknown): Promise<ServiceAuthResult> {
+  const email = typeof emailInput === 'string' ? emailInput.trim() : ''
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, message: '请输入正确的邮箱地址' }
+  }
+  const url = apiUrl('/api/auth/password-reset/request')
+  if (!url) return { ok: false, message: '服务地址未配置，无法发送验证码' }
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    })
+    if (!res.ok) return { ok: false, message: await readError(res) }
+    const data = (await res.json().catch(() => ({}))) as { ttlMin?: unknown; devCode?: unknown }
+    const ttlMin = typeof data.ttlMin === 'number' ? data.ttlMin : 10
+    const dev =
+      typeof data.devCode === 'string' && data.devCode ? `（开发验证码：${data.devCode}）` : ''
+    return {
+      ok: true,
+      message: `如果该邮箱已注册，4 位验证码已发送（${ttlMin} 分钟内有效）${dev}`,
+    }
+  } catch (err) {
+    return { ok: false, message: `请求失败：${String((err as Error)?.message ?? err)}` }
+  }
+}
+
+export async function verifyServicePasswordReset(
+  emailInput: unknown,
+  codeInput: unknown,
+): Promise<ServiceAuthResult> {
+  const email = typeof emailInput === 'string' ? emailInput.trim() : ''
+  const code = typeof codeInput === 'string' ? codeInput.trim() : ''
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, message: '请输入正确的邮箱地址' }
+  }
+  if (!/^\d{4}$/.test(code)) return { ok: false, message: '请输入 4 位验证码' }
+  const url = apiUrl('/api/auth/password-reset/verify')
+  if (!url) return { ok: false, message: '服务地址未配置，无法验证验证码' }
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, code }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    })
+    if (!res.ok) return { ok: false, message: await readError(res) }
+    return { ok: true, message: '验证码正确，请设置新密码' }
+  } catch (err) {
+    return { ok: false, message: `请求失败：${String((err as Error)?.message ?? err)}` }
+  }
+}
+
+export async function confirmServicePasswordReset(
+  emailInput: unknown,
+  codeInput: unknown,
+  passwordInput: unknown,
+): Promise<ServiceAuthResult> {
+  const email = typeof emailInput === 'string' ? emailInput.trim() : ''
+  const code = typeof codeInput === 'string' ? codeInput.trim() : ''
+  const password = typeof passwordInput === 'string' ? passwordInput : ''
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, message: '请输入正确的邮箱地址' }
+  }
+  if (!/^\d{4}$/.test(code)) return { ok: false, message: '请输入 4 位验证码' }
+  if (password.length < 6 || password.length > 128 || /\s/.test(password)) {
+    return { ok: false, message: '新密码需为 6~128 位且不能包含空格' }
+  }
+  const url = apiUrl('/api/auth/password-reset/confirm')
+  if (!url) return { ok: false, message: '服务地址未配置，无法重置密码' }
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, code, password, deviceId: deviceId() }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    })
+    if (!res.ok) return { ok: false, message: await readError(res) }
+    const data = (await res.json()) as { token?: unknown; user?: unknown }
+    if (typeof data.token !== 'string' || !data.token)
+      return { ok: false, message: '重置响应缺少会话令牌' }
+    const user = asAccount(data.user)
+    storeServiceSessionToken(data.token)
+    await refreshServerAiModels({ force: true })
+    return {
+      ok: true,
+      message: '密码已重置并已自动登录',
+      ...(user ? { user } : {}),
+    }
+  } catch (err) {
+    return { ok: false, message: `请求失败：${String((err as Error)?.message ?? err)}` }
+  }
+}
+
 export async function serviceAuthLogout(): Promise<ServiceAuthResult> {
   await logoutServiceSession()
+  await refreshServerAiModels()
   return { ok: true, message: '已退出登录' }
 }
 
@@ -125,4 +223,16 @@ export function initServiceAuth(): void {
     authenticate('register', email, password),
   )
   ipcMain.handle(SERVICE_AUTH_CHANNELS.logout, () => serviceAuthLogout())
+  ipcMain.handle(SERVICE_AUTH_CHANNELS.requestPasswordReset, (_event, email: unknown) =>
+    requestServicePasswordReset(email),
+  )
+  ipcMain.handle(
+    SERVICE_AUTH_CHANNELS.verifyPasswordReset,
+    (_event, email: unknown, code: unknown) => verifyServicePasswordReset(email, code),
+  )
+  ipcMain.handle(
+    SERVICE_AUTH_CHANNELS.confirmPasswordReset,
+    (_event, email: unknown, code: unknown, password: unknown) =>
+      confirmServicePasswordReset(email, code, password),
+  )
 }

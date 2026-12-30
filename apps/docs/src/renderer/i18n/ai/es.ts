@@ -126,7 +126,7 @@ export const es = {
   aiNetworkError:
     'Problema de red: no se pudo conectar con el servicio de IA. Comprueba tu conexión e inténtalo de nuevo',
   aiCreditsExhausted:
-    'Tus créditos de EasyOffice se han agotado. Recarga en genspark.ai/pricing e inténtalo de nuevo',
+    'Tus créditos de EasyOffice se han agotado. Recarga en easyoffice.top/pricing e inténtalo de nuevo',
   aiSumReadAttachment: 'Leer dato adjunto',
   aiSumImageAttachment: 'Imagen adjunta {name}',
   aiSumRead: 'Leer {name}',
@@ -216,4 +216,16 @@ export const es = {
   aiMindMapToggleLayout: 'Cambiar diseño',
   aiMindMapLayoutTopDown: 'Cambiar al diseño de arriba abajo',
   aiMindMapLayoutLeftRight: 'Cambiar al diseño de izquierda a derecha',
+  aiMeetingBtn: 'Meeting minutes',
+  aiMeetingTranscribing: 'Transcribing the recording locally…',
+  aiMeetingTranscribeFailed: 'Audio transcription failed; check the voice input model/settings',
+  aiMeetingOrganizing: 'Organising the minutes in chunks…',
+  aiMeetingDone: 'Minutes inserted into the current document',
+  aiMeetingDateLabel: 'Date',
+  aiMeetingAttendeesLabel: 'Attendees',
+  aiMeetingSpeakersLabel: 'Speakers',
+  aiMeetingTopics: 'Topics and discussion',
+  aiMeetingDecisions: 'Decisions',
+  aiMeetingActions: 'Action items',
+  aiMeetingUncertainties: 'Open items',
 } satisfies Record<keyof typeof zh, string>

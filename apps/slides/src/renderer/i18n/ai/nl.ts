@@ -118,7 +118,7 @@ export const nl = {
   aiErrNetwork:
     'Netwerkprobleem: kan de AI-service niet bereiken. Controleer je verbinding en probeer het opnieuw',
   aiCreditsExhausted:
-    'Je EasyOffice-credits zijn op. Waardeer op via genspark.ai/pricing en probeer het opnieuw',
+    'Je EasyOffice-credits zijn op. Waardeer op via easyoffice.top/pricing en probeer het opnieuw',
   aiErrRequestFailed: 'Verzenden van verzoek mislukt: {msg}',
   aiErrGenerateFailed: 'Genereren mislukt',
   aiErrRegenFailed: 'Dia opnieuw genereren mislukt',

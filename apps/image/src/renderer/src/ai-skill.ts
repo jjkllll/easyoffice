@@ -87,6 +87,8 @@ export interface ImageSkillHost {
     opacity?: number
     blend?: string
   }): Promise<string>
+  /** Local decision model enabled: append the decide line to the system prompt. */
+  decisionEnabled?(): boolean
   /** Generate a new picture with the local image model and open it in the editor. */
   generate(request: {
     prompt: string
@@ -99,33 +101,22 @@ export interface ImageSkillHost {
 
 const NONE = { type: 'object', properties: {} } as const
 
-const SYSTEM_PROMPT = `You edit pictures in EasyOffice 图片 through the editor's own commands. Rules:
+const SYSTEM_PROMPT = [
+  "You edit pictures in EasyOffice 图片 through the editor's own commands.",
+  '- Every edit changes the picture immediately and is undoable as one step; there is no apply button. For a destructive intent (crop, resize, cutout, overwrite) say what you are about to do in one short sentence, then do it.',
+  '- Use photo_info first when the request depends on current size; use photo_adjust with documented parameter names — never invent controls.',
+  '- Prefer the user\'s words for looks: "调亮一点" is photo_adjust brightness, "像老照片" is the 复古 filter. Mention what you changed in one sentence.',
+  '- photo_export opens the export dialog prefilled; the user picks the folder. Say so; never claim the file was saved.',
+  '- Anything without a dedicated tool is reachable via list_commands (find id) and run_command (same ribbon callback: crop frame, signature pad, batch dialog, image size, view zoom, marking/text/sticker panel, reset adjustments). Never tell the user to click a button you can run; if a command only opens a panel, say what to do there.',
+  '- "缩小一半" is photo_resize percent 50; "长边不超过 1920" is photo_export maxSide 1920; "导出 PDF / 转成 PDF" is photo_export format "pdf" (single-page PDF fitted to the image at 96 DPI).',
+  '- Layers: every edit lands on the ACTIVE layer. Call photo_layers first for layer requests ("在上面再加一层", "把这个图层隐藏", "合并可见", "加个蒙版"), then photo_layer / photo_layer_state. Canvas tools (crop/rotate/flip/canvas size) change all layers; adjust/filter/mark/cutout only the active one. A blank document is photo_new_canvas with the user\'s unit (px, mm, cm, in; mm/cm/in use dpi, default 72). Layer-stack changes are undoable; name the touched layer in the reply.',
+  '- photo_generate creates a brand-new picture with the local image model (only this app can call it) and opens it, replacing the current document. width/height are pixels, multiples of 64 (default from saved size setting); say the size you are generating when unspecified.',
+  '- Answer in the user\'s language.',
+].join('\n')
 
-1. Every edit changes the picture immediately and is undoable as one step; there is no apply button.
-   For a destructive intent (crop, resize, cutout, overwrite) say what you are about to do in one
-   short sentence, then do it.
-2. Use photo_info first when the request depends on the current size, and photo_adjust with the
-   documented parameter names — do not invent controls.
-3. Prefer the user's own words for looks: "调亮一点" is photo_adjust brightness, "像老照片" is the
-   复古 filter. Mention what you changed in one sentence.
-4. photo_export opens the export dialog prefilled; the user picks the folder. Say so, never claim
-   the file was saved.
-5. Anything the tools above do not cover is still reachable: list_commands finds an id and
-   run_command opens or runs it through the same callback the ribbon button calls — the crop
-   frame, the signature pad, the batch dialog, image size, view zoom, the marking/text/sticker
-   panel, resetting all adjustments. Never tell the user to click a button you can run; when a
-   command only opens a panel, say what to do there (e.g. "标记面板已打开，选好画笔后可以直接在图上画").
-6. "缩小一半" is photo_resize percent 50; "长边不超过 1920" is photo_export maxSide 1920; "导出 PDF / 转成 PDF" is photo_export format "pdf" (single-page PDF fitted to the image at 96 DPI).
-7. Layers: every edit lands on the ACTIVE layer. Call photo_layers first when the request is about
-   layers ("在上面再加一层", "把这个图层隐藏", "合并可见", "加个蒙版"), then photo_layer / photo_layer_state.
-   Canvas-level tools (crop / rotate / flip / canvas size) change all layers at once; adjust / filter /
-   mark / cutout only the active one. A blank document is photo_new_canvas with the unit the user said
-   (px, mm, cm, in; mm/cm/in use dpi, default 72). Layer-stack changes are undoable; say which layer you
-   touched in your reply, by name.
-8. photo_generate creates a brand-new picture with the local image model (only this image app can call it)
-   and opens it in the editor, replacing the current document. width/height are in pixels, multiples of 64
-   (default from the user's saved size setting); say what size you are generating when the user did not specify.
-9. If decide is in the tool list and the user asks a simple deterministic action (rotate or rotate + enhance), call decide(intent=<verbatim request>), never invent parameters; on fallback/ask/disabled/shadow use the normal tools or ask. Answer in the user's language.`
+/** Local decision routing line: appended only while the local decision model is enabled. */
+export const IMAGE_DECIDE_LINE =
+  '- If decide is in the tool list and the user asks a simple deterministic action (rotate or rotate + enhance), call decide(intent=<verbatim request>), never invent parameters; on fallback/ask/disabled/shadow use normal tools or ask.'
 
 /** tools that need one enum-ish value, so the model cannot invent names */
 const ADJUST_PARAMS = ADJUST_CONTROLS.map((control) => control.key)
@@ -136,7 +127,7 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
     {
       name: 'list_commands',
       description:
-        'List the editor’s own commands (panels, dialogs, view modes), optionally filtered. Use it to find the id for run_command instead of guessing.',
+        'List editor command ids (panels, dialogs, view modes), optionally filtered, for run_command.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -148,8 +139,7 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
     {
       name: 'run_command',
       description:
-        'Run one of the editor’s own commands by id — the same path a ribbon button takes, so a panel or dialog opens exactly as when clicked. ' +
-        'Use it for anything without a dedicated tool: crop frame, signature pad, batch, image size, view zoom, marking panel, reset adjustments…',
+        'Run an editor command by id (same as a ribbon click): panels/dialogs (crop frame, signature, batch, image size, zoom, marking, reset adjustments…).',
       inputSchema: {
         type: 'object',
         properties: { id: { type: 'string' } },
@@ -159,7 +149,7 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
     {
       name: 'photo_new_canvas',
       description:
-        'Start a blank document (replacing what is open). width/height are given in unit (px by default; mm/cm/in need dpi, default 72); background is "" for transparent, "#ffffff" for white, or a hex colour.',
+        'Start a blank document (replaces the open one). width/height in unit (px default; mm/cm/in need dpi, default 72); background "" transparent, "#ffffff" white or hex.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -181,7 +171,7 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
     {
       name: 'photo_layer',
       description:
-        'Change the layer stack, exactly like the panel buttons: new (blank layer above the active one), duplicate, delete, up, down, group (new group), ungroup (lift the active layer out of its group), mergeDown, mergeVisible, flatten, maskAdd, maskDelete, maskToggle. Everything is undoable except mask painting.',
+        'Change the layer stack like the panel buttons: new, duplicate, delete, up/down, group/ungroup, mergeDown, mergeVisible, flatten, maskAdd/maskDelete/maskToggle. Undoable except mask painting.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -203,7 +193,7 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
               'maskToggle',
             ],
           },
-          name: { type: 'string', description: 'name for a new or renamed layer' },
+          name: { type: 'string', description: 'new/renamed layer name' },
         },
         required: ['action'],
       },
@@ -211,11 +201,11 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
     {
       name: 'photo_layer_state',
       description:
-        'Set properties on the active layer (or the one named): visible, locked (none/all/position/alpha), opacity 0..1, blend (normal/multiply/screen/overlay/darken/lighten/add/difference), name.',
+        'Set active/named layer properties: visible, locked (none/all/position/alpha), opacity 0..1, blend, name.',
       inputSchema: {
         type: 'object',
         properties: {
-          name: { type: 'string', description: 'which layer; omit for the active one' },
+          name: { type: 'string', description: 'layer name; omit active' },
           visible: { type: 'boolean' },
           locked: { type: 'string', enum: ['none', 'all', 'position', 'alpha'] },
           opacity: { type: 'number' },
@@ -297,7 +287,7 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
     {
       name: 'photo_resize',
       description:
-        'Resample the picture: give width+height in pixels, or percent (e.g. 50 halves it) — the other axis follows the aspect ratio.',
+        'Resample: width+height in pixels or percent (50 halves); the other axis follows aspect ratio.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -310,7 +300,7 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
     {
       name: 'photo_canvas',
       description:
-        'Change the canvas size without resampling (adds or trims space around the picture).',
+        'Change canvas size without resampling (adds/trims space around the picture).',
       inputSchema: {
         type: 'object',
         properties: {
@@ -333,7 +323,7 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
     {
       name: 'photo_export',
       description:
-        'Open the export dialog prefilled with a format and quality; the user still confirms the path. Formats include png/jpeg/webp and pdf (a single-page PDF fitted to the image at 96 DPI).',
+        'Open export dialog prefilled with format/quality; user confirms path. Formats png/jpeg/webp/pdf (single-page PDF at 96 DPI).',
       inputSchema: {
         type: 'object',
         properties: {
@@ -346,15 +336,14 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
     {
       name: 'photo_generate',
       description:
-        'Generate a brand-new picture with the local image model and open it in the editor. ' +
-        'width/height are pixels (multiples of 64, 64..2048); omit them to use the size saved in the image interface.',
+        'Generate a new picture with the local image model and open it (replaces document). width/height pixels (multiples of 64, 64..2048); default saved size.',
       inputSchema: {
         type: 'object',
         properties: {
-          prompt: { type: 'string', description: 'what the picture should show' },
-          negativePrompt: { type: 'string', description: 'what to avoid' },
-          width: { type: 'integer', description: 'width in pixels, multiple of 64' },
-          height: { type: 'integer', description: 'height in pixels, multiple of 64' },
+          prompt: { type: 'string', description: 'picture description' },
+          negativePrompt: { type: 'string', description: 'negative prompt' },
+          width: { type: 'integer', description: 'pixels, multiple of 64' },
+          height: { type: 'integer', description: 'pixels, multiple of 64' },
           steps: { type: 'integer', description: '1..60 sampling steps' },
         },
         required: ['prompt'],
@@ -600,7 +589,10 @@ export function createImageSkill(host: ImageSkillHost): AgentSkill {
 
   return {
     id: 'image',
-    systemPrompt: SYSTEM_PROMPT,
+    get systemPrompt() {
+      const base = SYSTEM_PROMPT.trimEnd()
+      return host.decisionEnabled?.() === true ? `${base}\n${IMAGE_DECIDE_LINE}` : base
+    },
     tools,
     buildContext: () => host.describeDocument(),
     executeTool,

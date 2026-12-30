@@ -123,7 +123,7 @@ const commandcodeLogo = (
 const LOGOS: Record<AiProviderId, ReactNode> = {
   // Legacy upstream provider id; EasyOffice is BYOK-only and uses the generic
   // fallback mark instead of the upstream brand logo.
-  genspark: null,
+  easyoffice: null,
   codex: (
     <svg
       viewBox="0 0 24 24"

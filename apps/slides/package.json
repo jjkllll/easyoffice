@@ -20,6 +20,7 @@
   "devDependencies": {
     "@easyoffice/agent-core": "*",
     "@easyoffice/ai-provider": "*",
+    "@easyoffice/local-models": "*",
     "@easyoffice/ai-search": "*",
     "@easyoffice/file-parse": "*",
     "@easyoffice/i18n": "*",

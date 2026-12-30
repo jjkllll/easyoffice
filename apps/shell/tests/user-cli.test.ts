@@ -126,6 +126,23 @@ describe('the ai: channels', () => {
     expect(out).toEqual([{ name: 'batch-pdf', description: 'd', relevant: true }])
   })
 
+  it('passes skill invocation flags to the assistant catalog', async () => {
+    usable.mockResolvedValueOnce([
+      {
+        name: 'restricted',
+        description: 'd',
+        path: '/app/userData/skills/restricted/SKILL.md',
+        relevance: { relevant: false, matched: [] },
+        modelInvocable: false,
+        userInvocable: false,
+      },
+    ])
+    const out = (await invoke('ai:skills-list')) as Array<Record<string, unknown>>
+    expect(out).toEqual([
+      { name: 'restricted', description: 'd', relevant: false, modelInvocable: false, userInvocable: false },
+    ])
+  })
+
   it('resolves skill text by name against the installed list, never a path', async () => {
     const body = (await invoke('ai:skill-text', 'batch-pdf')) as string
     expect(body).toBe('the body')

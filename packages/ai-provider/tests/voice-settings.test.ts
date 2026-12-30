@@ -14,18 +14,18 @@ import { sanitizeAiSettings } from '../src/ai-settings-guard'
 import { defaultAiSettings, resolveAiSettings } from '../src/providers'
 
 describe('voice settings defaults', () => {
-  it('starts disabled, cloud, cloud-follow, sentence mode', () => {
+  it('starts enabled with the bundled local model and live-dictation inputs on', () => {
     const voice = defaultAiVoiceSettings()
-    expect(voice.enabled).toBe(false)
-    expect(voice.engine).toBe('cloud')
+    expect(voice.version).toBe(2)
+    expect(voice.enabled).toBe(true)
+    expect(voice.engine).toBe('local')
     expect(voice.cloud.provider).toBe('follow')
-    expect(voice.input.mode).toBe('whole')
-    expect(voice.input.autoStart).toBe(false)
-    expect(voice.input.continuous).toBe(false)
+    expect(voice.input.mode).toBe('streaming')
+    expect(voice.input.autoStart).toBe(true)
+    expect(voice.input.continuous).toBe(true)
     expect(voice.input.idleSleepMin).toBe(3)
-    // sentence auto-send is opt-in: the transcript waits in the composer by default
-    expect(voice.input.autoCommit).toBe(false)
-    expect(voice.local.modelId).toBe('')
+    expect(voice.input.autoCommit).toBe(true)
+    expect(voice.local.modelId).toBe(DEFAULT_VOICE_MODEL_ID)
   })
 
   it('fills every field from nothing', () => {
@@ -35,8 +35,47 @@ describe('voice settings defaults', () => {
 
   it('is part of the resolved AI settings even for a pre-voice file', () => {
     const resolved = resolveAiSettings({ provider: 'openai', providers: {} }, defaultAiSettings())
-    expect(resolved.voice?.engine).toBe('cloud')
-    expect(resolved.voice?.enabled).toBe(false)
+    expect(resolved.voice?.engine).toBe('local')
+    expect(resolved.voice?.enabled).toBe(true)
+  })
+
+  it('migrates old factory defaults once but keeps explicit v2 choices', () => {
+    const legacy = normalizeAiVoiceSettings({
+      enabled: false,
+      engine: 'cloud',
+      local: { modelId: '' },
+      input: { mode: 'whole', autoStart: false, continuous: false, autoCommit: false },
+    })
+    expect(legacy).toMatchObject({
+      version: 2,
+      enabled: true,
+      engine: 'local',
+      local: { modelId: DEFAULT_VOICE_MODEL_ID },
+      input: {
+        mode: 'streaming',
+        autoStart: true,
+        continuous: true,
+        autoCommit: true,
+      },
+    })
+    const explicit = normalizeAiVoiceSettings({
+      version: 2,
+      enabled: false,
+      engine: 'cloud',
+      local: { modelId: '' },
+      input: { mode: 'whole', autoStart: false, continuous: false, autoCommit: false },
+    })
+    expect(explicit).toMatchObject({
+      enabled: false,
+      engine: 'cloud',
+      local: { modelId: '' },
+      input: {
+        mode: 'whole',
+        autoStart: false,
+        continuous: false,
+        autoCommit: false,
+      },
+    })
   })
 })
 
@@ -64,7 +103,12 @@ describe('voice settings normalization', () => {
   })
 
   it('drops a model id that is not in the catalog', () => {
-    expect(normalizeAiVoiceSettings({ local: { modelId: 'made-up' } }).local.modelId).toBe('')
+    expect(normalizeAiVoiceSettings({ local: { modelId: 'made-up' } }).local.modelId).toBe(
+      DEFAULT_VOICE_MODEL_ID,
+    )
+    expect(
+      normalizeAiVoiceSettings({ version: 2, local: { modelId: 'made-up' } }).local.modelId,
+    ).toBe('')
     expect(
       normalizeAiVoiceSettings({ local: { modelId: DEFAULT_VOICE_MODEL_ID } }).local.modelId,
     ).toBe(DEFAULT_VOICE_MODEL_ID)
@@ -79,8 +123,8 @@ describe('voice settings normalization', () => {
 
   it('rejects unknown enums', () => {
     const voice = normalizeAiVoiceSettings({ engine: 'quantum', input: { mode: 'telepathy' } })
-    expect(voice.engine).toBe('cloud')
-    expect(voice.input.mode).toBe('whole')
+    expect(voice.engine).toBe('local')
+    expect(voice.input.mode).toBe('streaming')
   })
 
   it('migrates the retired sentence mode to live dictation', () => {
@@ -97,7 +141,7 @@ describe('voice settings normalization', () => {
     expect(
       normalizeAiVoiceSettings({ input: { autoStart: 1, continuous: 'yes', idleSleepMin: -1 } })
         .input,
-    ).toMatchObject({ autoStart: false, continuous: false, idleSleepMin: 0 })
+    ).toMatchObject({ autoStart: true, continuous: true, idleSleepMin: 0 })
   })
 
   it('keeps the auto-send switch a plain boolean and drops retired fields', () => {
@@ -118,7 +162,7 @@ describe('voice settings sanitizer', () => {
   it('normalizes a hand-crafted payload instead of widening a field', () => {
     const sanitized = sanitizeAiSettings({
       ...defaultAiSettings(),
-      voice: { enabled: true, engine: 'local', local: { threads: 1e9, modelId: 'x' } },
+      voice: { version: 2, enabled: true, engine: 'local', local: { threads: 1e9, modelId: 'x' } },
     })
     expect(sanitized?.voice?.local.threads).toBe(8)
     expect(sanitized?.voice?.local.modelId).toBe('')

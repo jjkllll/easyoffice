@@ -18,7 +18,7 @@ export function searchOptionsFromSettings(settings: AiSettings): SearchOptions {
   const provider = activeSearchProvider(settings)
   // legacy stored id only: the hosted backend is gone, so it maps to the
   // keyless default. Kept as a guard so the record index below stays typed.
-  if (provider === 'genspark') return { useGsk: false, parallelKey: '', prefer: 'parallel' }
+  if (provider === 'easyoffice') return { useGsk: false, parallelKey: '', prefer: 'parallel' }
   const key = settings.search!.providers?.[provider]?.apiKey?.trim() ?? ''
   if (provider === 'parallel') return { useGsk: false, parallelKey: key, prefer: 'parallel' }
   if (provider === 'serply') return { useGsk: false, serplyKey: key, prefer: 'serply' }
@@ -44,7 +44,7 @@ export async function testSearchProvider(
   provider: AiSearchProviderId,
   apiKey: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  if (provider === 'genspark') return { ok: true }
+  if (provider === 'easyoffice') return { ok: true }
   apiKey = apiKey.trim()
   if (!apiKey && provider !== 'parallel' && provider !== 'keenable')
     return { ok: false, error: 'API key is empty' }

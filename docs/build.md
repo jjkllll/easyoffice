@@ -44,8 +44,19 @@ it first:
 
 - `apps/shell/release/win-unpacked/resources/`: `app.asar`, `modules/` (the six
   editors), `native/` (xlsx sidecar, clipboard helper), `ocr/`, `wasm/`, `cli/`.
+- Runtime environments: `llama/`, `sd/`, `onnx/`, `voice-runtime/`.
+- Bundled default models: `models/matting/u2netp.onnx` and
+  `models/voice/paraformer-stream-zh-en/` (see
+  [docs/bundled-models-design.md](bundled-models-design.md)). Stage them before
+  packaging with `node tools/stage-bundled-models.mjs`; electron-builder checks
+  the pinned manifest and fails the build if they are missing or changed.
+- Windows native runtime DLLs: `win-runtime/` (MSVC C/C++ runtime +
+  `vulkan-1.dll`, see
+  [docs/windows-native-runtime-design.md](windows-native-runtime-design.md)).
+  Stage them on Windows with `node tools/stage-windows-runtime-deps.mjs`.
 - No `gsk/` (the upstream hosted-AI client is not shipped) and no
   `app-update.yml` unless `EASYOFFICE_UPDATE_URL` is set (see docs/updates.md).
+
 ## End-to-end tests
 
 The Playwright suite launches the built shell with the dev Electron binary, so
@@ -75,6 +86,7 @@ Known offline-dependent failure: `settings-media-search` expects the pane's
 "Test connection" to report "Enter an API key" within 15s. With the keyless
 Parallel default the pane first performs a real network probe, so on a host
 without outbound access every block stays at "Testing…" past that window.
+
 ## Runnable copies
 
 - Installer: `apps/shell/release/EasyOffice Setup <version>.exe`

@@ -11,6 +11,10 @@ const state = {
   freeTokens: { item: null, loading: false },
   features: { item: null, cosConfigured: false },
   localModels: { item: null },
+  home: { downloads: [], videos: [] },
+  automation: { llm: null, jobs: [], runs: [] },
+  apiModels: { item: null },
+  fileBed: { item: null, uploading: false },
   data: { collections: [], collection: '', table: '', label: '', page: 1, q: '' },
   detailUserId: null,
 }
@@ -1468,6 +1472,7 @@ async function loadFeatures() {
     const data = await api('/api/admin/feature-settings')
     state.features.item = data.item
     state.features.cosConfigured = data.cosConfigured === true
+    $('#feat-cloud-files-enabled').checked = data.item.cloudFilesEnabled !== false
     $('#feat-free-mb').value = String(Math.round(data.item.freeStorageBytes / 1048576))
     $('#feat-upload-mb').value = String(Math.round(data.item.uploadMaxBytes / 1048576))
     $('#feat-cos-state').textContent = data.cosConfigured
@@ -1504,6 +1509,7 @@ async function saveFeatures() {
       body: {
         freeStorageBytes: Math.round(freeMb * 1048576),
         uploadMaxBytes: Math.round(uploadMb * 1048576),
+        cloudFilesEnabled: $('#feat-cloud-files-enabled').checked,
       },
     })
     state.features.item = data.item
@@ -1664,6 +1670,35 @@ function renderLocalModelsEditor(item) {
     })
     root.append(card)
   }
+
+  const runtimeCard = document.createElement('div')
+  runtimeCard.className = 'card form-card lm-card'
+  const runtimeHead = document.createElement('div')
+  runtimeHead.className = 'panel-head'
+  const runtimeTitle = document.createElement('h3')
+  runtimeTitle.textContent = '运行时包配置（JSON）'
+  runtimeHead.append(runtimeTitle)
+  runtimeCard.append(runtimeHead)
+  const runtimeNote = document.createElement('p')
+  runtimeNote.className = 'muted small-note'
+  runtimeNote.textContent =
+    '管理 NVIDIA CUDA 运行库及各平台运行时包的下载地址、SHA-256、大小和架构范围（minSm/maxSm）；保存后客户端下次更新模型列表时生效。'
+  runtimeCard.append(runtimeNote)
+  const runtimeArea = document.createElement('textarea')
+  runtimeArea.id = 'local-models-runtimes-json'
+  runtimeArea.className = 'lm-runtimes-json'
+  runtimeArea.rows = 18
+  runtimeArea.spellcheck = false
+  runtimeArea.value = JSON.stringify(item.runtimes ?? {}, null, 2)
+  runtimeArea.addEventListener('input', () => {
+    try {
+      item.runtimes = JSON.parse(runtimeArea.value)
+    } catch {
+      // keep the last valid value; save reports invalid JSON
+    }
+  })
+  runtimeCard.append(runtimeArea)
+  root.append(runtimeCard)
 }
 
 async function loadLocalModels() {
@@ -1678,8 +1713,10 @@ async function loadLocalModels() {
       decision: catalog.decision ?? [],
       voice: catalog.voice ?? [],
       image: catalog.image ?? [],
+      runtimes: catalog.runtimes ?? {},
     }
-    $('#local-models-meta').textContent = `${localModelCounts(state.localModels.item)} · 更新于 ${data.item.updatedAt}`
+    $('#local-models-meta').textContent =
+      `${localModelCounts(state.localModels.item)} · 更新于 ${data.item.updatedAt}`
     renderLocalModelsEditor(state.localModels.item)
   } catch (err) {
     if (err.status !== 401) toast(err.message, true)
@@ -1689,10 +1726,20 @@ async function loadLocalModels() {
 async function saveLocalModels() {
   if (!state.localModels.item) return
   if (!window.confirm('确定保存并发布？客户端下次「模型列表更新」时生效。')) return
+  const runtimeArea = $('#local-models-runtimes-json')
+  let runtimes = state.localModels.item.runtimes
+  if (runtimeArea) {
+    try {
+      runtimes = JSON.parse(runtimeArea.value)
+    } catch {
+      toast('运行时包配置不是合法 JSON', true)
+      return
+    }
+  }
   const button = $('#local-models-save-btn')
   button.disabled = true
   try {
-    const body = { ...state.localModels.item }
+    const body = { ...state.localModels.item, runtimes }
     const data = await api('/api/admin/local-models/catalog', { method: 'PUT', body })
     const { updatedAt, updatedBy, _id, ...catalog } = data.item
     void updatedAt
@@ -1703,12 +1750,1173 @@ async function saveLocalModels() {
       decision: catalog.decision ?? [],
       voice: catalog.voice ?? [],
       image: catalog.image ?? [],
+      runtimes: catalog.runtimes ?? {},
     }
-    $('#local-models-meta').textContent = `${localModelCounts(state.localModels.item)} · 更新于 ${data.item.updatedAt}`
+    $('#local-models-meta').textContent =
+      `${localModelCounts(state.localModels.item)} · 更新于 ${data.item.updatedAt}`
     renderLocalModelsEditor(state.localModels.item)
     toast('本地模型列表已保存')
   } catch (err) {
     if (err.status !== 401) toast(err.message, true)
+  } finally {
+    button.disabled = false
+  }
+}
+
+// ---------- 主页管理 ----------
+
+function renderHomeEditor(kind) {
+  const root = $(kind === 'downloads' ? '#home-downloads-editor' : '#home-videos-editor')
+  root.innerHTML = ''
+  const list = state.home[kind]
+  if (list.length === 0) {
+    const empty = document.createElement('p')
+    empty.className = 'muted small-note'
+    empty.textContent = kind === 'downloads' ? '暂无下载项' : '暂无视频'
+    root.append(empty)
+    return
+  }
+  list.forEach((entry, index) => {
+    const row = document.createElement('div')
+    row.className = 'hm-row'
+    const grid = document.createElement('div')
+    grid.className = 'hm-grid'
+    const name = document.createElement('label')
+    name.className = 'hm-field'
+    name.textContent = '名称'
+    const nameInput = document.createElement('input')
+    nameInput.type = 'text'
+    nameInput.value = entry.name
+    nameInput.placeholder = kind === 'downloads' ? '例如 Windows 版' : '例如 使用简介'
+    nameInput.addEventListener('input', () => {
+      entry.name = nameInput.value
+    })
+    name.append(nameInput)
+    const url = document.createElement('label')
+    url.className = 'hm-field'
+    url.textContent = kind === 'downloads' ? '下载地址' : 'Bilibili 视频链接 / BV 号'
+    const urlInput = document.createElement('input')
+    urlInput.type = 'text'
+    urlInput.value = entry.url
+    urlInput.placeholder =
+      kind === 'downloads' ? 'https://...' : 'https://www.bilibili.com/video/BV...'
+    urlInput.addEventListener('input', () => {
+      entry.url = urlInput.value
+    })
+    url.append(urlInput)
+    const del = document.createElement('button')
+    del.type = 'button'
+    del.className = 'btn secondary small'
+    del.textContent = '删除'
+    del.addEventListener('click', () => {
+      if (
+        !window.confirm(
+          `删除${kind === 'downloads' ? '下载项' : '视频'}「${entry.name || '未命名'}」？`,
+        )
+      )
+        return
+      list.splice(index, 1)
+      renderHomeEditor(kind)
+    })
+    grid.append(name, url, del)
+    row.append(grid)
+    root.append(row)
+  })
+}
+
+function renderHomeEditors() {
+  renderHomeEditor('downloads')
+  renderHomeEditor('videos')
+}
+
+function setHomeMeta(item) {
+  $('#home-meta').textContent = item && item.updatedAt ? `更新于 ${item.updatedAt}` : ''
+}
+
+function addHomeItem(kind) {
+  state.home[kind].push({ id: '', name: '', url: '' })
+  renderHomeEditor(kind)
+}
+
+async function loadHomeContent() {
+  try {
+    const data = await api('/api/admin/home-content')
+    state.home = {
+      downloads: data.item.downloads ?? [],
+      videos: data.item.videos ?? [],
+    }
+    renderHomeEditors()
+    setHomeMeta(data.item)
+  } catch (err) {
+    if (err.status !== 401) toast(err.message, true)
+  }
+}
+
+async function saveHomeContent() {
+  for (const [kind, label] of [
+    ['downloads', '版本与下载'],
+    ['videos', '视频'],
+  ]) {
+    for (const [i, entry] of state.home[kind].entries()) {
+      if (!entry.name.trim() || !entry.url.trim()) {
+        toast(`${label}第 ${i + 1} 项的名称和地址都不能为空`, true)
+        return
+      }
+    }
+  }
+  const button = $('#home-save-btn')
+  button.disabled = true
+  try {
+    const data = await api('/api/admin/home-content', {
+      method: 'PUT',
+      body: {
+        downloads: state.home.downloads.map(({ name, url }) => ({ name, url })),
+        videos: state.home.videos.map(({ name, url }) => ({ name, url })),
+      },
+    })
+    state.home = {
+      downloads: data.item.downloads ?? [],
+      videos: data.item.videos ?? [],
+    }
+    renderHomeEditors()
+    setHomeMeta(data.item)
+    toast('主页内容已保存')
+  } catch (err) {
+    if (err.status !== 401) toast(err.message, true)
+  } finally {
+    button.disabled = false
+  }
+}
+
+// ---------- 自动运行 ----------
+
+const AUTO_JOB_ID = 'free-tokens-refresh'
+
+function fmtAutoTime(value) {
+  if (!value) return '—'
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return '—'
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+const AUTO_PROVIDER_STATUS = {
+  updated: '已更新',
+  unchanged: '无变化',
+  skipped: '跳过',
+  failed: '失败',
+}
+
+function renderAutomationRuns() {
+  const root = $('#auto-runs')
+  root.innerHTML = ''
+  const runs = state.automation.runs || []
+  if (runs.length === 0) {
+    const empty = document.createElement('p')
+    empty.className = 'muted small-note'
+    empty.textContent = '还没有运行记录'
+    root.append(empty)
+    return
+  }
+  const head = document.createElement('h4')
+  head.textContent = `最近运行（${runs.length}）`
+  root.append(head)
+  for (const run of runs) {
+    const box = document.createElement('div')
+    box.className = 'auto-run'
+    const line = document.createElement('div')
+    line.className = 'auto-run-head'
+    const time = document.createElement('span')
+    time.className = 'muted small-note'
+    time.textContent = `${fmtAutoTime(run.startedAt)} · ${run.trigger === 'schedule' ? '定时' : '手动'}`
+    const status = document.createElement('span')
+    status.className = `badge ${run.status === 'ok' ? 'ok' : 'danger'}`
+    status.textContent = run.status === 'ok' ? '成功' : '失败'
+    line.append(time, status)
+    box.append(line)
+    const msg = document.createElement('p')
+    msg.className = 'auto-run-msg'
+    msg.textContent = run.message || '—'
+    box.append(msg)
+    for (const provider of run.providers || []) {
+      const row = document.createElement('div')
+      row.className = 'auto-provider'
+      const name = document.createElement('span')
+      name.className = 'auto-provider-name'
+      name.textContent = provider.name || provider.id
+      const st = document.createElement('span')
+      st.className =
+        `badge ${provider.status === 'updated' ? 'ok' : provider.status === 'failed' ? 'danger' : ''}`.trim()
+      st.textContent = AUTO_PROVIDER_STATUS[provider.status] || provider.status
+      row.append(name, st)
+      if (provider.status === 'updated') {
+        const diff = document.createElement('div')
+        diff.className = 'auto-models'
+        diff.textContent = `旧：${(provider.before || []).join(', ') || '（空）'} → 新：${(provider.after || []).join(', ') || '（空）'}`
+        row.append(diff)
+      }
+      if (provider.reason) {
+        const reason = document.createElement('div')
+        reason.className = 'auto-reason muted small-note'
+        reason.textContent = provider.reason
+        row.append(reason)
+      }
+      box.append(row)
+    }
+    root.append(box)
+  }
+}
+
+function applyAutomationStatus(data) {
+  state.automation.llm = data.llm || null
+  state.automation.jobs = data.jobs || []
+  state.automation.runs = data.runs || []
+  const llm = state.automation.llm
+  if (llm) {
+    $('#auto-llm-base').value = llm.baseUrl || ''
+    $('#auto-llm-model').value = llm.model || ''
+    $('#auto-llm-state').textContent = llm.hasKey
+      ? `已保存 API Key（${llm.keyHint || '已隐藏'}）`
+      : '尚未保存 API Key'
+    $('#auto-meta').textContent = llm.updatedAt ? `LLM 更新于 ${fmtAutoTime(llm.updatedAt)}` : ''
+  }
+  const job = state.automation.jobs.find((item) => item.id === AUTO_JOB_ID)
+  if (job) {
+    $('#auto-job-enabled').checked = job.enabled === true
+    $('#auto-job-time').value = job.time || '03:00'
+    $('#auto-job-days').value = String(job.intervalDays || 1)
+    const parts = []
+    if (job.running) parts.push('正在运行中…')
+    if (job.nextRunAt) parts.push(`下次运行：${fmtAutoTime(job.nextRunAt)}`)
+    if (job.lastRunAt) {
+      const statusText =
+        job.lastStatus === 'ok' ? '成功' : job.lastStatus === 'error' ? '失败' : '—'
+      parts.push(
+        `上次运行：${fmtAutoTime(job.lastRunAt)}（${statusText}${job.lastMessage ? `：${job.lastMessage}` : ''}）`,
+      )
+    }
+    parts.push(job.enabled ? '定时运行已启用' : '定时运行未启用')
+    $('#auto-job-state').textContent = parts.join(' · ')
+  }
+  renderAutomationRuns()
+}
+
+async function loadAutomation() {
+  try {
+    const data = await api('/api/admin/automation')
+    applyAutomationStatus(data)
+  } catch (err) {
+    if (err.status !== 401) toast(err.message, true)
+  }
+}
+
+async function saveAutomationLlm() {
+  const baseUrl = $('#auto-llm-base').value.trim()
+  const model = $('#auto-llm-model').value.trim()
+  if (!baseUrl || !model) {
+    toast('请填写 Base URL 和模型', true)
+    return
+  }
+  const body = { baseUrl, model }
+  const key = $('#auto-llm-key').value.trim()
+  if (key) body.apiKey = key
+  if ($('#auto-llm-clear').checked) body.clearApiKey = true
+  const button = $('#auto-llm-save-btn')
+  button.disabled = true
+  try {
+    const data = await api('/api/admin/automation/llm', { method: 'PUT', body })
+    $('#auto-llm-key').value = ''
+    $('#auto-llm-clear').checked = false
+    if (data.llm) state.automation.llm = data.llm
+    await loadAutomation()
+    toast('LLM 设置已保存')
+  } catch (err) {
+    if (err.status !== 401) toast(err.message, true)
+  } finally {
+    button.disabled = false
+  }
+}
+
+async function testAutomationLlm() {
+  const button = $('#auto-llm-test-btn')
+  button.disabled = true
+  button.textContent = '测试中…'
+  try {
+    const data = await api('/api/admin/automation/llm/test', { method: 'POST' })
+    toast(data.message || (data.ok ? '连接成功' : '连接失败'), data.ok !== true)
+    $('#auto-llm-state').textContent = data.message || ''
+  } catch (err) {
+    if (err.status !== 401) toast(err.message, true)
+  } finally {
+    button.disabled = false
+    button.textContent = '测试连接'
+  }
+}
+
+async function saveAutomationJob() {
+  const time = $('#auto-job-time').value.trim()
+  const intervalDays = Number($('#auto-job-days').value)
+  if (!/^\d{2}:\d{2}$/.test(time)) {
+    toast('请选择每天运行时间', true)
+    return
+  }
+  if (!Number.isInteger(intervalDays) || intervalDays < 1 || intervalDays > 30) {
+    toast('间隔天数需为 1~30 的整数', true)
+    return
+  }
+  const button = $('#auto-job-save-btn')
+  button.disabled = true
+  try {
+    const data = await api(`/api/admin/automation/jobs/${AUTO_JOB_ID}`, {
+      method: 'PUT',
+      body: { enabled: $('#auto-job-enabled').checked, time, intervalDays },
+    })
+    applyAutomationStatus(data)
+    toast('自动运行设置已保存')
+  } catch (err) {
+    if (err.status !== 401) toast(err.message, true)
+  } finally {
+    button.disabled = false
+  }
+}
+
+async function runAutomationNow() {
+  const button = $('#auto-run-now-btn')
+  const oldText = button.textContent
+  button.disabled = true
+  button.textContent = '运行中…'
+  $('#auto-job-state').textContent = '正在抓取网页并调用 MiMo 判断，请稍候…'
+  try {
+    const data = await api(`/api/admin/automation/jobs/${AUTO_JOB_ID}/run`, { method: 'POST' })
+    toast(
+      data.ok ? `运行完成：${data.run.message}` : `运行失败：${data.run.message}`,
+      data.ok !== true,
+    )
+    await loadAutomation()
+  } catch (err) {
+    if (err.status !== 401) toast(err.message, true)
+    await loadAutomation()
+  } finally {
+    button.disabled = false
+    button.textContent = oldText
+  }
+}
+
+// ---------- API 模型管理 ----------
+
+const APIM_WEEKDAYS = [
+  { day: 1, label: '周一' },
+  { day: 2, label: '周二' },
+  { day: 3, label: '周三' },
+  { day: 4, label: '周四' },
+  { day: 5, label: '周五' },
+  { day: 6, label: '周六' },
+  { day: 0, label: '周日' },
+]
+
+function apimField(label, control, hint) {
+  return h(
+    'label',
+    { class: 'hm-field' },
+    label,
+    control,
+    hint ? h('span', { class: 'muted small-note' }, hint) : null,
+  )
+}
+
+function apimInput(value, oninput, attrs = {}) {
+  return h('input', {
+    type: 'text',
+    value: value ?? '',
+    ...attrs,
+    oninput: (event) => oninput(event.target.value),
+  })
+}
+
+function apimNumber(value, oninput, attrs = {}) {
+  return h('input', {
+    type: 'number',
+    value: value === undefined || value === null ? '' : String(value),
+    ...attrs,
+    oninput: (event) => oninput(event.target.value),
+  })
+}
+
+function renderApiLlmModels() {
+  const root = $('#apim-llm-editor')
+  root.replaceChildren()
+  const item = state.apiModels.item
+  if (!item) return
+  const providers = item.providers
+  if (item.llmModels.length === 0) {
+    root.append(h('p', { class: 'muted small-note' }, '暂无 LLM 模型'))
+  }
+  item.llmModels.forEach((model, index) => {
+    const providerSelect = h(
+      'select',
+      {
+        onchange: (event) => {
+          model.provider = event.target.value
+          renderApiLlmModels()
+        },
+      },
+      ...providers.map((p) =>
+        h(
+          'option',
+          { value: p.id, ...(p.id === model.provider ? { selected: true } : {}) },
+          `${p.label} (${p.id})`,
+        ),
+      ),
+    )
+    const providerMeta = providers.find((p) => p.id === model.provider)
+    const pricing = model.pricing
+    const priceField = (tier, key, label) =>
+      apimField(
+        label,
+        apimNumber(
+          pricing[tier][key],
+          (value) => {
+            pricing[tier][key] = Number(value)
+          },
+          { min: '0', step: '0.01', class: 'apim-price' },
+        ),
+      )
+    const row = h(
+      'div',
+      { class: 'apim-model-row' },
+      h(
+        'div',
+        { class: 'apim-model-head' },
+        h('strong', {}, model.displayName || model.id || `LLM ${index + 1}`),
+        btn('测试', 'secondary small', () => void testApiLlmModel(model)),
+        btn('填入 DeepSeek 价', 'secondary small', () => {
+          const preset = /flash/i.test(model.upstreamModel || '')
+            ? item.presets['deepseek-flash']
+            : item.presets['deepseek-v4-pro']
+          model.pricing = JSON.parse(JSON.stringify(preset))
+          renderApiLlmModels()
+        }),
+        btn('删除', 'danger small', () => {
+          if (!window.confirm(`删除 LLM 模型「${model.displayName || model.id}」？`)) return
+          item.llmModels.splice(index, 1)
+          renderApiLlmModels()
+        }),
+      ),
+      h(
+        'div',
+        { class: 'hm-grid' },
+        apimField(
+          '显示名称',
+          apimInput(model.displayName, (v) => {
+            model.displayName = v
+          }),
+        ),
+        apimField(
+          '模型标识（slug）',
+          apimInput(
+            model.id,
+            (v) => {
+              model.id = v
+            },
+            { placeholder: '小写字母/数字/-/_' },
+          ),
+        ),
+        apimField('目标提供方', providerSelect),
+      ),
+      h(
+        'div',
+        { class: 'hm-grid' },
+        apimField(
+          '上游模型 ID',
+          apimInput(
+            model.upstreamModel,
+            (v) => {
+              model.upstreamModel = v
+            },
+            { placeholder: providerMeta?.defaultModel || '例如 deepseek-flash' },
+          ),
+        ),
+        apimField(
+          '上游 Base URL（可选）',
+          apimInput(
+            model.baseUrl || '',
+            (v) => {
+              model.baseUrl = v
+            },
+            { placeholder: providerMeta?.baseUrl || 'custom 必填' },
+          ),
+        ),
+        apimField(
+          '模型 API Key（可选）',
+          h('input', {
+            type: 'password',
+            value: model.apiKey || '',
+            placeholder: model.hasApiKey
+              ? `已保存（${model.apiKeyHint || '已隐藏'}），留空保持不变`
+              : '填写对应上游 API Key',
+            autocomplete: 'off',
+            oninput: (event) => {
+              model.apiKey = event.target.value
+            },
+          }),
+          '仅对该模型生效；也可留空使用服务器 .env 中的 KEY',
+        ),
+        apimField(
+          '排序',
+          apimNumber(
+            model.sortOrder,
+            (v) => {
+              model.sortOrder = Number(v) || 0
+            },
+            { step: '1' },
+          ),
+        ),
+      ),
+      h(
+        'div',
+        { class: 'apim-price-grid' },
+        priceField('peak', 'cacheHit', '高峰/缓存命中'),
+        priceField('peak', 'cacheMiss', '高峰/缓存未命中'),
+        priceField('peak', 'output', '高峰/输出'),
+        priceField('offPeak', 'cacheHit', '闲时/缓存命中'),
+        priceField('offPeak', 'cacheMiss', '闲时/缓存未命中'),
+        priceField('offPeak', 'output', '闲时/输出'),
+      ),
+      h(
+        'label',
+        { class: 'check' },
+        h('input', {
+          type: 'checkbox',
+          ...(model.enabled ? { checked: true } : {}),
+          onchange: (event) => {
+            model.enabled = event.target.checked
+          },
+        }),
+        ' 启用（取消勾选则在项目端不可见）',
+      ),
+      h('div', { class: 'muted small-note' }, '单价单位：元 / 百万 tokens'),
+    )
+    root.append(row)
+  })
+}
+
+function imageEndpointEditor(model, key, label) {
+  if (!model[key] || typeof model[key] !== 'object') {
+    model[key] = { url: '', headers: {}, bodyTemplate: '', resultIndex: 0, resultFormat: 'auto' }
+  }
+  const endpoint = model[key]
+  const headersArea = h('textarea', {
+    rows: '5',
+    spellcheck: 'false',
+    class: 'apim-template',
+    placeholder: '{\n  "Authorization": "Bearer ..."\n}',
+    oninput: (event) => {
+      endpoint.headersJson = event.target.value
+    },
+  })
+  headersArea.value =
+    typeof endpoint.headersJson === 'string'
+      ? endpoint.headersJson
+      : JSON.stringify(endpoint.headers || {}, null, 2)
+  const bodyArea = h('textarea', {
+    rows: '6',
+    spellcheck: 'false',
+    class: 'apim-template',
+    oninput: (event) => {
+      endpoint.bodyTemplate = event.target.value
+    },
+  })
+  bodyArea.value = endpoint.bodyTemplate || ''
+  return h(
+    'div',
+    { class: 'apim-image-endpoint' },
+    h('h4', {}, label),
+    h(
+      'div',
+      { class: 'hm-grid' },
+      apimField(
+        '请求地址（POST）',
+        apimInput(
+          endpoint.url,
+          (v) => {
+            endpoint.url = v
+          },
+          { placeholder: 'https://...' },
+        ),
+      ),
+      apimField(
+        '返回结果索引（0、1、2… 或 -1 表示最后一个）',
+        apimNumber(
+          endpoint.resultIndex,
+          (v) => {
+            endpoint.resultIndex = Number(v)
+          },
+          { min: '-1', step: '1' },
+        ),
+      ),
+      apimField(
+        '返回结果格式',
+        h(
+          'select',
+          {
+            onchange: (event) => {
+              endpoint.resultFormat = event.target.value
+            },
+          },
+          ['auto', 'image', 'svg'].map((value) =>
+            h(
+              'option',
+              { value, ...(endpoint.resultFormat === value ? { selected: 'selected' } : {}) },
+              value === 'auto' ? '自动识别' : value === 'image' ? '普通图片' : 'SVG',
+            ),
+          ),
+        ),
+      ),
+    ),
+    apimField(
+      '请求头（JSON 对象，明文）',
+      headersArea,
+      '键为请求头名称、值为字符串；请求上游时原样发送。',
+    ),
+    apimField(
+      '请求体模板（JSON，支持 {{prompt}} / {{PROMPT}} / {{displayName}} / {{size}} / {{RESOLUTION}} / {{aspectRatio}} / {{RATIO}} / {{ratio_num}} / {{REF_URL_1}}… / {{WEBHOOK_URL}} / {{count}} / {{model}} / {{image}} 占位符）',
+      bodyArea,
+    ),
+  )
+}
+
+function renderApiImageModels() {
+  const root = $('#apim-image-editor')
+  root.replaceChildren()
+  const item = state.apiModels.item
+  if (!item) return
+  if (item.imageModels.length === 0) {
+    root.append(h('p', { class: 'muted small-note' }, '暂无图片模型'))
+  }
+  item.imageModels.forEach((model, index) => {
+    const row = h(
+      'div',
+      { class: 'apim-model-row' },
+      h(
+        'div',
+        { class: 'apim-model-head' },
+        h('strong', {}, model.displayName || model.id || `图片 ${index + 1}`),
+        btn('测试文生图', 'secondary small', () => void testApiImageModel(model)),
+        btn('删除', 'danger small', () => {
+          if (!window.confirm(`删除图片模型「${model.displayName || model.id}」？`)) return
+          item.imageModels.splice(index, 1)
+          renderApiImageModels()
+        }),
+      ),
+      h(
+        'div',
+        { class: 'hm-grid' },
+        apimField(
+          '显示名称（会出现在项目与 {{displayName}} 中）',
+          apimInput(model.displayName, (v) => {
+            model.displayName = v
+          }),
+        ),
+        apimField(
+          '模型标识（slug）',
+          apimInput(model.id, (v) => {
+            model.id = v
+          }),
+        ),
+        apimField(
+          '每次价格（元 / 张）',
+          apimNumber(
+            model.pricePerImage,
+            (v) => {
+              model.pricePerImage = Number(v) || 0
+            },
+            { min: '0', step: '0.01' },
+          ),
+        ),
+        apimField(
+          '排序',
+          apimNumber(
+            model.sortOrder,
+            (v) => {
+              model.sortOrder = Number(v) || 0
+            },
+            { step: '1' },
+          ),
+        ),
+        h(
+          'label',
+          { class: 'check' },
+          h('input', {
+            type: 'checkbox',
+            ...(model.enabled ? { checked: true } : {}),
+            onchange: (event) => {
+              model.enabled = event.target.checked
+            },
+          }),
+          ' 启用（取消勾选则不启用、项目端不可见）',
+        ),
+      ),
+      imageEndpointEditor(model, 'textToImage', '文生图（项目端未提供参考图时使用）'),
+      imageEndpointEditor(model, 'imageToImage', '图生图（项目端提供参考图时使用）'),
+      apimField(
+        'Webhook 回调地址（可选）',
+        apimInput(
+          model.webhookUrl || '',
+          (v) => {
+            model.webhookUrl = v
+          },
+          { placeholder: 'https://api.easyoffice.top/api/ai/images/webhook' },
+        ),
+        '上游异步生图时回传结果的地址；留空自动使用本服务默认地址。自定义时请保持路径为 /api/ai/images/webhook（可包含 {callId} 占位符）；后端会自动附加 callId 查询参数并接收结果。',
+      ),
+    )
+    root.append(row)
+  })
+}
+
+function renderApiSchedule() {
+  const item = state.apiModels.item
+  if (!item) return
+  const schedule = item.pricingSchedule
+  const weekdaysRoot = $('#apim-weekdays')
+  weekdaysRoot.replaceChildren()
+  for (const entry of APIM_WEEKDAYS) {
+    weekdaysRoot.append(
+      h(
+        'label',
+        { class: 'check' },
+        h('input', {
+          type: 'checkbox',
+          ...(schedule.weekdays.includes(entry.day) ? { checked: true } : {}),
+          onchange: (event) => {
+            if (event.target.checked) {
+              if (!schedule.weekdays.includes(entry.day)) schedule.weekdays.push(entry.day)
+            } else {
+              schedule.weekdays = schedule.weekdays.filter((d) => d !== entry.day)
+            }
+          },
+        }),
+        ' ',
+        entry.label,
+      ),
+    )
+  }
+  const windowsRoot = $('#apim-windows')
+  windowsRoot.replaceChildren()
+  schedule.windows.forEach((window, index) => {
+    windowsRoot.append(
+      h(
+        'div',
+        { class: 'apim-window-row' },
+        h('input', {
+          type: 'time',
+          value: window.start,
+          oninput: (event) => {
+            window.start = event.target.value
+          },
+        }),
+        h('span', {}, '—'),
+        h('input', {
+          type: 'time',
+          value: window.end,
+          oninput: (event) => {
+            window.end = event.target.value
+          },
+        }),
+        btn('删除', 'secondary small', () => {
+          schedule.windows.splice(index, 1)
+          renderApiSchedule()
+        }),
+      ),
+    )
+  })
+  const holidays = $('#apim-holidays')
+  holidays.value = (schedule.holidays || []).join('\n')
+  holidays.oninput = () => {
+    schedule.holidays = holidays.value
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => /^\d{4}-\d{2}-\d{2}$/.test(line))
+  }
+}
+
+function applyApiModelsItem(item) {
+  state.apiModels.item = item
+  $('#apim-online').checked = item.online === true
+  $('#apim-meta').textContent = item.updatedAt ? `更新于 ${fmtTime(item.updatedAt)}` : ''
+  renderApiLlmModels()
+  renderApiImageModels()
+  renderApiSchedule()
+}
+
+function renderApiModels() {
+  if (!state.apiModels.item) return
+  applyApiModelsItem(state.apiModels.item)
+}
+
+async function loadApiModels() {
+  try {
+    const data = await api('/api/admin/api-models')
+    applyApiModelsItem(data.item)
+  } catch (err) {
+    if (err.status !== 401) toast(err.message, true)
+  }
+}
+
+function addApiLlmModel() {
+  const item = state.apiModels.item
+  if (!item) return
+  const providers = item.providers
+  const provider =
+    providers.find((p) => p.id === 'deepseek') ||
+    providers.find((p) => p.protocol !== 'unsupported') ||
+    providers[0]
+  if (!provider) {
+    toast('没有可用的上游提供方', true)
+    return
+  }
+  const maxSort = item.llmModels.reduce((max, m) => Math.max(max, Number(m.sortOrder) || 0), 0)
+  item.llmModels.push({
+    id: `model-${Date.now().toString(36)}`,
+    displayName: '新 LLM 模型',
+    provider: provider.id,
+    upstreamModel: provider.defaultModel || '',
+    enabled: true,
+    sortOrder: maxSort + 10,
+    pricing: JSON.parse(JSON.stringify(item.presets['deepseek-v4-pro'])),
+  })
+  renderApiLlmModels()
+}
+
+async function testApiLlmModel(model) {
+  try {
+    const result = await api('/api/admin/api-models/test-llm', {
+      method: 'POST',
+      body: {
+        id: model.id,
+        provider: model.provider,
+        upstreamModel: model.upstreamModel,
+        ...(model.baseUrl ? { baseUrl: model.baseUrl } : {}),
+        ...(model.apiKey ? { apiKey: String(model.apiKey).trim() } : {}),
+      },
+    })
+    toast(
+      result.ok ? `测试成功（${result.latencyMs}ms）：${result.message}` : result.message,
+      !result.ok,
+    )
+  } catch (err) {
+    if (err.status !== 401) toast(err.message, true)
+  }
+}
+
+function parseImageHeadersJson(text) {
+  const raw = String(text ?? '').trim()
+  if (!raw) return { ok: true, headers: {} }
+  let parsed
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return { ok: false, message: '请求头必须是有效的 JSON 对象' }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, message: '请求头必须是 JSON 对象，例如 {"Authorization":"Bearer ..."}' }
+  }
+  const headers = {}
+  for (const [rawKey, value] of Object.entries(parsed)) {
+    const key = String(rawKey).trim()
+    if (!key) continue
+    if (typeof value !== 'string') {
+      return { ok: false, message: `请求头「${key}」的值必须是字符串` }
+    }
+    if (/[\r\n]/.test(value)) {
+      return { ok: false, message: `请求头「${key}」的值不能包含换行` }
+    }
+    headers[key] = value
+  }
+  return { ok: true, headers }
+}
+
+function imageHeadersJsonOf(endpoint) {
+  return endpoint && typeof endpoint.headersJson === 'string'
+    ? endpoint.headersJson
+    : JSON.stringify(endpoint?.headers || {})
+}
+
+function parseImageEndpointForSave(model, key, label) {
+  const endpoint = model[key] || {}
+  const parsed = parseImageHeadersJson(imageHeadersJsonOf(endpoint))
+  if (!parsed.ok) return { ok: false, message: `${label}：${parsed.message}` }
+  const resultIndex = Number(endpoint.resultIndex)
+  if (!Number.isInteger(resultIndex) || (resultIndex < 0 && resultIndex !== -1)) {
+    return { ok: false, message: `${label}：返回结果索引必须为 0、1、2… 或 -1` }
+  }
+  return {
+    ok: true,
+    value: {
+      url: endpoint.url,
+      headers: parsed.headers,
+      bodyTemplate: endpoint.bodyTemplate,
+      resultIndex,
+      resultFormat: ['auto', 'image', 'svg'].includes(endpoint.resultFormat)
+        ? endpoint.resultFormat
+        : 'auto',
+    },
+  }
+}
+
+async function testApiImageModel(model) {
+  const text = parseImageEndpointForSave(model, 'textToImage', '文生图')
+  if (!text.ok) {
+    toast(text.message, true)
+    return
+  }
+  const image = parseImageEndpointForSave(model, 'imageToImage', '图生图')
+  if (!image.ok) {
+    toast(image.message, true)
+    return
+  }
+  try {
+    const result = await api('/api/admin/api-models/test-image', {
+      method: 'POST',
+      body: {
+        id: model.id,
+        displayName: model.displayName,
+        enabled: model.enabled === true,
+        sortOrder: Number(model.sortOrder) || 0,
+        pricePerImage: Number(model.pricePerImage) || 0,
+        textToImage: text.value,
+        imageToImage: image.value,
+        webhookUrl: model.webhookUrl || '',
+      },
+    })
+    toast(result.message, !result.ok)
+  } catch (err) {
+    if (err.status !== 401) toast(err.message, true)
+  }
+}
+
+function addApiImageModel() {
+  const item = state.apiModels.item
+  if (!item) return
+  const maxSort = item.imageModels.reduce((max, m) => Math.max(max, Number(m.sortOrder) || 0), 0)
+  item.imageModels.push({
+    id: `image-${Date.now().toString(36)}`,
+    displayName: '新图片模型',
+    enabled: true,
+    sortOrder: maxSort + 10,
+    pricePerImage: 0.1,
+    textToImage: {
+      url: 'https://api.example.com/v1/images/generations',
+      headers: {},
+      bodyTemplate: JSON.stringify(
+        {
+          model: '{{displayName}}',
+          prompt: '{{prompt}}',
+          size: '{{size}}',
+          n: '{{count}}',
+        },
+        null,
+        2,
+      ),
+      resultIndex: 0,
+      resultFormat: 'auto',
+    },
+    imageToImage: {
+      url: 'https://api.example.com/v1/images/edits',
+      headers: {},
+      bodyTemplate: JSON.stringify(
+        {
+          model: '{{displayName}}',
+          prompt: '{{prompt}}',
+          image: '{{image}}',
+          size: '{{size}}',
+          n: '{{count}}',
+        },
+        null,
+        2,
+      ),
+      resultIndex: 0,
+      resultFormat: 'auto',
+    },
+  })
+  renderApiImageModels()
+}
+
+async function adjustApiCredit() {
+  const email = $('#apim-credit-email').value.trim()
+  const amountYuan = Number($('#apim-credit-amount').value)
+  const note = $('#apim-credit-note').value.trim()
+  if (!email || !Number.isFinite(amountYuan) || amountYuan === 0) {
+    toast('请填写用户邮箱和不为 0 的金额', true)
+    return
+  }
+  if (!window.confirm(`确认给 ${email} 调账 ${amountYuan} 元？`)) return
+  try {
+    const requestId = `adj-ui-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+    const data = await api('/api/admin/api-models/credit', {
+      method: 'POST',
+      body: { email, amountYuan, ...(note ? { note } : {}), requestId },
+    })
+    toast(`已调账，当前余额 ¥${(Number(data.balanceMicros) / 1_000_000).toFixed(2)}`)
+  } catch (err) {
+    if (err.status !== 401) toast(err.message, true)
+  }
+}
+
+async function saveApiModels(successMessage = 'API 模型设置已保存') {
+  const item = state.apiModels.item
+  if (!item) return
+  const imageModels = []
+  for (const model of item.imageModels) {
+    const text = parseImageEndpointForSave(model, 'textToImage', '文生图')
+    if (!text.ok) {
+      toast(`图片模型「${model.displayName || model.id}」：${text.message}`, true)
+      return
+    }
+    const image = parseImageEndpointForSave(model, 'imageToImage', '图生图')
+    if (!image.ok) {
+      toast(`图片模型「${model.displayName || model.id}」：${image.message}`, true)
+      return
+    }
+    imageModels.push({
+      id: model.id,
+      displayName: model.displayName,
+      enabled: model.enabled === true,
+      sortOrder: Number(model.sortOrder) || 0,
+      pricePerImage: Number(model.pricePerImage) || 0,
+      textToImage: text.value,
+      imageToImage: image.value,
+      webhookUrl: model.webhookUrl || '',
+    })
+  }
+  const body = {
+    online: $('#apim-online').checked,
+    pricingSchedule: item.pricingSchedule,
+    llmModels: item.llmModels.map((model) => ({
+      id: model.id,
+      displayName: model.displayName,
+      provider: model.provider,
+      upstreamModel: model.upstreamModel,
+      ...(model.baseUrl ? { baseUrl: model.baseUrl } : {}),
+      enabled: model.enabled === true,
+      sortOrder: Number(model.sortOrder) || 0,
+      pricing: model.pricing,
+      ...(model.apiKey ? { apiKey: String(model.apiKey).trim() } : {}),
+      ...(model.clearApiKey ? { clearApiKey: true } : {}),
+    })),
+    imageModels,
+  }
+  const buttons = ['#apim-save-btn', '#apim-save-llm-btn', '#apim-save-image-btn']
+    .map((selector) => $(selector))
+    .filter(Boolean)
+  for (const button of buttons) button.disabled = true
+  try {
+    const data = await api('/api/admin/api-models', { method: 'PUT', body })
+    applyApiModelsItem(data.item)
+    toast(successMessage)
+  } catch (err) {
+    if (err.status !== 401) toast(err.message, true)
+  } finally {
+    for (const button of buttons) button.disabled = false
+  }
+}
+
+// ---------- 文件床 ----------
+
+function applyFileBedItem(item) {
+  state.fileBed.item = item
+  $('#fb-enabled').checked = item.enabled === true
+  $('#fb-domain').value = item.domain || ''
+  $('#fb-origin').value = item.origin || ''
+  $('#fb-bucket').value = item.bucket || ''
+  $('#fb-region').value = item.region || ''
+  $('#fb-prefix').value = item.keyPrefix || ''
+  $('#fb-retention').value = String(item.retentionMinutes ?? 4)
+  const credentialNote = item.cosConfigured ? 'COS 凭据已配置' : 'COS 凭据未配置'
+  const updated = item.updatedAt ? ` · 更新于 ${fmtTime(item.updatedAt)}` : ''
+  $('#fb-meta').textContent = `${credentialNote}${updated}`
+}
+
+async function loadFileBed() {
+  try {
+    const data = await api('/api/admin/file-bed')
+    applyFileBedItem(data.item)
+  } catch (err) {
+    if (err.status !== 401) toast(err.message, true)
+  }
+}
+
+async function saveFileBed() {
+  const button = $('#fb-save-btn')
+  const body = {
+    enabled: $('#fb-enabled').checked,
+    bucket: $('#fb-bucket').value.trim(),
+    region: $('#fb-region').value.trim(),
+    domain: $('#fb-domain').value.trim(),
+    origin: $('#fb-origin').value.trim(),
+    keyPrefix: $('#fb-prefix').value.trim(),
+    retentionMinutes: Number($('#fb-retention').value),
+  }
+  button.disabled = true
+  try {
+    const data = await api('/api/admin/file-bed', { method: 'PUT', body })
+    applyFileBedItem(data.item)
+    toast('文件床设置已保存')
+  } catch (err) {
+    if (err.status !== 401) toast(err.message, true)
+  } finally {
+    button.disabled = false
+  }
+}
+
+async function uploadFileBedTest() {
+  const input = $('#fb-test-file')
+  const file = input?.files && input.files[0]
+  if (!file) {
+    toast('请选择一张图片', true)
+    return
+  }
+  const button = $('#fb-test-upload-btn')
+  button.disabled = true
+  try {
+    const headers = {
+      'Content-Type': file.type || 'application/octet-stream',
+      'X-File-Name': encodeURIComponent(file.name),
+    }
+    if (state.token) headers.Authorization = `Bearer ${state.token}`
+    let res
+    try {
+      res = await fetch('/api/file-bed/upload', { method: 'POST', headers, body: file })
+    } catch {
+      throw new Error('网络请求失败，请检查网络或服务是否可用')
+    }
+    let data = null
+    try {
+      data = await res.json()
+    } catch {
+      data = null
+    }
+    if (!res.ok) {
+      if (res.status === 401) handleUnauthorized()
+      throw new Error(data?.error?.message || `上传失败（${res.status}）`)
+    }
+    const item = data.item
+    const result = $('#fb-test-result')
+    result.replaceChildren()
+    result.append(
+      h('div', {}, '上传成功：'),
+      h('a', { href: item.url, target: '_blank', rel: 'noopener' }, item.url),
+      h('img', {
+        src: item.url,
+        alt: '文件床测试图片',
+        style: 'display:block;max-width:240px;max-height:180px;margin:8px 0;border-radius:6px',
+      }),
+      h('div', {}, `过期时间：${fmtTime(item.expiresAt)}`),
+    )
+    toast('测试图片上传成功')
+  } catch (err) {
+    toast(err.message, true)
+    $('#fb-test-result').textContent = err.message
   } finally {
     button.disabled = false
   }
@@ -1723,6 +2931,10 @@ function loadTab(tab) {
   if (tab === 'devices') return loadDevices()
   if (tab === 'ipbuckets') return loadIpBuckets()
   if (tab === 'updates') return loadUpdates()
+  if (tab === 'home') return loadHomeContent()
+  if (tab === 'automation') return loadAutomation()
+  if (tab === 'apimodels') return loadApiModels()
+  if (tab === 'filebed') return loadFileBed()
   if (tab === 'freetokens') return loadFreeTokens()
   if (tab === 'features') return loadFeatures()
   if (tab === 'localmodels') return loadLocalModels()
@@ -1792,6 +3004,31 @@ function bindEvents() {
 
   $('#upd-refresh-btn').addEventListener('click', loadUpdates)
   $('#upd-save-btn').addEventListener('click', saveUpdates)
+  $('#home-refresh-btn').addEventListener('click', loadHomeContent)
+  $('#home-save-btn').addEventListener('click', saveHomeContent)
+  $('#home-add-download-btn').addEventListener('click', () => addHomeItem('downloads'))
+  $('#home-add-video-btn').addEventListener('click', () => addHomeItem('videos'))
+  $('#auto-refresh-btn').addEventListener('click', loadAutomation)
+  $('#auto-llm-save-btn').addEventListener('click', saveAutomationLlm)
+  $('#auto-llm-test-btn').addEventListener('click', testAutomationLlm)
+  $('#auto-job-save-btn').addEventListener('click', saveAutomationJob)
+  $('#auto-run-now-btn').addEventListener('click', runAutomationNow)
+  $('#apim-refresh-btn').addEventListener('click', loadApiModels)
+  $('#apim-save-btn').addEventListener('click', () => saveApiModels())
+  $('#apim-save-llm-btn').addEventListener('click', () => saveApiModels('LLM 模型已保存'))
+  $('#apim-save-image-btn').addEventListener('click', () => saveApiModels('图片模型已保存'))
+  $('#apim-add-llm-btn').addEventListener('click', addApiLlmModel)
+  $('#apim-credit-btn').addEventListener('click', adjustApiCredit)
+  $('#apim-add-image-btn').addEventListener('click', addApiImageModel)
+  $('#fb-refresh-btn').addEventListener('click', loadFileBed)
+  $('#fb-save-btn').addEventListener('click', saveFileBed)
+  $('#fb-test-upload-btn').addEventListener('click', uploadFileBedTest)
+  $('#apim-add-window-btn').addEventListener('click', () => {
+    const item = state.apiModels.item
+    if (!item) return
+    item.pricingSchedule.windows.push({ start: '09:00', end: '12:00' })
+    renderApiSchedule()
+  })
   $('#upd-preview-btn').addEventListener('click', previewUpdates)
   $('#upd-form').addEventListener('submit', (event) => {
     event.preventDefault()

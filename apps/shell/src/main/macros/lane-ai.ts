@@ -81,8 +81,8 @@ export function resolveMacroModel(settings: AiSettings):
   const provider = activeProvider(settings)
   const config = settings.providers?.[provider]
   if (!config) return { error: 'no AI model is configured' }
-  if (provider === 'genspark') {
-    return { error: 'macros need a BYOK model (the Genspark login key cannot be used here)' }
+  if (provider === 'easyoffice') {
+    return { error: 'macros need a BYOK model (the EasyOffice login key cannot be used here)' }
   }
   const withKey = resolveProfileCredential(config)
   if (provider !== 'codex' && !withKey.apiKey?.trim()) {

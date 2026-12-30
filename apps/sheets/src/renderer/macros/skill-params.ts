@@ -125,7 +125,12 @@ export function resolveSheetsSkill(
   }
 
   if (skillId === 'sheets.header-format') {
-    const bold = !/不要加粗|不用加粗/.test(intent)
+    const wantsBold = /加粗|粗体/.test(intent)
+    const noBold = /不要加粗|不用加粗|不加粗/.test(intent)
+    // "表头居中/填充" must not silently add bold: bold only when asked or when
+    // the request is a generic header-style request with no other single action.
+    const otherSingleAction = /(居中|填充|底色|背景|对齐)/.test(intent) && !wantsBold
+    const bold = !noBold && !otherSingleAction
     const centered = /居中/.test(intent)
     const fill = /黄/.test(intent)
       ? '#FFF2CC'

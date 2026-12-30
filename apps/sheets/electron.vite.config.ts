@@ -31,5 +31,6 @@ export default defineConfig({
   },
   renderer: {
     plugins: [react()],
+    worker: { format: 'es' },
   },
 })

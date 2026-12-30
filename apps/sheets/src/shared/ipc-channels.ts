@@ -147,6 +147,18 @@ export const IPC_CHANNELS = {
   aiFetchImage: 'ai:fetch-image',
   // sheets: prefix — slides' ai:generate-image only registers once a slides view exists
   aiGenerateImage: 'sheets:ai-generate-image',
+  /// Analyze image/audio/video via the shared media provider (attachment paths granted)
+  analyzeMedia: 'workbook:analyze-media',
+  /// Local OCR: convert a chosen image/PDF into a new workbook and open it
+  importMediaWorkbook: 'workbook:import-media-workbook',
+  /// Meeting-minutes helper: pick an audio recording as a chat attachment
+  pickMeetingAudio: 'workbook:pick-meeting-audio',
+  /// Meeting-minutes helper: read a granted audio attachment for local transcription
+  readAttachmentAudio: 'workbook:read-attachment-audio',
+  /// Meeting-minutes helper: save a locally transcribed transcript as a text attachment
+  saveMeetingTranscript: 'workbook:save-meeting-transcript',
+  /// Meeting-minutes helper: store a named speaker's voice sample locally
+  saveVoiceRecord: 'workbook:save-voice-record',
   // MCP visible-grid bridge: shell pushes one command, the renderer that owns
   // the Univer workbook executes it with the built-in AI's executors
   mcpCommand: 'sheets:mcp-command',

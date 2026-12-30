@@ -61,6 +61,7 @@ export {
   imageGenerationAvailable,
   mediaAnalysisAvailable,
 } from './media'
+export { imageDimensions, type ImageDimensions } from './image-output-size'
 export { AI_SEARCH_PROVIDERS } from './search-settings'
 export {
   DEFAULT_VOICE_MODEL_ID,

@@ -1,5 +1,5 @@
 /**
- * EasyOffice's own Genspark identity: device-code login (office_addin_auth,
+ * EasyOffice's own EasyOffice identity: device-code login (office_addin_auth,
  * app_type=easyoffice) minting a gsk API key named "easyoffice" — the key_name
  * lands in billing as billing_tag, attributing all traffic (incl. gsk CLI
  * subprocesses) to EasyOffice. Stored in ~/.easyoffice/auth.json, deliberately
@@ -49,7 +49,7 @@ export function isAllowedAuthUrl(raw: string, origin: string): URL | null {
 }
 
 /**
- * Identity backend. Defaults to the upstream Genspark host so the device-code
+ * Identity backend. Defaults to the upstream EasyOffice host so the device-code
  * flow works out of the box; set EASYOFFICE_AUTH_BASE_URL (or GSK_BASE_URL) to
  * point it at your own site. The office_addin_auth endpoints it expects are
  * /api/office_addin_auth/{device_code,token,session} and /api/api_tokens/create.
@@ -58,7 +58,7 @@ function baseUrl(): string {
   return (
     process.env.EASYOFFICE_AUTH_BASE_URL ||
     process.env.GSK_BASE_URL ||
-    'https://www.genspark.ai'
+    'https://easyoffice.top'
   ).replace(/\/$/, '')
 }
 
@@ -637,7 +637,7 @@ export function ensureEasyofficeLogin(openUrl: (url: string) => void): void {
 /**
  * Signs out of EasyOffice only: best-effort server-side revoke of the
  * easyoffice key, then local removal. The shared gsk CLI login
- * (~/.genspark-tool-cli) is untouched — terminal gsk and Claw keep working.
+ * (~/.easyoffice-tool-cli) is untouched — terminal gsk and Claw keep working.
  */
 export async function easyofficeLogout(): Promise<void> {
   // invalidate any in-flight recovery first: its re-mint or login must not undo this sign-out

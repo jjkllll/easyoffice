@@ -13,9 +13,9 @@ let filesChanged = 0
 for (const f of files) {
   let t; try { t = readFileSync(f, 'utf8') } catch { continue }
   const before = t
-  t = t.split('Genspark AI').join('EasyOffice AI')
-  t = t.replace(/>\s*Genspark\s*</g, '>EasyOffice<')
-  t = t.replace(/(<GensparkMark[^>]*\/>\s*)Genspark\b/g, '$1EasyOffice')
+  t = t.split('EasyOffice AI').join('EasyOffice AI')
+  t = t.replace(/>\s*EasyOffice\s*</g, '>EasyOffice<')
+  t = t.replace(/(<EasyOfficeMark[^>]*\/>\s*)EasyOffice\b/g, '$1EasyOffice')
   if (t !== before) { writeFileSync(f, t, 'utf8'); filesChanged++ }
 }
 console.log(JSON.stringify({ filesChanged, filesScanned: files.length }))

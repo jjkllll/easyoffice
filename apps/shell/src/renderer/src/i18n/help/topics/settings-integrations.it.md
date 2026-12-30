@@ -47,11 +47,11 @@ Le impostazioni possono registrare EasyOffice come gestore dei file .docx / .xls
 - Aiuto ▸ Note sul software di terze parti: l'elenco completo delle licenze open source incluso nell'app.
 - Aiuto ▸ Controlla aggiornamenti…: avvia un controllo manuale; se c'è una versione più recente ti propone di installarla.
 
-## Accesso a Genspark
+## Accesso a EasyOffice
 
 - Il punto d'ingresso per l'accesso (nelle impostazioni o nell'elenco dei progetti cloud) usa un flusso con **codice dispositivo**: EasyOffice mostra un codice e apre la pagina di accesso nel browser; una volta completato, l'operazione prosegue automaticamente.
-- L'accesso serve soltanto per: l'elenco dei progetti cloud e i modelli ospitati da Genspark. Senza di esso ogni funzione locale e i modelli personalizzati continuano a funzionare.
-- La disconnessione chiede prima conferma, poi disconnette tutte le funzioni IA legate all'account Genspark (progetti cloud e modelli ospitati); le funzioni locali continuano a funzionare.
+- L'accesso serve soltanto per: l'elenco dei progetti cloud e i modelli ospitati da EasyOffice. Senza di esso ogni funzione locale e i modelli personalizzati continuano a funzionare.
+- La disconnessione chiede prima conferma, poi disconnette tutte le funzioni IA legate all'account EasyOffice (progetti cloud e modelli ospitati); le funzioni locali continuano a funzionare.
 
 ## Integrazione MCP (per utenti avanzati / client IA)
 

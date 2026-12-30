@@ -175,9 +175,13 @@ export function pushUpdateState(patch: Partial<UpdateUiState>): void {
   broadcastState()
 }
 
-/** Record a known update without opening the window (quiet background download). */
-export function setUpdateStateQuietly(state: UpdateUiState): void {
+/** Record a known update without opening the window (quiet background download).
+ *  The actions are recorded too: Settings → About re-opens the dialog later and
+ *  the dialog's Download/Install/Later buttons must reach the updater.
+ */
+export function setUpdateStateQuietly(state: UpdateUiState, windowActions?: UpdateActions): void {
   currentState = state
+  if (windowActions) actions = windowActions
   broadcastState()
 }
 

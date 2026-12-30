@@ -676,16 +676,7 @@ const tools: AgentToolDef[] = [
   },
 ]
 
-const SYSTEM_PROMPT = `You can manage local models on this machine through the local_models_* tools.
-
-1. Call local_models_overview first when a request depends on hardware, disk space, installed models, model folders, or runtime state.
-2. Call local_models_catalog to read model ids, names, sizes, descriptions, download addresses (cn1/cn2/intl1/intl2) and installed status. Never invent model ids or URLs; only use values returned by the tools. Filter with kind or query when the list is long.
-3. To find a usable model: compare the machine profile from local_models_overview with model size/requirements from local_models_catalog. Recommend one or two suitable models, state their size and download address, and ask the user to confirm before starting a large download unless they explicitly requested the download.
-4. To change the model storage folder, call local_models_choose_root; it opens a system folder picker for the user to confirm. Report the result only when it returns ok.
-5. Start downloads with local_models_download (it returns before the download finishes), check progress with local_models_download_status, and cancel with local_models_cancel_download when asked. After a model is installed, use local_models_configure to set it as default, enable auto-start, or start the runtime.
-6. Only installed/imported models can be set as default or started. A decision model cannot be used as the chat language model. The default model must be set before enabling auto-start. For the language model you can also configure concurrency: parallel=1 is serial, parallel=2..8 enables that many llama-server slots (more KV memory is needed; the model restarts when changed).
-7. local_models_refresh_catalog performs a network update of the cloud catalogue: call it only when the user asks to update the model list or a model address seems stale, then call local_models_catalog again to get the new values.
-8. When you start a download or change settings, say clearly what you did; never claim a download finished until local_models_overview or local_models_catalog shows it installed.`
+const SYSTEM_PROMPT = `You manage local models with the local_models_* tools. Call local_models_overview and local_models_catalog first; never invent ids or URLs. Ask before large downloads; use local_models_download, local_models_download_status and local_models_configure. Only installed models can run. Never claim a download finished until overview shows it installed.`
 
 export function createLocalModelsSkill(): AgentSkill {
   return {

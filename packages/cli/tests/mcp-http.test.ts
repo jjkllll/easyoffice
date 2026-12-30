@@ -121,7 +121,7 @@ describe('easyoffice mcp --http', () => {
     const first = (before.json().detail.items[0].text as string).split(' ')[0]!
     const r = await call('docs_apply', {
       file: url,
-      ops: [{ op: 'findReplace', find: first, replace: 'GENOFFICE' }],
+      ops: [{ op: 'findReplace', find: first, replace: 'EASYOFFICE' }],
     })
     expect(r.isError).toBe(false)
     const ok = r.json()

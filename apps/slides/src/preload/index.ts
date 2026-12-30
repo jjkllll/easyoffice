@@ -203,6 +203,7 @@ const api: SlidesApi = {
     mode?: 'replace' | 'append' | 'replace_at' | 'insert_at',
     atIndex?: number,
     deckName?: string,
+    landingKey?: string,
   ) =>
     ipcRenderer.invoke(
       'slides:land-generated-pages',
@@ -211,6 +212,7 @@ const api: SlidesApi = {
       mode,
       atIndex,
       deckName,
+      landingKey,
     ),
   imageThumbs: (urls: string[]) => ipcRenderer.invoke('slides:image-thumbs', urls),
   localGeneratePage: (op: {

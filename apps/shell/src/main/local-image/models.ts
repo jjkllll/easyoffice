@@ -20,6 +20,7 @@ import { basename, extname, join } from 'node:path'
 import { downloadResumable } from '../resumable-download'
 import { imageModelsRoot } from '../local-models/download'
 import { cachedCloudImageModels } from '../local-models/cloud-catalog'
+import { textDecoderMatchForLlmFile } from './text-decoders'
 
 export type ImageFileRole = 'model' | 'diffusion' | 'llm' | 'vae'
 
@@ -285,12 +286,44 @@ export interface ImageModelState {
   filesTotal: number
   /** true for a user-imported local GGUF file */
   imported?: boolean
+  /** whether this model needs an external text decoder (llm role) */
+  hasTextDecoder: boolean
+  /** built-in standalone text decoder paired with this model's llm file */
+  textDecoderId?: string
+  textDecoderLabel?: string
+}
+
+function pairedTextDecoder(model: ImageModelDef): { id: string; label: string } | null {
+  for (const file of model.files) {
+    if (file.role !== 'llm') continue
+    const match = textDecoderMatchForLlmFile(file)
+    if (match) return match
+  }
+  return null
+}
+
+/** Built-in text decoder paired with an image model (null when none). */
+export function imageModelTextDecoderPair(
+  modelId: string | null | undefined,
+): { id: string; label: string } | null {
+  const model = imageModelById(modelId)
+  return model ? pairedTextDecoder(model) : null
+}
+
+/** Local path of the model's own llm file (already downloaded with the model). */
+export function imageModelLlmFilePath(modelId: string): string | null {
+  const model = imageModelById(modelId)
+  const file = model?.files.find((entry) => entry.role === 'llm')
+  if (!file) return null
+  const path = join(imageModelDir(modelId), file.path)
+  return existsSync(path) ? path : null
 }
 
 export function listImageModels(): ImageModelState[] {
   return allImageModels().map((model) => {
     const dir = imageModelDir(model.id)
     const done = model.files.filter((file) => fileDone(dir, file)).length
+    const paired = pairedTextDecoder(model)
     return {
       id: model.id,
       label: model.label,
@@ -299,18 +332,25 @@ export function listImageModels(): ImageModelState[] {
       sizeBytes: model.files.reduce((sum, file) => sum + file.sizeBytes, 0),
       filesDone: done,
       filesTotal: model.files.length,
+      hasTextDecoder: model.files.some((file) => file.role === 'llm'),
+      ...(paired ? { textDecoderId: paired.id, textDecoderLabel: paired.label } : {}),
       ...(model.imported ? { imported: true } : {}),
     }
   })
 }
 
 /** The sd-server arguments that load this model (absolute paths). */
-export function imageModelArgs(id: string): string[] {
+export function imageModelArgs(id: string, textDecoderFile?: string | null): string[] {
   const model = imageModelById(id)
   if (!model) throw new Error(`unknown image model: ${id}`)
   const dir = imageModelDir(id)
   const args: string[] = []
-  for (const file of model.files) args.push(ROLE_FLAG[file.role], join(dir, file.path))
+  for (const file of model.files) {
+    args.push(
+      ROLE_FLAG[file.role],
+      file.role === 'llm' && textDecoderFile ? textDecoderFile : join(dir, file.path),
+    )
+  }
   return args
 }
 

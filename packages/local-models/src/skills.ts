@@ -1,4 +1,4 @@
-import type { SystemOneQuestion } from './systemone'
+import { SYSTEMONE_LIMITS, type SystemOneQuestion } from './systemone'
 
 /**
  * A skill is one thing a user can ask an app to do: the unit the decision model
@@ -17,7 +17,7 @@ export type SkillRisk = 'read' | 'write' | 'destructive'
 export type SkillNeeds = 'selection' | 'document' | 'workbook' | 'pdfopen' | 'image'
 
 /** Upper bound on the user text sent to the decision model (keeps its request light). */
-export const DECISION_STATE_MAX_CHARS = 512
+export const DECISION_STATE_MAX_CHARS = SYSTEMONE_LIMITS.stateChars
 
 /** The state string for /v1/systemone, or null when the request is too long/empty for a quick route. */
 export function decisionState(intent: string): string | null {
@@ -65,7 +65,7 @@ export const SKILL_PACKS: readonly SkillSpec[] = [
     id: 'docs.set-size',
     app: 'docs',
     label: '设置字号',
-    when: '用户要求把文字改大/改小，或指定字号（小四、三号、12 磅…）',
+    when: '用户要求把标题或文字的字号放大、缩小一档，或指定字号（小四、三号、14 磅…）',
     exec: 'ops',
     risk: 'write',
     needs: ['document'],
@@ -105,7 +105,7 @@ export const SKILL_PACKS: readonly SkillSpec[] = [
     id: 'docs.apply-style',
     app: 'docs',
     label: '套用段落样式',
-    when: '用户明确要求套用文档中已有的命名段落样式（如“标题 1”“正文”），并说明选区或全文范围',
+    when: '用户明确要求套用文档中已有的命名段落样式（如“标题 1”），并说明范围；不是改字号',
     exec: 'ops',
     risk: 'write',
     needs: ['document'],
@@ -451,7 +451,7 @@ export function candidateSkills(
       skill.app === app &&
       skill.local !== false &&
       (skill.needs ?? []).every((need) => satisfied[need]),
-  ).slice(0, 10)
+  ).slice(0, SYSTEMONE_LIMITS.candidates)
 }
 
 /** The option list the decision model sees: label + when, plus an escape hatch. */

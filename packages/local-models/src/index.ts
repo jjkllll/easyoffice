@@ -4,6 +4,7 @@ export type {
   ModelSources,
   SourceProbe,
   SourceStatus,
+  EmbeddingModelMeta,
   GpuInfo,
   MachineProfile,
   ModelAssessment,
@@ -51,6 +52,7 @@ export {
 } from './sources'
 export type { ResolvedSource } from './sources'
 export { LLM_CATALOG } from './catalog'
+export { EMBEDDING_CATALOG } from './embedding'
 export {
   DEFAULT_LOCAL_PRIORITY,
   LOCAL_ENDPOINT_ID,
@@ -65,7 +67,13 @@ export { isLocalEndpointFailure } from './failure'
 export { DECISION_CATALOG, isDecisionModel, recommendDecision } from './decision'
 export type { DecisionPick } from './decision'
 
-export { SYSTEMONE_PROBE, buildSystemOneRequest, parseSystemOneResponse } from './systemone'
+export {
+  SYSTEMONE_LIMITS,
+  SYSTEMONE_PROBE,
+  buildSystemOneRequest,
+  parseSystemOneResponse,
+  systemOneBytes,
+} from './systemone'
 export type {
   SystemOneAnswer,
   SystemOneQuestion,
@@ -82,6 +90,9 @@ export {
   readSkillDecision,
 } from './skills'
 export type { SkillApp, SkillDecision, SkillNeeds, SkillRisk, SkillSpec } from './skills'
+
+export { PROMPT_PLAN_MODES, buildPromptPlanQuestions, readPromptPlan } from './prompt-plan'
+export type { PromptMode, PromptPlan } from './prompt-plan'
 
 export { overallBudget, promptBudget, toolTokens } from './prompt-budget'
 export type { PromptBudget } from './prompt-budget'

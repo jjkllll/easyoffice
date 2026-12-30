@@ -30,13 +30,17 @@ import { placeholderInstruction } from './redact'
 import { textForModel, redactLabelsOf } from './redact-view'
 import { redactGuardFor } from './redact-guard'
 import { presetSize } from '../slide-size'
-import { executeSlidesIntent } from './slides-decide'
+import { executeSlidesIntent, matchSlidesQuickIntent } from './slides-decide'
 import { stylePresetCatalog, stylePresetSkill } from '@easyoffice/pipelines/slides/style-presets'
 import {
   SLIDES_WORKFLOW_GUIDES,
   SLIDES_WORKFLOW_GUIDE_IDS,
   slidesWorkflowGuide,
 } from './slides-workflow-guides'
+
+/** Local decision routing line: appended only while the local decision model is enabled. */
+export const SLIDES_DECIDE_LINE =
+  '- If decide is in the tool list and the user asks for a simple deterministic slide action (format, alignment, spacing, duplicate/move page, background, notes, find/replace, print), call decide(intent=<verbatim request>), never invent parameters; on fallback/ask use normal tools or ask.'
 
 /** Sizes generate_deck can start a deck at. */
 const GENERATION_SLIDE_SIZES: Record<string, { cx: number; cy: number }> = {
@@ -198,6 +202,7 @@ export interface DeckAccess {
     mode?: 'replace' | 'append' | 'insert_at',
     deckName?: string,
     insertAt?: number,
+    landingKey?: string,
   ): Promise<{
     ok: boolean
     pages?: number
@@ -206,6 +211,7 @@ export interface DeckAccess {
     error?: string
     fallbackReason?: string
     imageFailures?: { page: number; url: string }[]
+    alreadyLanded?: boolean
   }>
   /** Redo one slide in place: land the marker's page as a replacement for slide slideIndex (other slides untouched; undoable with ⌘Z). */
   regenerateSlide?(
@@ -419,7 +425,7 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'list_commands',
     description:
-      'List the app’s own menu/ribbon command ids, optionally filtered. Use it to find the id for run_command instead of guessing.',
+      'List app menu/ribbon command ids (optionally filtered) for run_command.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -431,8 +437,7 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'run_command',
     description:
-      'Run one of the app’s own menu/ribbon commands by id — the same path a menu item or ribbon button takes, so dialogs, panes and view modes open exactly as when clicked. ' +
-      'Use list_commands when you do not know the id; a command that only opens a dialog says so, and the person finishes it there.',
+      'Run an app menu/ribbon command by id (same path as clicking). Use list_commands when the id is unknown; a dialog command says so and the person finishes it there.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -445,8 +450,7 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'find_replace',
     description:
-      'Find and replace text across the whole deck in one call (the same matching the Find & Replace dialog uses) and report how many replacements landed. ' +
-      'Use it for "把所有 Q3 改成 Q4" style requests; one undo step. When nothing matches it says so — never claim an edit.',
+      'Find and replace text across the whole deck (same matching as Find & Replace), one undo step; reports replacements. Use for "把所有 Q3 改成 Q4"; never claim an edit when nothing matched.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -460,10 +464,7 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'print_document',
     description:
-      'Print the deck, one sentence, no dialog: the same pipeline the Print dialog runs (slides rendered at print quality, laid out, spooled). ' +
-      'slides: 1-based page numbers (omit = the whole deck); layout "full" (default) | "handout2" | "handout3" | "handout4" | "handout6" | "handout9" | "notes" | "outline"; ' +
-      'copies 1..99; duplex "simplex" | "longEdge" | "shortEdge"; printer by name (omit = system default). ' +
-      'When the machine has no printer the print dialog opens so the person chooses — say that, never claim a printout.',
+      'Print the deck without a dialog (same pipeline as the Print dialog): slides 1-based (omit = all); layout "full"(default)|"handout2/3/4/6/9"|"notes"|"outline"; copies 1..99; duplex simplex/longEdge/shortEdge; printer by name. With no printer the dialog opens — say so, never claim a printout.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -479,7 +480,7 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'read_slide',
     description:
-      'Read all elements of a page with full text (untruncated) and current colors (fill/text/stroke, hex). Call before rewriting a page.',
+      'Read all elements of a page with full untruncated text and current colors; call before rewriting.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -491,9 +492,8 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'execute_slide_script',
     description:
-      "[Preferred tool for editing existing elements on one page] Runs your JS script atomically (one undo; failure rolls back) and returns a layout audit (overlap/bounds/overflow). els gives live geometry/text/colors in px, origin top-left; colors are read-only; locked = decoration. No read_slide first; fix audit problems immediately in the same turn (max 2 rounds; only an audit ✅ pass counts as done). Full syntax, restrictions, examples and group rules: load_guide('edit_script').\n" +
-      "Primitives: setBox(id, {x?,y?,w?,h?,rotation?}); moveBy(id, dx, dy); resizeBy(id, dw, dh); setText(id, textOrParagraphs) (whole replacement; string split by \\n or paragraph array; plain runs inherit formatting); setStyle(id, {fontSize?,color?,bold?,italic?,underline?,align?,fontFamily?}) (omit fontFamily unless named); setFill(id, color|'none'); setStroke(id, {color?,widthPt?} | null); log(...); return value echoed.\n" +
-      'els: {id,type,text,x,y,w,h,rotation,fontSizePt?,fill?,textColor?,strokeColor?,inGroup?,groupId?,locked?}; canvas: {w,h} px. A layout that must be rebuilt or most text rewritten → regenerate_slide.',
+      "[Preferred for editing existing elements on one page] Runs a JS script atomically (one undo; rollback on failure) and returns a layout audit (overlap/bounds/overflow). els = live px geometry/text/colors (top-left origin); colors read-only; locked = decoration. No read_slide first; fix audit problems immediately (max 2 rounds; only ✅ pass counts as done). Syntax, rules, examples, groups: load_guide('edit_script').\n" +
+      'Primitives: setBox(id,{x,y,w,h,rotation?}), moveBy, resizeBy, setText (whole replacement; inherits formatting), setStyle, setFill, setStroke, log; return echoed. els {id,type,text,x,y,w,h,rotation,fontSizePt,fill,textColor,strokeColor,inGroup,groupId,locked}; canvas {w,h}. Rebuild layout or rewrite most text → regenerate_slide.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -510,7 +510,7 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'web_search',
     description:
-      'Web search for text information (material/data/facts). Use when you need current information or are unsure about facts. Returns title/link/snippet.',
+      'Web search for text information (material/data/facts) when current or uncertain; returns title/link/snippet.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -523,7 +523,7 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'image_search',
     description:
-      'Search image assets (for slide imagery). Returns a list of imageUrl; after choosing, insert with insert_web_image.',
+      'Search image assets for slide imagery; returns imageUrl list for insert_web_image.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -536,13 +536,13 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'generate_image',
     description:
-      'AI image generation/editing (text-to-image or referenceImageUrls) returns an image URL. New imagery: insert_web_image. Edit an existing slide picture: generate then replace_image (no duplicate). Original illustrations/icons/backgrounds; real photos use image_search; never recreate user-attached images (use attachment://<name>). Transparent icons: transparentBackground:true. Rules: load_guide("media").',
+      'Generate or edit an image (prompt/referenceImageUrls), returns its URL. New imagery → insert_web_image; edit a slide picture → generate then replace_image. Real photos → image_search; never recreate attached images (attachment://<name>); transparent icons: transparentBackground:true. Rules: load_guide("media").',
     inputSchema: {
       type: 'object',
       properties: {
         prompt: {
           type: 'string',
-          description: 'Image description (English better; text verbatim)',
+          description: 'Image description (English; text verbatim)',
         },
         model: {
           type: 'string',
@@ -551,11 +551,11 @@ const TOOLS: AgentToolDef[] = [
         referenceImageUrls: {
           type: 'array',
           items: { type: 'string' },
-          description: 'URLs of reference images / images to edit (required for editing tasks)',
+          description: 'Reference/edit image URLs (required for editing)',
         },
         aspectRatio: {
           type: 'string',
-          description: 'Aspect ratio: 1:1|4:3|16:9|9:16|3:4|2:3|3:2|auto',
+          description: '1:1|4:3|16:9|9:16|3:4|2:3|3:2|auto',
         },
         transparentBackground: {
           type: 'boolean',
@@ -568,24 +568,24 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'analyze_media',
     description:
-      'Analyze images/audio/video (video/audio need a Genspark or Gemini media provider): pass media URLs/local paths and English requirements; returns analysis text. Details and paging: load_guide("media").',
+      'Analyze images/audio/video (video/audio need EasyOffice or Gemini media provider): mediaUrls/local paths + English requirements; returns analysis text. Long analyses page via offset with the same inputs. Details: load_guide("media").',
     inputSchema: {
       type: 'object',
       properties: {
         mediaUrls: {
           type: 'array',
           items: { type: 'string' },
-          description: 'List of media URLs or local file paths',
+          description: 'Media URLs or local paths',
         },
         requirements: {
           type: 'string',
           description:
-            'Analysis requirements (English): what to extract and how the result will be used (e.g. extract key points for slides)',
+            'Requirements (English): what to extract and how it will be used',
         },
         offset: {
           type: 'integer',
           description:
-            'Offset for a later page of a long analysis (same mediaUrls/requirements; not analyzed again; default 0)',
+            'Page offset for long analyses (same inputs; default 0)',
         },
       },
       required: ['mediaUrls', 'requirements'],
@@ -594,7 +594,7 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'insert_web_image',
     description:
-      'Insert an image URL (from image_search/generate_image) at pixel coordinates. w×h is a layout frame: the image keeps aspect ratio, fills and center-crops (cover). To place a user-attached image pass url=attachment://<exact file name> — embeds original bytes; never recreate it or ask for base64. Leave whitespace between images and text; no overlap. Details: load_guide("media").',
+      'Insert an image URL from image_search/generate_image at px coordinates; w×h is a cover-crop frame. Attached image: url=attachment://<exact file name> (embeds original; never recreate/ask base64). Keep whitespace between images/text; no overlap. load_guide("media").',
     inputSchema: {
       type: 'object',
       properties: {
@@ -602,7 +602,7 @@ const TOOLS: AgentToolDef[] = [
         url: {
           type: 'string',
           description:
-            'Direct image link (imageUrl from image_search), or attachment://<file name> to embed a user-attached image as-is',
+            'Direct imageUrl, or attachment://<file name> for an attached image',
         },
         x: { type: 'number' },
         y: { type: 'number' },
@@ -615,14 +615,14 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'replace_image',
     description:
-      "Swap a picture's source in place (position, size, z-order, border, effects survive); never delete+reinsert to change it. For AI edits (background removal/upscale/etc.) generate with referenceImageUrls then replace_image; new image fills/crops to the frame (no stretch). keepCrop keeps the crop only when the new image has the same pixel geometry.",
+      "Replace a picture's source in place (position, size, z-order, effects survive; never delete+reinsert). AI edits: generate_image(referenceImageUrls) then replace_image. New image cover-crops; keepCrop keeps crop only with matching pixel geometry.",
     inputSchema: {
       type: 'object',
       properties: {
         slideIndex: { type: 'integer' },
         sourceId: { type: 'string', description: 'Picture element id' },
         url: { type: 'string', description: 'Direct image link' },
-        keepCrop: { type: 'boolean', description: 'Keep the existing crop window (default false)' },
+        keepCrop: { type: 'boolean', description: 'Keep crop (default false)' },
       },
       required: ['slideIndex', 'sourceId', 'url'],
     },
@@ -630,7 +630,7 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'ask_clarification',
     description:
-      '[New deck, only when key choices are open] Options card for 2–4 topic-specific trade-offs (audience/scenario/tone/focus/page count), ≤5 options each; wait for choices, then pass them in generate_deck context. Skip if the request already specifies them; don\'t repeat questions in reply. Details: load_guide("create")',
+      '[New deck, only when key choices are open] Options card: 2–4 trade-offs (audience/scenario/tone/focus/page count), ≤5 options each; wait, then pass answers in generate_deck context. Skip when already specified. load_guide("create")',
     inputSchema: {
       type: 'object',
       properties: {
@@ -640,15 +640,15 @@ const TOOLS: AgentToolDef[] = [
           items: {
             type: 'object',
             properties: {
-              id: { type: 'string', description: 'Short unique id' },
-              label: { type: 'string', description: 'Question' },
-              description: { type: 'string', description: 'Optional note' },
+              id: { type: 'string' },
+              label: { type: 'string' },
+              description: { type: 'string' },
               options: {
                 type: 'array',
                 items: { type: 'string' },
-                description: 'Options (≤5)',
+                description: '≤5 options',
               },
-              multi: { type: 'boolean', description: 'Multi-select (default single)' },
+              multi: { type: 'boolean' },
             },
             required: ['id', 'label', 'options'],
           },
@@ -660,7 +660,7 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'regenerate_slide',
     description:
-      '[Redo/redesign this page in place; other pages untouched, undoable] For redo/redesign/another layout, not element tweaks. read_slide first, then a detailed brief (copy original text/data verbatim; what to change; target layout). image_urls: real URLs from image_search when needed. On generation failure do not loop — edit with execute_slide_script or tell the user to retry. Flow: load_guide("create")',
+      '[Redo/redesign this page in place; others untouched; undoable] read_slide first; pass a detailed brief keeping original text/data verbatim and the target layout; image_urls from image_search if needed. On failure do not loop — use execute_slide_script or tell the user to retry. load_guide("create")',
     inputSchema: {
       type: 'object',
       properties: {
@@ -668,20 +668,20 @@ const TOOLS: AgentToolDef[] = [
         brief: {
           type: 'string',
           description:
-            'What goes in each region (copy real text/data to keep verbatim) and the layout to use.',
+            'Regions (keep real text/data verbatim) and layout to use',
         },
         title: { type: 'string' },
         layout: { type: 'string' },
         image_urls: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Real http(s) image URLs ([] for none)',
+          description: 'Real http(s) image URLs; [] none',
         },
         dataSource: {
           type: 'string',
           enum: ['user', 'document', 'search', 'sample'],
           description:
-            "Required with figures: user/document/search/sample ('search' needs web_search)",
+            "Required with figures ('search' needs web_search)",
         },
       },
       required: ['slideIndex', 'brief'],
@@ -690,8 +690,7 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'generate_deck',
     description:
-      '[First choice for creating a whole new deck or adding pages] Self-driven pipeline: system designs style (from built-in presets unless user stated a look), outlines, generates + lands pages one by one. Never hand-write style, outline or pages. Call load_guide("create") before a new deck; load_guide("data") for data/chart pages.' +
-      ' New deck: ask_clarification once only for unknown key choices; pass topic + approx_pages (10 if none) + context + optional style / style_template (preset id). Images are opt-in: set include_images:true only when the user explicitly asks for photos/images or supplies image URLs; web_search only when the user asks for research/latest facts or facts need verification (not by default). Add pages: pages + insert_mode:"append". If result reports unplanned/failed pages, fill them as instructed before claiming complete; after generation only tweak elements when asked.',
+      '[First choice for a new deck or adding pages] Self-driven pipeline: style → outline → generate → land pages; never hand-write these. load_guide("create") before a new deck; load_guide("data") for data/chart pages. New deck: topic + approx_pages (default 10) + context, optional style/style_template; ask_clarification only for unknown choices. include_images true only when the user asks for photos/images or supplies URLs; web_search only for requested/latest/uncertain facts. Add pages: pages + insert_mode:"append". Fill unplanned/failed pages before claiming completion; do not polish generated pages unless asked.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -703,7 +702,7 @@ const TOOLS: AgentToolDef[] = [
           type: 'integer',
           minimum: 1,
           maximum: MAX_APPROX_PAGES,
-          description: `Page count from the user's request (max ${MAX_APPROX_PAGES}); default ${DEFAULT_APPROX_PAGES} if omitted`,
+          description: `Page count (default ${DEFAULT_APPROX_PAGES}, max ${MAX_APPROX_PAGES})`,
         },
         context: {
           type: 'string',
@@ -730,12 +729,12 @@ const TOOLS: AgentToolDef[] = [
               image_queries: {
                 type: 'array',
                 items: { type: 'string' },
-                description: 'Keywords or URLs; [] none',
+                description: 'Keywords/URLs; [] none',
               },
               image_prompts: {
                 type: 'array',
                 items: { type: 'string' },
-                description: 'Generated illustrations (max 2)',
+                description: 'Max 2 generated illustrations',
               },
             },
             required: ['title', 'brief', 'layout'],
@@ -744,28 +743,28 @@ const TOOLS: AgentToolDef[] = [
         insert_mode: {
           type: 'string',
           enum: ['replace', 'append'],
-          description: 'replace (explicit on content deck) | append',
+          description: 'Explicit replace | append',
         },
         slide_size: {
           type: 'string',
           enum: Object.keys(GENERATION_SLIDE_SIZES),
-          description: 'Optional new-deck size: 4:3/A4/A3/portrait/1:1/9:16',
+          description: 'Optional new-deck size',
         },
         style_template: {
           type: 'string',
           description:
-            'Saved template name or built-in preset id (data-journalism, editorial, swiss-minimal, dark-tech, blueprint, soft-rounded, paper-cut, glassmorphism)',
+            'Saved template name or built-in preset id',
         },
         include_images: {
           type: 'boolean',
           description:
-            'Set true ONLY when the user explicitly asked for photos/images or supplied image URLs; otherwise omit (default false: no image search or generation)',
+            'Only when user asks for photos/images or supplies URLs',
         },
         dataSource: {
           type: 'string',
           enum: ['user', 'document', 'search', 'sample'],
           description:
-            "Required with figures: user/document/search/sample ('search' needs web_search)",
+            "Required with figures ('search' needs web_search)",
         },
       },
     },
@@ -773,7 +772,7 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'save_style_template',
     description:
-      '[Save the current deck style as a reusable template] Saves the Style Skill under this name plus the layout skeleton (title box, brand-image slot, accent shapes, backgrounds). Reuse with generate_deck style_template to skip style generation. Call when asked to save this style as a template.',
+      'Save the current deck Style Skill + layout skeleton as a reusable template; reuse with generate_deck style_template to skip style generation. Call when asked to save this style.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -788,18 +787,18 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'list_style_templates',
     description:
-      'List saved style templates and built-in visual style presets. Call before using a saved/last style or a preset, then pass the name/id as generate_deck style_template.',
+      'List saved style templates and built-in presets; pass the name/id as generate_deck style_template.',
     inputSchema: { type: 'object', properties: {}, required: [] },
   },
   {
     name: 'edit_chart',
     description:
-      'Modify a native chart (imported charts convert to editable on first edit): type/data/colors/elements; series need dataSource (load_guide("media")).',
+      'Modify a native chart (imported charts become editable on first edit): type/data/colors/elements; series need dataSource (load_guide("media")).',
     inputSchema: {
       type: 'object',
       properties: {
         slideIndex: { type: 'integer' },
-        sourceId: { type: 'string', description: 'Chart element id' },
+        sourceId: { type: 'string' },
         kind: {
           type: 'string',
           enum: [
@@ -826,11 +825,7 @@ const TOOLS: AgentToolDef[] = [
           ],
           description: 'Type',
         },
-        categories: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'Categories',
-        },
+        categories: { type: 'array', items: { type: 'string' } },
         series: {
           type: 'array',
           items: {
@@ -841,13 +836,13 @@ const TOOLS: AgentToolDef[] = [
             },
             required: ['name', 'values'],
           },
-          description: 'Series (name, values)',
+          description: 'Series',
         },
         dataSource: {
           type: 'string',
           enum: ['user', 'document', 'search', 'sample'],
           description:
-            "Series provenance: 'user'/'document'/'search'/'sample' ('search' needs web_search; 'sample' disclose)",
+            "Series provenance ('search' needs web_search; 'sample' disclose)",
         },
         colorScheme: {
           type: 'string',
@@ -857,14 +852,10 @@ const TOOLS: AgentToolDef[] = [
         legendPos: {
           type: 'string',
           enum: ['b', 't', 'r', 'l', 'none'],
-          description: 'Legend',
         },
         dataLabels: { type: 'boolean' },
         gridlines: { type: 'boolean' },
-        switchRowCol: {
-          type: 'boolean',
-          description: 'Switch rows/cols',
-        },
+        switchRowCol: { type: 'boolean' },
       },
       required: ['slideIndex', 'sourceId'],
     },
@@ -872,9 +863,8 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'apply_ops',
     description:
-      '[Canonical edit surface] Apply a list of ops as ONE atomic transaction by default (any failure rolls all back); dry_run validates without changing the deck. The tool for every edit without a dedicated tool (elements, fill/stroke, transforms, delete, z-order, grouping, crop, opacity, effects, links, tables, background, notes, page delete/move/duplicate, transitions, sections, theme) and for batches; for one-page layout math prefer execute_slide_script.\n' +
-      'Addressing: every op takes target:{slide, el?} — slide 0-based or durable "s_<n>"; el = element id from outline/read_slide (e_* durable). Group children: target.el + group:"<group id>".\n' +
-      'Units are document-space EMU; read_slide reports "1 px = N EMU" (convert with it; 9525 only for standard 16:9). Sizes are pt. setText on an existing element: runs with only text inherit original formatting — omit fontSize/color/fontFamily unless asked. Op names, fields, signatures and examples are in load_guide (a failing op returns its signature). addChart takes dataSource user/document/search/sample ("search" needs web_search).',
+      '[Canonical edit surface] Apply ops as ONE atomic transaction (dry_run validates only); covers edits without a dedicated tool (elements, transforms, z-order/group/crop/opacity/effects/links/tables/background/notes/page ops/transitions/sections/theme) and batches; prefer execute_slide_script for one-page layout math.\n' +
+      'Addressing: target:{slide, el?} (slide 0-based or "s_<n>"; el from outline/read_slide, e_* durable; group children add group:"<group id>"). Units EMU (read_slide reports px→EMU; pt for sizes); setText-only runs inherit formatting. Op fields/examples: load_guide (failure returns signature). addChart dataSource user/document/search/sample ("search" needs web_search).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -896,7 +886,7 @@ const TOOLS: AgentToolDef[] = [
   {
     name: 'load_guide',
     description:
-      'Load op docs (fields/signatures/examples) or workflow guides. Call before an unfamiliar op group or a complex new deck/script.\n' +
+      'Load op docs or workflow guides; call before an unfamiliar op group or complex new deck/script.\n' +
       slideGuideCatalog(),
     inputSchema: {
       type: 'object',
@@ -1283,7 +1273,7 @@ export function formatSlideDump(slide: RenderSlide): string {
   return `Canvas ${slide.widthPx}×${slide.heightPx}px (1 px = ${pxToEmu} EMU)\n${parts.join('\n---\n') || '(no elements on this page)'}${colorNote}`
 }
 
-/** tools that need a media provider: Genspark login + cloud tools, or a BYOK media key in Settings */
+/** tools that need a media provider: EasyOffice login + cloud tools, or a BYOK media key in Settings */
 function hiddenMediaTools(access: DeckAccess): Set<string> {
   const hidden = new Set<string>()
   if (access.imageGenAvailable?.() === false) hidden.add('generate_image')
@@ -1294,12 +1284,15 @@ function hiddenMediaTools(access: DeckAccess): Set<string> {
 function mediaToolsOffNote(hidden: Set<string>): string {
   if (hidden.size === 0) return ''
   const plural = hidden.size > 1
-  return `\n\nNote: ${[...hidden].join(' and ')} ${plural ? 'are' : 'is'} currently unavailable (no image/media provider: signed out of Genspark or cloud tools off, and no media API key in Settings). Do not call or promise ${plural ? 'them' : 'it'}; for imagery use image_search + insert_web_image instead.`
+  return `\n\nNote: ${[...hidden].join(' and ')} ${plural ? 'are' : 'is'} currently unavailable (no image/media provider: signed out of EasyOffice or cloud tools off, and no media API key in Settings). Do not call or promise ${plural ? 'them' : 'it'}; for imagery use image_search + insert_web_image instead.`
 }
 
 /** Catalog shown in load_guide: op guide groups plus the on-demand workflow guides. */
 function slideGuideCatalog(): string {
-  return `Op groups: ${OP_GROUPS.join(', ')}. Workflow guides: ${Object.keys(SLIDES_WORKFLOW_GUIDES).join(', ')} (create = generation workflow; edit_script = script syntax/examples; media = image/media rules; data = chart/table design rules; print_style = print/replace/templates).`
+  const workflow = SLIDES_WORKFLOW_GUIDE_IDS.map(
+    (id) => `${id} = ${SLIDES_WORKFLOW_GUIDES[id]!.summary}`,
+  ).join('; ')
+  return `Op groups: ${OP_GROUPS.join(', ')}. Workflow guides: ${workflow}.`
 }
 
 function slideGuide(id: string): string | undefined {
@@ -1312,6 +1305,15 @@ export interface SlidesSkill extends AgentSkill {
     routed?: DecisionRouteResult,
     params?: Record<string, unknown>,
   ): Promise<DecisionSkillExecution>
+  executeQuickIntent(
+    intent: string,
+    beforeExecute?: () => void,
+  ): Promise<{
+    command: { skillId: string; label: string }
+    execution: DecisionSkillExecution
+  } | null>
+  /** Clear the per-conversation reminder of guides loaded earlier (new chat). */
+  resetLoadedGuides(): void
 }
 
 /** Editable elements selected on the current page, in script-els id form. */
@@ -1345,13 +1347,38 @@ export function createSlidesSkill(access: DeckAccess): SlidesSkill {
 
   // Safety net for when the AI ignores the "pass all pages at once" constraint: separate calls no longer overwrite each other (P0-1).
   const state: SkillState = {}
+  const runDirect = (
+    intent: string,
+    skill: { id: string; label: string },
+    beforeExecute?: () => void,
+  ): Promise<DecisionSkillExecution> => {
+    beforeExecute?.()
+    return executeSlidesIntent({
+      intent,
+      routed: {
+        outcome: 'skill',
+        reason: 'quick-command',
+        skill: { id: skill.id, label: skill.label },
+        confidence: 1,
+        alternatives: [],
+        latencyMs: 0,
+      },
+      direct: true,
+      slides: () => access.getSlides(),
+      current: () => access.getCurrent(),
+      selectedElements: () => selectedEditElements(access),
+      runTool: (name, input) => executeTool(access, { id: 'decide-skill', name, input }, state),
+    })
+  }
   return {
     id: 'slides',
     // live like tools: the off-note overrides the prose that still mentions the hidden tools
     get systemPrompt() {
-      // The system prompt is the fixed core (<=2k). Live state and per-turn
-      // notes go through buildContext so the system prefix stays small.
-      return systemPrompt
+      // The system prompt is the compact core; live state and per-turn notes
+      // go through buildContext. The decide line only appears while the local
+      // decision model is enabled (withDecideTool exposes the tool then).
+      const base = systemPrompt.trimEnd()
+      return access.decisionEnabled?.() ? `${base}\n${SLIDES_DECIDE_LINE}` : base
     },
     // live view: the predicates are re-read before every model request
     get tools() {
@@ -1362,14 +1389,18 @@ export function createSlidesSkill(access: DeckAccess): SlidesSkill {
       const outline = `<deck outline>\n${buildDeckOutline(access.getSlides(), access.getCurrent(), access.getSelectedIds())}\n</deck outline>`
       const progress = buildProgressNote(state)
       const mediaNote = mediaToolsOffNote(hiddenMediaTools(access))
+      const loaded = loadedGuidesNote(state)
       // spans the reader withheld are named here, from the live deck, so the
       // model can see the marker exists and write around it. A deck with none
       // pays nothing and is not told to look for markers that are not there.
       const labels = deckRedactLabels(access)
       const redact = labels.length > 0 ? `\n\n${placeholderInstruction(labels)}` : ''
-      return `${outline}${progress ? `\n${progress}` : ''}${mediaNote}${redact}`
+      return `${outline}${progress ? `\n${progress}` : ''}${mediaNote}${loaded ? `\n${loaded}` : ''}${redact}`
     },
     executeTool: (call, signal) => executeTool(access, call, state, signal),
+    resetLoadedGuides: () => {
+      state.loadedGuides?.clear()
+    },
     executeIntent: (intent, routed, params) =>
       executeSlidesIntent({
         intent,
@@ -1382,6 +1413,18 @@ export function createSlidesSkill(access: DeckAccess): SlidesSkill {
         selectedElements: () => selectedEditElements(access),
         runTool: (name, input) => executeTool(access, { id: 'decide-skill', name, input }, state),
       }),
+    executeQuickIntent: async (intent, beforeExecute) => {
+      const command = matchSlidesQuickIntent(intent)
+      if (!command) return null
+      return {
+        command,
+        execution: await runDirect(
+          intent,
+          { id: command.skillId, label: command.label },
+          beforeExecute,
+        ),
+      }
+    },
   }
 }
 
@@ -1404,6 +1447,8 @@ interface SkillState {
   lastTopic?: string
   /** Core hook of the most recent generate_deck, for a slide regenerated later */
   lastCoreHook?: string
+  /** Guides already delivered by load_guide in this conversation (lightweight reminder). */
+  loadedGuides?: Set<string>
 }
 
 /**
@@ -1443,6 +1488,15 @@ function buildProgressNote(state?: SkillState): string {
     `Immediately fill in the unfinished pages above with generate_deck(pages: briefs for the missing pages, insert_mode:"append"); do not stop and do not substitute native tools.\n` +
     `</generation-progress>`
   )
+}
+
+/** One lightweight line naming the guides already delivered in this conversation. */
+function loadedGuidesNote(state?: SkillState): string {
+  const loaded = state?.loadedGuides
+  if (!loaded || loaded.size === 0) return ''
+  const names = [...OP_GROUPS, ...SLIDES_WORKFLOW_GUIDE_IDS].filter((id) => loaded.has(id))
+  if (names.length === 0) return ''
+  return `<loaded-guides>${names.join(', ')} (rules loaded earlier; call load_guide if needed)</loaded-guides>`
 }
 
 const fail = (summary: string, output: string) => ({
@@ -2702,7 +2756,7 @@ async function executeTool(
           const marker = markerByIndex[nextToLand] as string
           if (marker.length > 0) {
             const m: 'replace' | 'append' = firstDone ? 'append' : insertMode
-            const r = await access.landGeneratedPages!([marker], m, deckName)
+            const r = await access.landGeneratedPages!([marker], m, deckName, undefined, marker)
             if (r.ok) {
               if (r.fallbackReason) {
                 degraded.push(nextToLand)
@@ -2795,12 +2849,13 @@ async function executeTool(
           if (!marker) continue
           const isFirstLand = !firstDone
           const r = isFirstLand
-            ? await access.landGeneratedPages!([marker], insertMode, deckName)
+            ? await access.landGeneratedPages!([marker], insertMode, deckName, undefined, marker)
             : await access.landGeneratedPages!(
                 [marker],
                 'insert_at',
                 deckName,
                 baseOffset + doneFlags.slice(0, idx).filter(Boolean).length,
+                marker,
               )
           if (r.ok) {
             if (isFirstLand) {
@@ -3132,6 +3187,10 @@ async function executeTool(
         )
       }
       const groups = [...new Set(raw)]
+      if (state) {
+        state.loadedGuides ??= new Set()
+        for (const g of groups) state.loadedGuides.add(g)
+      }
       return {
         output: groups.map((g) => slideGuide(g)!).join('\n\n---\n\n'),
         mutated: false,

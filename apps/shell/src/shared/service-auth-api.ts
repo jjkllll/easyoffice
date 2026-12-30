@@ -28,4 +28,7 @@ export const SERVICE_AUTH_CHANNELS = {
   login: 'service-auth:login',
   register: 'service-auth:register',
   logout: 'service-auth:logout',
+  requestPasswordReset: 'service-auth:request-password-reset',
+  verifyPasswordReset: 'service-auth:verify-password-reset',
+  confirmPasswordReset: 'service-auth:confirm-password-reset',
 } as const

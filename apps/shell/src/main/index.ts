@@ -13,7 +13,7 @@ import {
 import { randomUUID } from 'node:crypto'
 import { basename, dirname, extname, join, resolve } from 'node:path'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { hostname, tmpdir } from 'node:os'
 import {
   BrowserWindow,
   Menu,
@@ -23,6 +23,7 @@ import {
   ipcMain,
   nativeImage,
   nativeTheme,
+  Notification,
   screen,
   session,
   shell,
@@ -45,6 +46,8 @@ import {
   restartImageRuntimeForLanShare,
   stopImageRuntime as stopLocalImageRuntime,
 } from './local-image'
+import { registerLocalVideoIpc } from './local-video/ipc'
+import { registerAssistantMediaIpc } from './assistant-media'
 import { registerLanShare } from './local-models/lan-share'
 import { tabStripOverlay } from './title-bar-overlay'
 import { shellWindowBackground } from './window-background'
@@ -101,7 +104,9 @@ import {
   windowMenuTemplate,
   aboutMenuItem,
   checkUpdatesMenuItem,
+  reportProblemMenuItem,
   setSettingsInvoker,
+  setReportProblemInvoker,
   setUpdateCheckInvoker,
   settingsMenuItem,
   installRendererProtocol,
@@ -117,6 +122,8 @@ import {
   tileWindows,
 } from '@easyoffice/electron-utils'
 import { createMainProcessProxyDispatcher } from '@easyoffice/electron-utils/main-proxy'
+import { fetchWebPage } from './home-web'
+import { extractFetchedBinary } from './home-binary'
 import {
   readAppSettings,
   writeAppSetting,
@@ -197,6 +204,7 @@ import {
   removeStarredFiles,
   replaceRecentFile,
   registerAiIpc,
+  analyzeMediaWithInternalModel,
   registerProjectIpc,
   setStarredGroup,
   toggleStarredFile,
@@ -295,14 +303,16 @@ import {
 import { PDF_CHANNELS } from '../../../pdf/src/shared/ipc'
 import {
   convertImageFileToDocxLocal,
+  convertImageFileToXlsxLocal,
+  convertPdfBytesToDocxLocal,
   convertPdfFileToDocxLocalWithPrompt,
   ensurePdfium,
   PdfLoadError,
 } from './pdf2docx-local'
-import { convertPdfFileToPptxLocalWithPrompt } from './pdf2pptx-local'
+import { convertPdfFileToPptxLocal, convertPdfFileToPptxLocalWithPrompt } from './pdf2pptx-local'
 import { renderObjectPreview, type ObjectPreviewDeps } from './object-preview'
 import { extract as pdfExtract } from '../../../../packages/pdf2docx/src'
-import { convertPdfFileToXlsxLocalWithPrompt } from './pdf2xlsx-local'
+import { convertPdfFileToXlsxLocal, convertPdfFileToXlsxLocalWithPrompt } from './pdf2xlsx-local'
 import { closePdfPasswordDialog, promptPdfPassword } from './pdf-password-dialog'
 import { configureImageRuntime, registerImageIpc } from '../../../image/src/main/image-main'
 import {
@@ -372,6 +382,7 @@ import type { TabKind } from '../shared/tabs-api'
 import { TABS_CHANNELS } from '../shared/tabs-api'
 import { showErrorDialog } from './error-dialog'
 import { startRendererWatchdog } from './renderer-watchdog'
+import { initFeedback, markFeedbackCleanExit, scheduleCrashPrompt } from './feedback'
 import {
   capStatPaths,
   matchesExtFamily,
@@ -384,6 +395,7 @@ import {
   DOCX_RE,
   HTML_RE,
   IMAGE_RE,
+  VIDEO_RE,
   PDF_RE,
   PPTX_RE,
   TEXT_RE,
@@ -412,18 +424,42 @@ import {
   withoutExtraRoot,
 } from './folder-roots'
 import extractWorkerPath from './file-index/extract-worker?modulePath'
+import { extractText } from './file-index/extract'
 import { FileIndexer } from './file-index/indexer'
 import { FileIndexStore } from './file-index/store'
 import { normalizeFileSearchSettings, probeDecision, SearchReranker } from './file-index/rerank'
-import {
-  createKnowledgeDocument,
-  listKnowledgeFiles,
-  parseKbCreateRequest,
-  readKnowledgeFilePage,
-  searchKnowledgeBase,
-} from './knowledge-base'
+import { createKnowledgeDocument, parseKbCreateRequest } from './knowledge-base'
+import { KbManager } from './kb/manager'
 import { createFileViaCli } from './mcp/headless-cli'
-import { homeCliContext, runHomeCli, type HomeCliDeps } from './home-cli'
+import { homeCliContext, runHomeCli, validateSessionId, type HomeCliDeps } from './home-cli'
+import {
+  forgetMemory,
+  listMemories,
+  memoryFilePath,
+  rememberMemory,
+  searchMemories,
+  updateMemory,
+} from './memory-store'
+import {
+  copyWorkspaceFile,
+  editWorkspaceFile,
+  loadCreatedPaths,
+  saveCreatedPaths,
+  writeWorkspaceFile,
+} from './workspace-files'
+import { listSkillResources, readSkillResource } from './imported-skills'
+import { McpManager } from './mcp-client'
+import { DshPluginManager } from './dsh-plugin-host'
+import { renderDocumentPages } from './document-visual'
+import { runSandboxedJs } from './js-sandbox'
+import { getPlan, savePlan } from './plan-store'
+import {
+  getAssistantSettings,
+  assistantSettingsPath,
+  setAssistantSettings,
+} from './assistant-settings'
+import { resolveLocalCommandCwd, runLocalCommand, validateLocalCommand } from './local-command'
+import { ReminderManager, remindersPath } from './reminder-store'
 import { sanitizeFileBase } from './mcp/tools/document-tools'
 import { runHeadlessExport, type HeadlessExporters } from './headless-export'
 import { TabManager } from './tab-manager'
@@ -473,11 +509,15 @@ import {
 import { applyUpdateChannel, checkForUpdatesNow, initAutoUpdater } from './updater'
 import { currentPolicyDefaults } from './update-policy'
 import { initFreeTokens } from './free-tokens'
-import { initServiceHeartbeat, logoutServiceSession } from './service-heartbeat'
+import { logoutServiceSession } from './service-heartbeat'
 import { initServiceFiles } from './service-files'
 import { initFileTransfer } from './file-transfer'
 import { initServiceAuth } from './service-auth'
+import { initServerAiModels } from './server-ai-models'
+import { initServiceGroups } from './service-groups'
+import { initServiceContacts } from './service-contacts'
 import { isUpdateChannel, type UpdateChannel } from '../shared/update-api'
+import { FEEDBACK_CHANNELS, type FeedbackTarget } from '../shared/feedback-api'
 
 /**
  * EasyOffice unified shell: ONE Electron app, ONE BrowserWindow, hosting the
@@ -609,6 +649,34 @@ configureSheetsRuntime({
   // The sheets AI's create_document (docx/pdf/md) funnels into the docs-owned
   // creation flow, like the pdf app below.
   createDocument: createAiDocument,
+  convertImageToXlsx: async (imagePath) => {
+    const result = await convertImageFileToXlsxLocal(imagePath)
+    return {
+      xlsx: result.xlsx,
+      pages: result.pages,
+      warnings: result.warnings,
+      pageResults: result.pageResults.map((r) => ({
+        page: r.page,
+        status: r.status,
+        ...(typeof r.confidence === 'number' ? { confidence: r.confidence } : {}),
+      })),
+      scannedDocument: result.scannedDocument,
+    }
+  },
+  convertPdfToXlsx: async (pdfPath) => {
+    const result = await convertPdfFileToXlsxLocal(pdfPath)
+    return {
+      xlsx: result.xlsx,
+      pages: result.pages,
+      warnings: result.warnings,
+      pageResults: result.pageResults.map((r) => ({
+        page: r.page,
+        status: r.status,
+        ...(typeof r.confidence === 'number' ? { confidence: r.confidence } : {}),
+      })),
+      scannedDocument: result.scannedDocument,
+    }
+  },
 })
 const OBJECT_PREVIEW_TIMEOUT_MS = 45_000
 const objectPreviewDeps: ObjectPreviewDeps = {
@@ -645,6 +713,10 @@ configureSlidesRuntime({
   rendererFilePath: join(SLIDES_OUT, 'renderer', 'index.html'),
   openGeneratedPath: (path) => openGeneratedDocument(path),
   renderObjectPreview: (bytes, ext) => renderObjectPreview(bytes, ext, objectPreviewDeps),
+  convertPdfToPptx: async (pdfPath) => {
+    const result = await convertPdfFileToPptxLocal(pdfPath)
+    return { bytes: result.pptx, warnings: result.warnings }
+  },
 })
 configurePdfRuntime({
   preloadPath: join(PDF_OUT, 'preload', 'index.js'),
@@ -900,7 +972,7 @@ function initAnalytics(): void {
 
 // EasyOffice credit-usage page opened from the account menu's credits row.
 // Kept main-side so the renderer never supplies the URL.
-const CREDIT_USAGE_URL = 'https://www.genspark.ai/credit-usage'
+const CREDIT_USAGE_URL = 'https://easyoffice.top/credit-usage'
 
 // ---- "star us on GitHub" prompt (see star-prompt.ts for the rules) ----
 
@@ -989,7 +1061,7 @@ const tMain = createI18n({
     untitledDoc: '未命名文档',
     untitledDeck: '未命名演示文稿',
     untitledMarkdown: '未命名 Markdown',
-    untitledImage: 'Image',
+    untitledImage: '未命名图片',
     untitledHtml: '未命名 HTML',
     untitledPdf: '未命名 PDF',
     menuNewSlide: 'AI Slides',
@@ -3904,7 +3976,7 @@ const tMain = createI18n({
     untitledDoc: '未命名文件',
     untitledDeck: '未命名簡報',
     untitledMarkdown: '未命名 Markdown',
-    untitledImage: 'Image',
+    untitledImage: '未命名圖片',
     untitledHtml: '未命名 HTML',
     untitledPdf: '未命名 PDF',
     menuNewSlide: 'AI Slides',
@@ -4000,6 +4072,8 @@ const tm = (key: Parameters<typeof tMain>[1], params?: Parameters<typeof tMain>[
 
 let shellWindow: BrowserWindow | null = null
 let tabManager: TabManager | null = null
+/** set once the app is really quitting, so renderer teardown is not logged as a crash */
+let appQuitting = false
 
 /**
  * New file from a folder view: the click remembers the folder per kind, the
@@ -4190,6 +4264,19 @@ const folderWatchers = new Map<string, FolderWatcher>()
 let fileIndexStore: FileIndexStore | null = null
 let fileIndexer: FileIndexer | null = null
 let searchReranker: SearchReranker | null = null
+let kbManager: KbManager | null = null
+
+/** M2 knowledge-base manager: explicit sources, embeddings, management page IPC. */
+function ensureKbManager(): KbManager | null {
+  if (kbManager) return kbManager
+  try {
+    kbManager = new KbManager()
+  } catch (e) {
+    console.warn('[kb] unavailable:', e instanceof Error ? e.message : e)
+    return null
+  }
+  return kbManager
+}
 
 function readFileSearchSettings(): FileSearchSettings {
   return normalizeFileSearchSettings(readAppSettings(APP_SETTINGS_PATH()).fileSearch)
@@ -4572,7 +4659,9 @@ function createShellWindow(): void {
               ? tm('untitledMarkdown')
               : kind === 'html'
                 ? tm('untitledHtml')
-                : tm('untitledSheet'),
+                : kind === 'image'
+                  ? tm('untitledImage')
+                  : tm('untitledSheet'),
     // the tab strip is interface chrome, so its height follows the scale
     () => currentUiScale,
   )
@@ -4676,6 +4765,7 @@ function createShellWindow(): void {
       else tabManager?.closeActiveTab()
     },
     openGeneratedPath: (path) => openGeneratedDocument(path),
+    convertPdfToDocx: async (pdf) => (await convertPdfBytesToDocxLocal(pdf)).docx,
     convertImageToDocx: async (imagePath) => {
       const result = await convertImageFileToDocxLocal(imagePath)
       return {
@@ -5016,6 +5106,10 @@ function routeDocumentPath(filePath: string, placement?: DocsDropPlacement): boo
     const existing = tabManager.findImageTabByPath(filePath)
     if (existing) tabManager.activateTab(existing)
     else tabManager.openImageTab(filePath)
+    return true
+  }
+  if (VIDEO_RE.test(filePath)) {
+    void shell.openPath(filePath)
     return true
   }
   if (TEXT_RE.test(filePath)) {
@@ -5392,56 +5486,136 @@ function registerHomeIpc(): void {
     }
   })
 
-  // Knowledge-base channel: the AI-side read access to the reader's starred
-  // files (docs wires these into its panel; see knowledge-base.ts). Path
-  // arguments are validated against the starred set — a corpus file is the
-  // only thing a knowledge tool may read.
-  ipcMain.handle('kb:list', (): unknown => listKnowledgeFiles(readStarredFiles()))
+  // General assistant channels (AI 助手): SSRF-guarded web page reading and
+  // paged text of local files the file tree already exposes.
+  ipcMain.handle('ai:web-fetch', async (_event, raw: unknown): Promise<unknown> => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    const url = typeof req.url === 'string' ? req.url.trim() : ''
+    if (!url) return { ok: false, error: 'url is required' }
+    const maxChars = typeof req.maxChars === 'number' ? req.maxChars : undefined
+    const requirements =
+      typeof req.requirements === 'string' ? req.requirements.trim().slice(0, 2_000) : ''
+    return fetchWebPage(url, maxChars, {
+      requirements,
+      extractBinary: (input) =>
+        extractFetchedBinary(input, { analyzeMedia: analyzeMediaWithInternalModel }),
+    })
+  })
 
-  ipcMain.handle('kb:search', (_event, raw: unknown): unknown => {
-    const query = (raw && typeof raw === 'object' ? raw : {}) as { q?: unknown; limit?: unknown }
-    const q = typeof query.q === 'string' ? query.q : ''
-    const limitRaw = Number(query.limit)
-    const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.floor(limitRaw)) : 8
-    const store = fileIndexStore
-    if (!q.trim() || !store) return []
-    ensureFileIndexer()?.refreshIfStale(60_000)
-    const starred = readStarredFiles()
-    const hits = searchKnowledgeBase(
-      (qq, pool) =>
-        store.search(qq, { limit: pool }).hits.map((h) => ({
-          path: h.path,
-          name: h.name,
-          ext: h.ext,
-          snippetText: (h.snippet ?? []).map((part) => part.text).join(''),
-        })),
-      q,
-      starred,
-      Math.min(limit, 20),
-    )
-    return hits
+  ipcMain.handle(HOME_CHANNELS.readLocalFile, async (_event, raw: unknown): Promise<unknown> => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    const filePath = typeof req.path === 'string' ? req.path : ''
+    if (!filePath || !isUserVisibleFile(filePath, fileTargetSources())) {
+      return { ok: false, error: 'path is not available to the assistant' }
+    }
+    const extracted = await extractText(filePath)
+    if (extracted.kind === 'name-only')
+      return { ok: false, error: 'this file type cannot be read as text' }
+    if (extracted.kind === 'error') return { ok: false, error: extracted.error }
+    const rawOffset = Number(req.offset)
+    const offset = Number.isFinite(rawOffset)
+      ? Math.max(0, Math.min(extracted.text.length, Math.floor(rawOffset)))
+      : 0
+    const rawMax = Number(req.maxChars)
+    const maxChars = Number.isFinite(rawMax)
+      ? Math.min(20_000, Math.max(1_000, Math.floor(rawMax)))
+      : 8_000
+    return {
+      ok: true,
+      name: basename(filePath),
+      text: extracted.text.slice(offset, offset + maxChars),
+      totalChars: extracted.text.length,
+      offset,
+    }
+  })
+
+  // Knowledge-base channel (M2): explicit sources indexed with embeddings + FTS;
+  // paths are validated against indexed locations inside the configured sources.
+  ipcMain.handle('kb:list', (): unknown => ensureKbManager()?.listFiles() ?? [])
+
+  ipcMain.handle('kb:search', async (_event, raw: unknown): Promise<unknown> => {
+    const manager = ensureKbManager()
+    if (!manager) return []
+    const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    const q = typeof obj.q === 'string' ? obj.q : ''
+    const limitRaw = Number(obj.limit)
+    const limit = Number.isFinite(limitRaw) ? Math.min(20, Math.max(1, Math.floor(limitRaw))) : 8
+    const scope =
+      obj.scope === 'local' || obj.scope === 'lan' || obj.scope === 'auto' ? obj.scope : 'auto'
+    if (!q.trim()) return []
+    return manager.search(q, limit, { scope })
   })
 
   ipcMain.handle('kb:read', async (_event, raw: unknown): Promise<unknown> => {
-    const req = (raw && typeof raw === 'object' ? raw : {}) as {
-      path?: unknown
-      offset?: unknown
-    }
-    const path = typeof req.path === 'string' ? req.path : ''
-    const offsetRaw = Number(req.offset)
+    const manager = ensureKbManager()
+    if (!manager) throw new Error('knowledge base is unavailable')
+    const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    const path = typeof obj.path === 'string' ? obj.path : ''
+    const offsetRaw = Number(obj.offset)
     const offset = Number.isFinite(offsetRaw) ? Math.floor(offsetRaw) : 0
-    if (!path || !readStarredFiles().includes(path)) {
-      throw new Error('path is not in the knowledge base')
-    }
-    return readKnowledgeFilePage(path, offset)
+    if (!path) throw new Error('path is not in the knowledge base')
+    return manager.read(path, offset)
   })
 
-  // an @ mention attaches a corpus file: the attachment reads need it in the ledger
+  // an @ mention attaches a knowledge-base document: its read needs a grant in the ledger
   ipcMain.handle('kb:grant-mention', (event, path: unknown): boolean => {
-    if (typeof path !== 'string' || !readStarredFiles().includes(path)) return false
+    if (typeof path !== 'string') return false
+    const manager = ensureKbManager()
+    if (!manager || !manager.canGrantMention(path)) return false
     sharedPathGrants().grant(event.sender.id, [path])
     return true
   })
+
+  ipcMain.handle('kb:summary', (): unknown => ensureKbManager()?.summary() ?? null)
+  ipcMain.handle('kb:settings-get', (): unknown => ensureKbManager()?.getSettings() ?? null)
+  ipcMain.handle('kb:settings-set', (_event, patch: unknown): unknown => {
+    const manager = ensureKbManager()
+    if (!manager) throw new Error('knowledge base is unavailable')
+    return manager.setSettings(patch && typeof patch === 'object' ? patch : {})
+  })
+  ipcMain.handle('kb:source-add', async (_event, kind: unknown): Promise<unknown> => {
+    const manager = ensureKbManager()
+    if (!manager) return { ok: false, error: 'knowledge base is unavailable' }
+    if (kind !== 'folder' && kind !== 'file') return { ok: false, error: 'invalid source kind' }
+    return manager.addSource(kind)
+  })
+  ipcMain.handle('kb:source-remove', (_event, id: unknown): unknown => {
+    const manager = ensureKbManager()
+    if (!manager) throw new Error('knowledge base is unavailable')
+    return manager.removeSource(typeof id === 'string' ? id : '')
+  })
+  ipcMain.handle('kb:status', (): unknown => ensureKbManager()?.status() ?? null)
+  ipcMain.handle('kb:documents', (): unknown => ensureKbManager()?.listDocuments() ?? [])
+  ipcMain.handle('kb:refresh-index', (): void => {
+    ensureKbManager()?.refreshIndex()
+  })
+  ipcMain.handle('kb:reembed-all', (): void => {
+    ensureKbManager()?.reembedAll()
+  })
+  ipcMain.handle(
+    'kb:embedding-test',
+    (): Promise<unknown> =>
+      ensureKbManager()?.testEmbedding() ??
+      Promise.resolve({ ok: false, detail: 'knowledge base is unavailable' }),
+  )
+  ipcMain.handle(
+    'kb:embedding-install',
+    (): Promise<unknown> =>
+      ensureKbManager()?.installEmbeddingModel() ??
+      Promise.resolve({ ok: false, error: 'knowledge base is unavailable' }),
+  )
+  ipcMain.handle(
+    'kb:export',
+    (): Promise<unknown> =>
+      ensureKbManager()?.exportBundle() ??
+      Promise.resolve({ ok: false, error: 'knowledge base is unavailable' }),
+  )
+  ipcMain.handle(
+    'kb:import',
+    (): Promise<unknown> =>
+      ensureKbManager()?.importBundle() ??
+      Promise.resolve({ ok: false, error: 'knowledge base is unavailable' }),
+  )
 
   ipcMain.handle('kb:create-document', async (_event, raw: unknown): Promise<unknown> => {
     const req = parseKbCreateRequest(raw)
@@ -5470,7 +5644,7 @@ function registerHomeIpc(): void {
     runner: bundledCliRunner,
     workRoot: () => join(app.getPath('userData'), 'ask-ai-work'),
     outDir: defaultSaveDir,
-    sourcePaths: readStarredFiles,
+    sourcePaths: () => [...readStarredFiles(), ...(ensureKbManager()?.sourcePaths() ?? [])],
     recordRecent: recordRecentFile,
   }
   ipcMain.handle('kb:cli-context', (_event, sessionId: unknown): unknown =>
@@ -5490,6 +5664,536 @@ function registerHomeIpc(): void {
     })
   })
 
+  // Assistant long-term memory: local, user-controlled facts/preferences.
+  const assistantMemoryPath = () => memoryFilePath(app.getPath('userData'))
+
+  // Per-conversation assistant plan (survives reloads, shown in the home panel).
+  const planSession = (raw: unknown): string | null =>
+    typeof raw === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(raw) ? raw : null
+
+  // One-shot user reminders: persisted, fired with an OS notification while the app runs.
+  const broadcastRemindersChanged = (): void => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send(HOME_CHANNELS.reminderChanged)
+    }
+  }
+  const reminderManager = new ReminderManager(
+    remindersPath(app.getPath('userData')),
+    (reminder) => {
+      try {
+        if (Notification.isSupported()) {
+          new Notification({ title: 'EasyOffice', body: reminder.text }).show()
+        }
+      } catch {
+        // notifications unavailable
+      }
+      broadcastRemindersChanged()
+    },
+  )
+  reminderManager.start()
+  app.on('before-quit', () => reminderManager.stop())
+  ipcMain.handle(HOME_CHANNELS.reminderList, () => reminderManager.list())
+  ipcMain.handle(HOME_CHANNELS.reminderAdd, (_event, raw: unknown) => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    const result = reminderManager.add({
+      text: req.text,
+      dueAt: req.dueAt,
+      delayMinutes: req.delayMinutes,
+      repeat: req.repeat,
+    })
+    if (result.ok) broadcastRemindersChanged()
+    return result
+  })
+  ipcMain.handle(HOME_CHANNELS.reminderCancel, (_event, raw: unknown) => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    const result = reminderManager.cancel(req.id)
+    if (result.ok) broadcastRemindersChanged()
+    return result
+  })
+
+  // Assistant switches and the local command tool (enabled by default).
+  const assistantSettingsFile = () => assistantSettingsPath(app.getPath('userData'))
+  ipcMain.handle(HOME_CHANNELS.assistantSettingsGet, () =>
+    getAssistantSettings(assistantSettingsFile()),
+  )
+  ipcMain.handle(HOME_CHANNELS.assistantSettingsSet, (_event, raw: unknown) => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    return setAssistantSettings(assistantSettingsFile(), {
+      allowLocalCommand: req.allowLocalCommand,
+    })
+  })
+  ipcMain.handle(HOME_CHANNELS.runLocalCommand, async (event, raw: unknown): Promise<unknown> => {
+    const settings = getAssistantSettings(assistantSettingsFile())
+    if (!settings.allowLocalCommand) {
+      return {
+        ok: false,
+        error: 'local commands are disabled; enable them in Settings → Integrations',
+      }
+    }
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    const sessionId = planSession(req.sessionId)
+    if (!sessionId) return { ok: false, error: 'invalid conversation id' }
+    const validated = validateLocalCommand(req.command)
+    if (!validated.ok) return { ok: false, error: validated.error }
+    const workDir = join(app.getPath('userData'), 'ask-ai-work', sessionId)
+    const resolved = resolveLocalCommandCwd(workDir, req.cwd)
+    if (!resolved.ok) return { ok: false, error: resolved.error }
+    const senderWc = webContents.fromId(event.sender.id)
+    const parent = senderWc ? BrowserWindow.fromWebContents(senderWc) : null
+    const shown =
+      validated.command.length > 1000 ? `${validated.command.slice(0, 1000)}…` : validated.command
+    const options = {
+      type: 'warning' as const,
+      buttons: ['Allow once', 'Deny'],
+      defaultId: 1,
+      cancelId: 1,
+      title: 'Run local command?',
+      message: shown,
+      detail: `Working folder: ${resolved.cwd}\nThe assistant will run this shell command on your computer.`,
+    }
+    const answer =
+      parent && !parent.isDestroyed()
+        ? await dialog.showMessageBox(parent, options)
+        : await dialog.showMessageBox(options)
+    if (answer.response !== 0) {
+      return { ok: false, error: 'rejected by user', output: 'User rejected the command.' }
+    }
+    const timeout = typeof req.timeoutMs === 'number' ? req.timeoutMs : undefined
+    return runLocalCommand(validated.command, {
+      cwd: resolved.cwd,
+      ...(timeout !== undefined ? { timeoutMs: timeout } : {}),
+    })
+  })
+  ipcMain.handle(HOME_CHANNELS.planGet, (_event, raw: unknown) => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    const sessionId = planSession(req.sessionId)
+    return sessionId ? getPlan(app.getPath('userData'), sessionId) : []
+  })
+  ipcMain.handle(HOME_CHANNELS.planSave, (_event, raw: unknown) => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    const sessionId = planSession(req.sessionId)
+    return sessionId ? savePlan(app.getPath('userData'), sessionId, req.items) : []
+  })
+  ipcMain.handle(HOME_CHANNELS.memoryList, () => listMemories(assistantMemoryPath()))
+  ipcMain.handle(HOME_CHANNELS.memoryAdd, (_event, raw: unknown) => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    return rememberMemory(assistantMemoryPath(), req.content)
+  })
+  ipcMain.handle(HOME_CHANNELS.memoryUpdate, (_event, raw: unknown) => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    return updateMemory(assistantMemoryPath(), req.id, req.content)
+  })
+  ipcMain.handle(HOME_CHANNELS.memoryDelete, (_event, raw: unknown) => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    return forgetMemory(assistantMemoryPath(), req.id)
+  })
+  ipcMain.handle(HOME_CHANNELS.memorySearch, (_event, raw: unknown) => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    return searchMemories(assistantMemoryPath(), req.query, req.limit)
+  })
+
+  // Safe text-file operations inside the conversation work dir / save folder.
+  // Output files the assistant created are remembered across restarts so a
+  // later turn can edit its own document without touching user-owned files.
+  const createdPathsFile = join(app.getPath('userData'), 'assistant-created-files.json')
+  const createdPaths = loadCreatedPaths(createdPathsFile)
+  const workspaceFor = (rawSessionId: unknown) => {
+    const sessionId = validateSessionId(rawSessionId)
+    return {
+      sessionId,
+      roots: {
+        workDir: join(app.getPath('userData'), 'ask-ai-work', sessionId),
+        outDir: homeCliDeps.outDir(),
+      },
+      created: createdPaths,
+    }
+  }
+  ipcMain.handle(HOME_CHANNELS.writeFile, (_event, raw: unknown) => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    try {
+      const ws = workspaceFor(req.sessionId)
+      const result = writeWorkspaceFile(ws.roots, ws.created, {
+        name: req.name,
+        content: req.content,
+        location: req.location,
+      })
+      if (result.ok) saveCreatedPaths(createdPathsFile, createdPaths)
+      return result
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+  ipcMain.handle(HOME_CHANNELS.editFile, (_event, raw: unknown) => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    try {
+      const ws = workspaceFor(req.sessionId)
+      const result = editWorkspaceFile(ws.roots, ws.created, {
+        path: req.path,
+        oldText: req.oldText,
+        newText: req.newText,
+        replaceAll: req.replaceAll,
+      })
+      if (result.ok) saveCreatedPaths(createdPathsFile, createdPaths)
+      return result
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+  ipcMain.handle(HOME_CHANNELS.copyFile, (_event, raw: unknown) => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    try {
+      const ws = workspaceFor(req.sessionId)
+      const result = copyWorkspaceFile(
+        ws.roots,
+        ws.created,
+        (p) => isUserVisibleFile(p, fileTargetSources()),
+        { from: req.from, name: req.name, location: req.location },
+      )
+      if (result.ok) saveCreatedPaths(createdPathsFile, createdPaths)
+      return result
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+
+  // Skill-bundled resources (references/scripts/assets) with containment checks.
+  ipcMain.handle(HOME_CHANNELS.skillResources, (_event, name: unknown) =>
+    listSkillResources(app.getPath('userData'), name),
+  )
+  ipcMain.handle(HOME_CHANNELS.readSkillResource, (_event, raw: unknown) => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    return readSkillResource(app.getPath('userData'), req.name, req.path, req.offset, req.maxChars)
+  })
+
+  // External MCP tool servers configured by the user. Never installs anything;
+  // stdio commands and HTTP endpoints are explicit user configuration.
+  const mcpConfigPath = join(app.getPath('userData'), 'mcp-servers.json')
+  const mcpManager = new McpManager(mcpConfigPath)
+  ipcMain.handle(HOME_CHANNELS.mcpSnapshot, async () => {
+    try {
+      return await mcpManager.snapshot()
+    } catch {
+      return { servers: [], tools: [] }
+    }
+  })
+  ipcMain.handle(HOME_CHANNELS.mcpRefresh, async () => {
+    try {
+      return await mcpManager.refresh()
+    } catch {
+      return { servers: [], tools: [] }
+    }
+  })
+  ipcMain.handle(HOME_CHANNELS.mcpGetConfig, () => mcpManager.getConfig())
+  ipcMain.handle(HOME_CHANNELS.mcpSaveConfig, (_event, raw: unknown) => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    const result = mcpManager.saveConfig(req.servers)
+    if (result.ok) void mcpManager.refresh().catch(() => undefined)
+    return result
+  })
+  ipcMain.handle(HOME_CHANNELS.mcpCallTool, async (event, raw: unknown) => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    const name = typeof req.name === 'string' ? req.name : ''
+    const input =
+      req.input && typeof req.input === 'object' && !Array.isArray(req.input)
+        ? (req.input as Record<string, unknown>)
+        : {}
+    if (!name) return { ok: false, output: 'MCP tool name is required', error: 'missing tool name' }
+    // Non-read-only tools require explicit confirmation through the calling
+    // renderer; the confirmation dialog is owned by the renderer.
+    try {
+      const snapshot = await mcpManager.snapshot()
+      const tool = snapshot.tools.find((entry) => entry.name === name)
+      if (!tool) return { ok: false, output: `Unknown MCP tool: ${name}`, error: 'unknown tool' }
+      if (!tool.readOnly) {
+        const senderWc = webContents.fromId(event.sender.id)
+        const parent = senderWc ? BrowserWindow.fromWebContents(senderWc) : null
+        const options = {
+          type: 'question' as const,
+          buttons: ['Allow once', 'Deny'],
+          defaultId: 1,
+          cancelId: 1,
+          title: `MCP: ${tool.server}`,
+          message: `Allow the assistant to call ${tool.originalName}?`,
+          detail: tool.description || 'This MCP tool may change data or call an external service.',
+        }
+        const answer =
+          parent && !parent.isDestroyed()
+            ? await dialog.showMessageBox(parent, options)
+            : await dialog.showMessageBox(options)
+        if (answer.response !== 0) {
+          return {
+            ok: false,
+            output: `MCP tool call ${name} was rejected by the user.`,
+            error: 'rejected by user',
+          }
+        }
+      }
+      return await mcpManager.callTool(name, input)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      return { ok: false, output: `MCP tool failed: ${message}`, error: message }
+    }
+  })
+  ipcMain.handle(HOME_CHANNELS.mcpConfirm, () => false)
+
+  // DSH plugin compatibility layer: npm packages installed into the EasyOffice
+  // plugin store (userData/dsh-plugins) and adapted through a small Cordis
+  // compatibility shim. Plugin install runs npm/pnpm automatically.
+  const dshPluginManager = new DshPluginManager(
+    join(app.getPath('userData'), 'dsh-plugins'),
+    app.getPath('userData'),
+  )
+  ipcMain.handle(HOME_CHANNELS.dshPluginsSnapshot, async () => {
+    try {
+      return await dshPluginManager.snapshot()
+    } catch {
+      return { plugins: [], tools: [] }
+    }
+  })
+  ipcMain.handle(HOME_CHANNELS.dshPluginRefresh, async () => {
+    try {
+      return await dshPluginManager.refresh()
+    } catch {
+      return { plugins: [], tools: [] }
+    }
+  })
+  ipcMain.handle(HOME_CHANNELS.dshPluginInstall, async (_event, raw: unknown) => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    try {
+      return await dshPluginManager.install({
+        packageSpec: req.packageSpec,
+        packageManager: req.packageManager,
+        config: req.config,
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      return { ok: false, error: message }
+    }
+  })
+  ipcMain.handle(HOME_CHANNELS.dshPluginUninstall, async (_event, raw: unknown) => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    try {
+      return await dshPluginManager.uninstall(
+        req.packageManager,
+        req.packageName,
+        req.removeSkills !== false,
+      )
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      return { ok: false, error: message }
+    }
+  })
+  ipcMain.handle(HOME_CHANNELS.dshPluginSetEnabled, async (_event, raw: unknown) => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    try {
+      return await dshPluginManager.setEnabled(req.packageName, req.enabled)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      return { ok: false, error: message }
+    }
+  })
+  ipcMain.handle(HOME_CHANNELS.dshPluginSetConfig, async (_event, raw: unknown) => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    try {
+      return await dshPluginManager.setConfig(req.packageName, req.config)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      return { ok: false, error: message }
+    }
+  })
+  ipcMain.handle(HOME_CHANNELS.dshPluginLogs, (_event, raw: unknown) => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    const maxChars = typeof req.maxChars === 'number' ? req.maxChars : undefined
+    return dshPluginManager.logs(maxChars)
+  })
+  ipcMain.handle(HOME_CHANNELS.dshPluginCallTool, async (event, raw: unknown) => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    const name = typeof req.name === 'string' ? req.name : ''
+    const input =
+      req.input && typeof req.input === 'object' && !Array.isArray(req.input)
+        ? (req.input as Record<string, unknown>)
+        : {}
+    if (!name) return { ok: false, output: 'DSH plugin tool name is required', error: 'missing tool name' }
+    try {
+      const snapshot = await dshPluginManager.snapshot()
+      const tool = snapshot.tools.find((entry) => entry.name === name)
+      if (!tool) return { ok: false, output: `Unknown DSH plugin tool: ${name}`, error: 'unknown tool' }
+      const senderWc = webContents.fromId(event.sender.id)
+      const parent = senderWc ? BrowserWindow.fromWebContents(senderWc) : null
+      const options = {
+        type: 'question' as const,
+        buttons: ['Allow once', 'Deny'],
+        defaultId: 1,
+        cancelId: 1,
+        title: `DSH plugin: ${tool.plugin}`,
+        message: `Allow the assistant to call ${tool.originalName}?`,
+        detail: tool.description || 'This third-party DSH plugin tool may change data or call external services.',
+      }
+      const answer =
+        parent && !parent.isDestroyed()
+          ? await dialog.showMessageBox(parent, options)
+          : await dialog.showMessageBox(options)
+      if (answer.response !== 0) {
+        return { ok: false, output: `DSH plugin tool call ${name} was rejected by the user.`, error: 'rejected by user' }
+      }
+      return await dshPluginManager.callTool(name, input)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      return { ok: false, output: `DSH plugin tool failed: ${message}`, error: message }
+    }
+  })
+
+  // Local multimodal media/document tools. Read-only against files the file
+  // tree exposes; analysis uses the user's configured multimodal model.
+  const LOCAL_MEDIA_MIME: Record<string, string> = {
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    bmp: 'image/bmp',
+    avif: 'image/avif',
+    mp3: 'audio/mpeg',
+    wav: 'audio/wav',
+    m4a: 'audio/mp4',
+    aac: 'audio/aac',
+    ogg: 'audio/ogg',
+    oga: 'audio/ogg',
+    opus: 'audio/ogg',
+    flac: 'audio/flac',
+    mp4: 'video/mp4',
+    m4v: 'video/mp4',
+    webm: 'video/webm',
+    mov: 'video/quicktime',
+    mkv: 'video/x-matroska',
+    avi: 'video/x-msvideo',
+    mpg: 'video/mpeg',
+    mpeg: 'video/mpeg',
+  }
+  const AUDIO_EXTS_LOCAL = new Set(['mp3', 'wav', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'flac'])
+  ipcMain.handle(
+    HOME_CHANNELS.readAudioFile,
+    (_event, raw: unknown): { ok: boolean; name?: string; data?: ArrayBuffer; error?: string } => {
+      const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+      const filePath = typeof req.path === 'string' ? req.path : ''
+      if (!filePath || !isUserVisibleFile(filePath, fileTargetSources())) {
+        return { ok: false, error: 'path is not available to the assistant' }
+      }
+      const ext = extname(filePath).slice(1).toLowerCase()
+      if (!AUDIO_EXTS_LOCAL.has(ext))
+        return { ok: false, error: `not a supported audio file: .${ext || 'unknown'}` }
+      try {
+        const stat = statSync(filePath)
+        if (!stat.isFile()) return { ok: false, error: 'not a regular file' }
+        if (stat.size > 300 * 1024 * 1024)
+          return { ok: false, error: 'audio file is larger than 300 MB' }
+        const bytes = readFileSync(filePath)
+        return {
+          ok: true,
+          name: basename(filePath),
+          data: bytes.buffer.slice(
+            bytes.byteOffset,
+            bytes.byteOffset + bytes.byteLength,
+          ) as ArrayBuffer,
+        }
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+      }
+    },
+  )
+  ipcMain.handle(HOME_CHANNELS.analyzeMediaFile, async (_event, raw: unknown): Promise<unknown> => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    const filePath = typeof req.path === 'string' ? req.path : ''
+    if (!filePath || !isUserVisibleFile(filePath, fileTargetSources())) {
+      return { ok: false, error: 'path is not available to the assistant' }
+    }
+    const ext = extname(filePath).slice(1).toLowerCase()
+    const mime = LOCAL_MEDIA_MIME[ext]
+    if (!mime)
+      return { ok: false, error: `not a supported image/audio/video file: .${ext || 'unknown'}` }
+    try {
+      const stat = statSync(filePath)
+      if (!stat.isFile()) return { ok: false, error: 'not a regular file' }
+      if (stat.size > 20 * 1024 * 1024)
+        return {
+          ok: false,
+          error:
+            'file is larger than 20 MB for multimodal analysis; use the local audio transcription tool for long audio',
+        }
+      const bytes = readFileSync(filePath)
+      const requirements =
+        typeof req.requirements === 'string' ? req.requirements.trim().slice(0, 2_000) : ''
+      const result = await analyzeMediaWithInternalModel(
+        [{ mime, base64: bytes.toString('base64') }],
+        requirements,
+      )
+      if (!result.ok) return { ok: false, error: result.error ?? 'media analysis failed' }
+      return {
+        ok: true,
+        text: result.text,
+        note: `local ${mime.split('/')[0]} analyzed with the configured multimodal model`,
+      }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+  ipcMain.handle(HOME_CHANNELS.viewDocument, async (_event, raw: unknown): Promise<unknown> => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    const filePath = typeof req.path === 'string' ? req.path : ''
+    if (!filePath || !isUserVisibleFile(filePath, fileTargetSources())) {
+      return { ok: false, error: 'path is not available to the assistant' }
+    }
+    const maxPages = typeof req.maxPages === 'number' ? req.maxPages : 4
+    const rendered = await renderDocumentPages(
+      { path: filePath, pages: req.pages, maxPages },
+      {
+        exportPdf: (module, input, outPath) => objectPreviewDeps.exportPdf(module, input, outPath),
+      },
+    )
+    if (!rendered.ok || !rendered.pages || rendered.pages.length === 0) {
+      return { ok: false, error: rendered.error ?? 'no pages could be rendered' }
+    }
+    const pageNumbers = rendered.pages.map((page) => page.page)
+    const userReq =
+      typeof req.requirements === 'string' ? req.requirements.trim().slice(0, 2_000) : ''
+    const requirements =
+      `The images are pages ${pageNumbers.join(', ')} of the document "${rendered.name ?? basename(filePath)}" (${rendered.totalPages ?? pageNumbers.length} pages total), in that order. ` +
+      'Read each page: transcribe visible text, tables, charts, figures and diagrams faithfully; say plainly what is unreadable or absent; organize the result by page number.' +
+      (userReq ? ` Additional focus: ${userReq}` : '')
+    const analysis = await analyzeMediaWithInternalModel(
+      rendered.pages.map((page) => ({ mime: page.mime, base64: page.base64 })),
+      requirements,
+    )
+    if (analysis.ok && analysis.text) {
+      return {
+        ok: true,
+        text: analysis.text,
+        pages: pageNumbers,
+        totalPages: rendered.totalPages,
+        note: `viewed ${pageNumbers.length} page(s) with the configured multimodal model`,
+      }
+    }
+    // Layout/visual inspection failed (for example a text-only model): fall back
+    // to the local text extractor so the assistant still gets the content.
+    const extracted = await extractText(filePath).catch(() => ({
+      kind: 'error' as const,
+      error: 'extract failed',
+    }))
+    if (extracted.kind === 'text' && extracted.text.trim()) {
+      return {
+        ok: true,
+        text: extracted.text.slice(0, 20_000),
+        pages: pageNumbers,
+        totalPages: rendered.totalPages,
+        note: `visual analysis unavailable (${analysis.error ?? 'unknown error'}); returned local text extraction only`,
+      }
+    }
+    return { ok: false, error: analysis.error ?? 'document could not be read' }
+  })
+  ipcMain.handle(HOME_CHANNELS.runJs, (_event, raw: unknown): unknown => {
+    const req = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    return runSandboxedJs(req.code, req.input)
+  })
   ipcMain.handle(
     HOME_CHANNELS.rerankSearch,
     async (_event, raw: unknown): Promise<FileSearchRerank | null> => {
@@ -5586,8 +6290,18 @@ function registerHomeIpc(): void {
     return path
   })
 
-  ipcMain.handle(HOME_CHANNELS.openPath, (event, path: unknown) => {
+  ipcMain.handle(HOME_CHANNELS.openPath, async (event, path: unknown) => {
     if (typeof path !== 'string' || !path || path.length > 4096) return 'refused'
+    // remote KB citations point at the local kb-cache path: fetch on demand, then open it
+    const kb = kbManager
+    if (kb && kb.isRemoteCachePath(path)) {
+      try {
+        await kb.ensureRemoteFile(path)
+        sharedPathGrants().grant(event.sender.id, [path])
+      } catch {
+        return 'missing'
+      }
+    }
     // Renderer-facing open channel: the path must be one the home UI can
     // legitimately show (folder tree, recents, starred, save folder), one
     // beside a document the view has open (wiki links resolve there), or
@@ -5809,14 +6523,18 @@ function registerHomeIpc(): void {
 
   // 免费 Token：目录 IPC + 本地免费池网关 + 统一「免费模型（自动）」端点
   initFreeTokens()
-  // 官网服务使用记录：匿名设备心跳（有登录 token 时自动附带，不强迫注册）
-  initServiceHeartbeat()
   // 注册用户云文件：列表 / 上传（腾讯云 COS 私有桶）/ 下载 / 删除
   initServiceFiles()
   // 局域网文件传输：手机扫码打开本机 HTTP 页面，窗口对窗口互传文件
   initFileTransfer()
   // 账号注册/登录（邮箱 + 密码，会话存 service-auth.json，永不过期除非主动退出）
   initServiceAuth()
+  // 服务器 API 模型同步（登录后把服务器模型写入自定义提供方）与余额/充值 IPC
+  initServerAiModels()
+  // 工作组管理页面：通过官网账号操作 /api/groups
+  initServiceGroups()
+  // 联系人与共享 LLM 目录：通过官网账号操作 /api/me/contacts 与 /api/me/llm-shares
+  initServiceContacts()
 
   ipcMain.handle(HOME_CHANNELS.getTheme, (): UiTheme => currentTheme())
   // editor tabs ask via the app-wide channel (symmetric with app:get-language)
@@ -6806,6 +7524,7 @@ function buildHomeMenu(): void {
       label: tm('menuHelp'),
       submenu: [
         { label: tm('menuUserGuide'), accelerator: 'F1', click: () => tabManager?.openHelpTab() },
+        reportProblemMenuItem(labels),
         { type: 'separator' },
         { label: tm('thirdPartyNotices'), click: () => void openThirdPartyNotices() },
         { type: 'separator' },
@@ -6899,6 +7618,7 @@ function buildPdfMenu(): void {
       label: tm('menuHelp'),
       submenu: [
         { label: tm('thirdPartyNotices'), click: () => void openThirdPartyNotices() },
+        reportProblemMenuItem(labels),
         { type: 'separator' },
         checkUpdatesMenuItem(appMenuLabels(currentLang())),
         aboutMenuItem(appMenuLabels(currentLang())),
@@ -7006,6 +7726,7 @@ function buildMarkdownMenu(): void {
       label: tm('menuHelp'),
       submenu: [
         { label: tm('thirdPartyNotices'), click: () => void openThirdPartyNotices() },
+        reportProblemMenuItem(labels),
         { type: 'separator' },
         checkUpdatesMenuItem(appMenuLabels(currentLang())),
         aboutMenuItem(appMenuLabels(currentLang())),
@@ -7106,6 +7827,7 @@ function buildHtmlMenu(): void {
       label: tm('menuHelp'),
       submenu: [
         { label: tm('thirdPartyNotices'), click: () => void openThirdPartyNotices() },
+        reportProblemMenuItem(labels),
         { type: 'separator' },
         checkUpdatesMenuItem(appMenuLabels(currentLang())),
         aboutMenuItem(appMenuLabels(currentLang())),
@@ -7619,6 +8341,52 @@ function openSettingsView(): void {
   win.webContents.send(HOME_CHANNELS.openSettings, { section: 'general' })
 }
 
+/** Open the feedback dialog in the Home renderer; module is captured before switching tabs. */
+function openFeedbackView(target?: FeedbackTarget): void {
+  const win = shellWindow ?? BrowserWindow.getFocusedWindow()
+  if (!win || win.isDestroyed()) return
+  const resolved: FeedbackTarget = target ?? {
+    source: 'manual',
+    module: tabManager?.activeKind() ?? 'home',
+  }
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+  tabManager?.openHomeTab()
+  const send = () => {
+    if (!win.isDestroyed()) win.webContents.send(FEEDBACK_CHANNELS.openFeedback, resolved)
+  }
+  // a crash prompt right after launch can beat the Home renderer's preload listener
+  if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send)
+  else send()
+}
+
+/** Only user-visible renderers count as crashes; spare/hidden views return null. */
+function describeCrashModuleFor(wcId: number): string | null {
+  if (shellWindow && !shellWindow.isDestroyed() && shellWindow.webContents.id === wcId)
+    return 'home'
+  const info = tabManager?.describeWebContents(wcId)
+  if (info) return info.kind
+  const wc = webContents.fromId(wcId)
+  if (wc && BrowserWindow.fromWebContents(wc)) return 'window'
+  return null
+}
+
+function feedbackMainDeps() {
+  return {
+    userDataDir: app.getPath('userData'),
+    appVersion: app.getVersion(),
+    getLanguage: currentLang,
+    getActiveModule: () => tabManager?.activeKind() ?? 'home',
+    describeCrashModule: describeCrashModuleFor,
+    isQuitting: () => appQuitting,
+    isHeadless: () => headlessArgv.kind !== 'none',
+    getShellWindow: () => shellWindow,
+    openFeedback: openFeedbackView,
+    getDeviceId: () => ensureAnalyticsClientState(APP_SETTINGS_PATH()).clientId,
+  }
+}
+
 function installDockMenu(): void {
   if (process.platform !== 'darwin') return
   app.dock?.setMenu(
@@ -7660,7 +8428,7 @@ async function installMainProcessProxy(): Promise<void> {
     try {
       // PAC/rule proxies answer per-host: probe the host the login flow, the
       // EasyOffice LLM proxy and the gsk CLI actually target
-      const resolved = await session.defaultSession.resolveProxy('https://www.genspark.ai/')
+      const resolved = await session.defaultSession.resolveProxy('https://easyoffice.top/')
       const m = /PROXY\s+([^;\s]+)/.exec(resolved)
       if (m) proxyUrl = `http://${m[1]}`
     } catch {
@@ -7732,14 +8500,22 @@ registerMacroIpc()
 registerImageIpc()
 registerLocalModelIpc()
 registerLocalImageIpc()
+registerLocalVideoIpc()
+registerAssistantMediaIpc()
 registerLanShare({
   providers: { llm: chatServiceInfo, image: imageServiceInfo },
   onShareChanged: async (kind) => {
     if (kind === 'llm') await restartChatForRuntimeSettings()
     else await restartImageRuntimeForLanShare()
   },
+  kb: {
+    enabled: () => kbManager?.lanState() ?? { share: false, discover: false },
+    name: () => kbManager?.displayName() ?? hostname(),
+    announcement: () => kbManager?.lanAnnouncement() ?? null,
+    onAnnouncement: (raw, context) => kbManager?.handleLanAnnouncement(raw, context),
+  },
 })
-const openHomeSettings = (section: 'aiModel' | 'skills'): void => {
+const openHomeSettings = (section: 'aiModel' | 'skills' | 'aiVideo'): void => {
   const win = shellWindow
   if (!win || win.isDestroyed()) return
   // the request may come from a detached window or while the shell is minimized
@@ -7750,6 +8526,7 @@ const openHomeSettings = (section: 'aiModel' | 'skills'): void => {
   win.webContents.send(HOME_CHANNELS.openSettings, { section })
 }
 ipcMain.handle('ai:open-model-settings', () => openHomeSettings('aiModel'))
+ipcMain.handle('ai:open-video-settings', () => openHomeSettings('aiVideo'))
 ipcMain.handle('ai:open-skills-settings', () => openHomeSettings('skills'))
 // Model file naming. Registered here beside the other AI wiring so every
 // window type can reach it.
@@ -7834,6 +8611,8 @@ app.whenReady().then(async () => {
   setDelimitedImportLimit(currentCsvImportLimitMb() * 1024 * 1024)
   // first scan waits for the windows to come up; later ones follow folder changes
   setTimeout(() => ensureFileIndexer()?.refresh(), 4000)
+  // knowledge-base sources and pending embeddings warm up after the first paint
+  setTimeout(() => ensureKbManager()?.start(), 3500)
   installRendererProtocol({
     docs: join(DOCS_OUT, 'renderer'),
     sheets: join(SHEETS_OUT, 'renderer'),
@@ -8043,11 +8822,15 @@ app.whenReady().then(async () => {
   installGrantRelease()
   installUiScale()
   installDevToolsShortcut()
+  // feedback IPC + crash detection must be installed before the shell window exists
+  initFeedback(feedbackMainDeps())
   createShellWindow()
+  scheduleCrashPrompt(feedbackMainDeps())
   // deferred to ready: labels need currentLang(), which reads app.getLocale()
   installBackToHomeItems()
   installDockMenu()
   setUpdateCheckInvoker(() => void checkForUpdatesNow())
+  setReportProblemInvoker(() => openFeedbackView())
   // every app's Settings entry (⌘, / Ctrl+,) lands on the shell's Settings view
   setSettingsInvoker(() => openSettingsView())
   initAutoUpdater(
@@ -8204,8 +8987,12 @@ app.on('before-quit', () => {
 
 // after every window has closed, so the shell window's own 'closed' republish cannot revive the file
 app.on('will-quit', () => {
+  appQuitting = true
+  markFeedbackCleanExit(feedbackMainDeps())
   fileIndexer?.stop()
   fileIndexStore?.close()
+  kbManager?.close()
+  kbManager = null
   stopAuthWatch?.()
   for (const watcher of folderWatchers.values()) watcher.close()
   controlServer?.close()

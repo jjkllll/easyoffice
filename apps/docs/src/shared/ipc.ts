@@ -177,7 +177,7 @@ import type {
   AiSettings,
   AiStreamChunk,
   AiStreamRequest,
-  GenSparkAccountStatus,
+  EasyOfficeAccountStatus,
   VoiceStreamPushResult,
   VoiceStreamStartResult,
   VoiceStreamStopResult,
@@ -200,7 +200,7 @@ export type {
   AiSettings,
   AiStreamChunk,
   AiStreamRequest,
-  GenSparkAccountStatus,
+  EasyOfficeAccountStatus,
   VoiceStreamPushResult,
   VoiceStreamStartResult,
   VoiceStreamStopResult,
@@ -827,11 +827,11 @@ export interface DesktopApi {
   /** start a streaming AI call; deltas arrive via onAiStream with the same requestId */
   aiStream(request: AiStreamRequest): Promise<void>
   aiStreamCancel(requestId: string): Promise<void>
-  /** Genspark account status (gsk login state); withEmail also returns the email (needs a network request, slower) */
-  aiGskStatus(withEmail?: boolean): Promise<GenSparkAccountStatus>
-  /** Open the browser to log in to Genspark (fire-and-forget; aiGskStatus flips to logged-in when done) */
+  /** EasyOffice account status (gsk login state); withEmail also returns the email (needs a network request, slower) */
+  aiGskStatus(withEmail?: boolean): Promise<EasyOfficeAccountStatus>
+  /** Open the browser to log in to EasyOffice (fire-and-forget; aiGskStatus flips to logged-in when done) */
   aiGskLogin(): Promise<void>
-  /** A browser-approved Genspark login landed (whichever surface started it) */
+  /** A browser-approved EasyOffice login landed (whichever surface started it) */
   onGskLoginLanded(handler: () => void): () => void
   webSearch(
     query: string,
@@ -865,7 +865,7 @@ export interface DesktopApi {
     requirements: string
   }): Promise<{ text?: string; error?: string }>
   fetchImage(url: string): Promise<{ base64: string; mime: string } | null>
-  /** AI image generation via the Genspark cloud channel (requires login + cloud tools) */
+  /** AI image generation via the EasyOffice cloud channel (requires login + cloud tools) */
   aiGenerateImage(op: {
     prompt: string
     aspectRatio?: string
@@ -883,7 +883,24 @@ export interface DesktopApi {
   readAttachment(path: string, offset: number, maxChars: number): Promise<AttachmentReadResult>
   /** read an image attachment as base64 for multimodal input (≤5MB) */
   readAttachmentImage(path: string): Promise<AttachmentImageResult>
-  /** the reader's starred files as the AI's knowledge base */
+  /** pick an audio recording for local transcription into meeting minutes */
+  pickMeetingAudio(): Promise<{
+    ok: boolean
+    canceled?: boolean
+    path?: string
+    name?: string
+    sizeBytes?: number
+    error?: string
+  }>
+  /** read a granted audio file's bytes for local decoding */
+  readAudioAttachment(path: string): Promise<{ ok: boolean; data?: ArrayBuffer; error?: string }>
+  /** store a short speaker voice sample locally; Docs also adds it to the knowledge base */
+  saveVoiceRecord(request: {
+    speaker: string
+    wavBase64: string
+    source?: string
+  }): Promise<{ ok: boolean; path?: string; knowledgeBase?: boolean; error?: string }>
+  /** the indexed local knowledge-base documents (one per logical document) */
   kbList(): Promise<
     Array<{
       path: string
@@ -894,12 +911,35 @@ export interface DesktopApi {
       sizeBytes: number
     }>
   >
-  /** full-text search over the starred set; q capped like the home search box */
+  /** compact knowledge-base summary for the AI skill's per-turn context */
+  kbSummary?(): Promise<{
+    sources: number
+    documents: number
+    chunks: number
+    embedded: number
+    pending: number
+    failed: number
+    embeddingState: 'idle' | 'ready' | 'lexical-only'
+    embeddingModel?: string
+    embeddingDims?: number
+  }>
+  /** semantic + keyword search over the knowledge base; q capped like the home search box */
   kbSearch(query: {
     q: string
     limit?: number
-  }): Promise<Array<{ path: string; name: string; ext: string; folder: string; snippet: string }>>
-  /** one page of a starred file's parsed text (path must be in kbList) */
+    scope?: 'auto' | 'local' | 'lan'
+  }): Promise<
+    Array<{
+      path: string
+      name: string
+      ext: string
+      folder: string
+      snippet: string
+      docId?: string
+      mode?: 'vector' | 'lexical' | 'hybrid'
+    }>
+  >
+  /** one page of a knowledge-base document's indexed text (path must come from kbList/kbSearch) */
   kbRead(
     path: string,
     offset: number,

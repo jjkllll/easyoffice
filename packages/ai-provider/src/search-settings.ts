@@ -62,7 +62,7 @@ export function resolveAiSearchSettings(
  */
 export function activeSearchProvider(settings: Pick<AiSettings, 'search'>): AiSearchProviderId {
   const search = settings.search
-  if (!search || search.provider === 'genspark') return 'parallel'
+  if (!search || search.provider === 'easyoffice') return 'parallel'
   if (!AI_SEARCH_PROVIDERS.some((m) => m.id === search.provider)) return 'parallel'
   if (search.provider === 'parallel' || search.provider === 'keenable') return search.provider
   // Trim-aware: a whitespace-only key from in-memory settings falls back

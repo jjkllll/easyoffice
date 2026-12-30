@@ -6,25 +6,25 @@ import { defaultAiVoiceSettings, normalizeAiVoiceSettings } from './voice-settin
 import type { AiProviderId, AiProviderMeta, AiSettings, LegacyAiSettings } from './types'
 
 /**
- * Genspark server-side LLM proxy endpoints. All three protocols share the
+ * EasyOffice server-side LLM proxy endpoints. All three protocols share the
  * api_key from the gsk login; model ids follow the proxy's own naming scheme,
  * which differs from the official vendor ids.
  */
-export const GENSPARK_LLM_BASE_URLS = {
-  anthropic: 'https://www.genspark.ai/api/anthropic',
-  openai: 'https://www.genspark.ai/api/llm_proxy/v1',
+export const EASEOFFICE_LLM_BASE_URLS = {
+  anthropic: 'https://easyoffice.top/api/anthropic',
+  openai: 'https://easyoffice.top/api/llm_proxy/v1',
 } as const
 
 /**
  * Splits EasyOffice usage out of the proxy's default "Claw" billing bucket
  * (the backend attributes gsk-key traffic by X-Agent-Type). Only sent to the
- * Genspark proxy — never to direct vendor APIs.
+ * EasyOffice proxy — never to direct vendor APIs.
  */
-export const GENSPARK_AGENT_TYPE = 'easyoffice'
+export const EASEOFFICE_AGENT_TYPE = 'easyoffice'
 
-export function gensparkAttributionHeaders(baseUrl?: string): Record<string, string> {
-  return baseUrl?.startsWith('https://www.genspark.ai')
-    ? { 'X-Agent-Type': GENSPARK_AGENT_TYPE }
+export function easyofficeAttributionHeaders(baseUrl?: string): Record<string, string> {
+  return baseUrl?.startsWith('https://easyoffice.top')
+    ? { 'X-Agent-Type': EASEOFFICE_AGENT_TYPE }
     : {}
 }
 
@@ -43,7 +43,7 @@ export function opencodeSessionHeaders(
 }
 
 /**
- * DeepSeek V4.1 Flash under the Genspark pool spelling. Only the proxy serves
+ * DeepSeek V4.1 Flash under the EasyOffice pool spelling. Only the proxy serves
  * this id; api.deepseek.com knows the model as `deepseek-flash`, so the direct
  * provider lists the vendor spelling and keeps this one as an accepted alias.
  */
@@ -111,7 +111,7 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     // name `deepseek-flash` (served by DeepSeek-V4.1-Flash-1017, native vision)
     // and `deepseek-v4-pro` (list verified 2026-09-21, docs re-read 2026-10-18).
     // List the vendor's own ids: this picker is what a user carries into curl
-    // or another client, and `deep-seek-v4.1-flash` is the Genspark pool
+    // or another client, and `deep-seek-v4.1-flash` is the EasyOffice pool
     // spelling, which the direct API does not know. Saved picks of that alias
     // are still rewritten on load (see RETIRED_MODELS).
     models: ['deepseek-v4-pro', 'deepseek-flash'],
@@ -626,7 +626,7 @@ export function activeProvider(settings: AiSettings): AiProviderId {
 const RETIRED_MODELS: Partial<Record<AiProviderId, Record<string, string>>> = {
   // chat/reasoner retired 2026-07-24 (thinking became a request parameter);
   // V4 Flash and V4 Flash Vision Exp retired 2026-09-10 in favour of V4.1
-  // Flash; every one of them, and the Genspark pool spelling that was the
+  // Flash; every one of them, and the EasyOffice pool spelling that was the
   // listed id until 0.11, now resolves to the vendor's own `deepseek-flash`.
   deepseek: {
     'deepseek-chat': 'deepseek-flash',
@@ -640,7 +640,7 @@ const RETIRED_MODELS: Partial<Record<AiProviderId, Record<string, string>>> = {
   // Opus, the provider default of that day, since no gemini id is served at all
   // 5-Turbo left the Z.ai price card late 2026-08; 5.3 Flash is the cheap tier now
   glm: { 'glm-5-turbo': 'glm-5.3-flash' },
-  genspark: {
+  easyoffice: {
     'gpt-5.6': 'gpt-5.6-terra',
     'gemini-3.1-pro-preview': 'claude-opus-5-5',
     'gemini-3-flash-preview': 'claude-opus-5-5',

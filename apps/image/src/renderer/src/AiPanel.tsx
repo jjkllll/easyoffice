@@ -34,12 +34,14 @@ import type {
 import {
   AgentLoop,
   createIpcTransport,
-  preRouteWithDecision,
   preRouteAllowed,
+  preRouteEditorTurn,
+  preRouteQuickAllowed,
   resetDecisionRouteState,
   withAttachedSkills,
   withDecideTool,
 } from '@easyoffice/agent-core'
+import { candidateSkills } from '@easyoffice/local-models'
 import type { AiSettings } from '@easyoffice/ai-provider'
 import sendEnterOn from '../assets/send-enter-on.png'
 import sendEnterOff from '../assets/send-enter-off.png'
@@ -139,11 +141,15 @@ export function ImageAiPanel({
   const attachedSkillsRef = useRef(attachedSkills)
   attachedSkillsRef.current = attachedSkills
   const [busy, setBusy] = useState(false)
+  /** Synchronous start lock: held through settings/image/skill awaits before loop.run. */
+  const runStartingRef = useRef(0)
+  /** Incremented by Stop / a newer send; stale pre-run sends must not start or clear a newer lock. */
+  const sendSeqRef = useRef(0)
   const msgQueue = useChatRunQueue<void>({
     busy,
     submit: (text) => {
       const loop = loopRef.current
-      if (!loop || loop.busy) return false
+      if (!loop || loop.busy || runStartingRef.current) return false
       send(text)
       return true
     },
@@ -162,6 +168,8 @@ export function ImageAiPanel({
   const loopRef = useRef<AgentLoop | null>(null)
   const decideToolRef = useRef<ReturnType<typeof createImageDecideSkill> | null>(null)
   const preRouteAllowedRef = useRef(false)
+  const decisionUnavailableRef = useRef(false)
+  const quickAllowedRef = useRef(false)
   const hostRef = useRef(host)
   hostRef.current = host
   const settingsRef = useRef<AiSettings | null>(null)
@@ -338,11 +346,16 @@ export function ImageAiPanel({
       layerCommand: (action, options) => hostRef.current.layerCommand(action, options),
       layerState: (options) => hostRef.current.layerState(options),
       generate: (request) => hostRef.current.generate(request),
+      decisionEnabled: () =>
+        settingsRef.current?.localLlm?.decision?.enabled === true &&
+        !decisionUnavailableRef.current,
     })
     const loopSkill = withDecideTool(
       imageSkill,
       () => decideToolRef.current,
-      () => settingsRef.current?.localLlm?.decision?.enabled === true,
+      () =>
+        settingsRef.current?.localLlm?.decision?.enabled === true &&
+        !decisionUnavailableRef.current,
     )
     const transport = createIpcTransport<AiSettings>({
       onStream: (listener) => window.imageApi.onAiStream(listener as (chunk: unknown) => void),
@@ -355,17 +368,27 @@ export function ImageAiPanel({
     loopRef.current = new AgentLoop({
       transport,
       skill: loopSkill,
-      preRoute: (instruction, _signal, captureSnapshot) =>
-        preRouteAllowedRef.current
-          ? preRouteWithDecision({
-              app: 'image',
-              intent: instruction,
-              context: { hasImage: true },
-              tool: decideToolRef.current,
-              shadow: settingsRef.current?.localLlm?.decision?.shadow === true,
-              ...(captureSnapshot ? { captureSnapshot } : {}),
-            })
-          : null,
+      preRoute: async (instruction, signal, captureSnapshot) => {
+        decisionUnavailableRef.current = false
+        const decision = settingsRef.current?.localLlm?.decision
+        const context = { hasImage: true }
+        const outcome = await preRouteEditorTurn({
+          app: 'image',
+          intent: instruction,
+          context,
+          tool: decideToolRef.current,
+          quickAllowed: quickAllowedRef.current,
+          routeAllowed: preRouteAllowedRef.current,
+          shadow: decision?.enabled === true && decision?.shadow === true,
+          enabled: decision?.enabled === true,
+          transport,
+          candidates: candidateSkills('image', context),
+          ...(signal ? { signal } : {}),
+          ...(captureSnapshot ? { captureSnapshot } : {}),
+        })
+        decisionUnavailableRef.current = outcome.decisionUnavailable
+        return outcome.result
+      },
       events: {
         onText: (text) => {
           segTextRef.current = text
@@ -450,7 +473,9 @@ export function ImageAiPanel({
   const send = (text: string, attachSkills = false): void => {
     const instruction = text.trim()
     const loop = loopRef.current
-    if (!instruction || !loop || loop.busy) return
+    if (!instruction || !loop || loop.busy || runStartingRef.current) return
+    const seq = ++sendSeqRef.current
+    runStartingRef.current = seq
     stickToBottomRef.current = true
     const sentSkills = attachSkills ? attachedSkillsRef.current : []
     if (sentSkills.length > 0) setAttachedSkills([])
@@ -473,7 +498,12 @@ export function ImageAiPanel({
     void (async () => {
       try {
         const settings = (await window.imageApi.getAiSettings?.()) as AiSettings | undefined
+        if (sendSeqRef.current !== seq) {
+          if (runStartingRef.current === seq) runStartingRef.current = 0
+          return
+        }
         if (!settings) {
+          if (runStartingRef.current === seq) runStartingRef.current = 0
           patchLast({
             streaming: false,
             isError: true,
@@ -487,8 +517,20 @@ export function ImageAiPanel({
           enabled: settings.localLlm?.decision?.enabled === true,
           skills: sentSkills.length,
         })
-        await loop.run(await withSkillBodies(instruction, sentSkills))
+        quickAllowedRef.current = preRouteQuickAllowed({
+          shadow: settingsRef.current?.localLlm?.decision?.enabled === true && settingsRef.current?.localLlm?.decision?.shadow === true,
+          skills: sentSkills.length,
+        })
+        const withSkills = await withSkillBodies(instruction, sentSkills)
+        if (sendSeqRef.current !== seq) {
+          if (runStartingRef.current === seq) runStartingRef.current = 0
+          return
+        }
+        if (runStartingRef.current === seq) runStartingRef.current = 0
+        await loop.run(withSkills)
       } catch (error) {
+        if (runStartingRef.current === seq) runStartingRef.current = 0
+        if (sendSeqRef.current !== seq) return
         patchLast({
           streaming: false,
           text: error instanceof Error ? error.message : String(error),
@@ -501,7 +543,15 @@ export function ImageAiPanel({
 
   const stop = (): void => {
     msgQueue.hold()
-    loopRef.current?.cancel()
+    const loop = loopRef.current
+    const pending = !loop?.busy && runStartingRef.current !== 0
+    sendSeqRef.current++
+    if (!loop?.busy) runStartingRef.current = 0
+    loop?.cancel()
+    if (pending) {
+      setBusy(false)
+      patchLast({ streaming: false })
+    }
   }
 
   const enqueueDraft = (): void => {

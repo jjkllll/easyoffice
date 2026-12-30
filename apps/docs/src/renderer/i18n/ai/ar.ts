@@ -121,7 +121,7 @@ export const ar = {
   aiNetworkError:
     'مشكلة في الشبكة: تعذّر الوصول إلى خدمة الذكاء الاصطناعي. تحقق من الاتصال وحاول مجددًا',
   aiCreditsExhausted:
-    'نفدت أرصدة EasyOffice لديك. يرجى إعادة الشحن عبر genspark.ai/pricing ثم المحاولة مجددًا',
+    'نفدت أرصدة EasyOffice لديك. يرجى إعادة الشحن عبر easyoffice.top/pricing ثم المحاولة مجددًا',
   aiSumReadAttachment: 'قراءة المرفق',
   aiSumImageAttachment: 'مرفق صورة {name}',
   aiSumRead: 'قراءة {name}',
@@ -209,4 +209,16 @@ export const ar = {
   aiMindMapToggleLayout: 'تبديل التخطيط',
   aiMindMapLayoutTopDown: 'التبديل إلى التخطيط من أعلى إلى أسفل',
   aiMindMapLayoutLeftRight: 'التبديل إلى التخطيط من اليسار إلى اليمين',
+  aiMeetingBtn: 'Meeting minutes',
+  aiMeetingTranscribing: 'Transcribing the recording locally…',
+  aiMeetingTranscribeFailed: 'Audio transcription failed; check the voice input model/settings',
+  aiMeetingOrganizing: 'Organising the minutes in chunks…',
+  aiMeetingDone: 'Minutes inserted into the current document',
+  aiMeetingDateLabel: 'Date',
+  aiMeetingAttendeesLabel: 'Attendees',
+  aiMeetingSpeakersLabel: 'Speakers',
+  aiMeetingTopics: 'Topics and discussion',
+  aiMeetingDecisions: 'Decisions',
+  aiMeetingActions: 'Action items',
+  aiMeetingUncertainties: 'Open items',
 } satisfies Record<keyof typeof zh, string>

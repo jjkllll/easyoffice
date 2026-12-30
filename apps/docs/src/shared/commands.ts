@@ -276,6 +276,7 @@ export const COMMANDS = {
   'list-dialog': {},
   'apply-style': {},
   'ai-preset': {},
+  'ai-meeting-minutes': {},
   'synonym-replace': {},
   'grammar-replace': {},
   'grammar-ignore': {},

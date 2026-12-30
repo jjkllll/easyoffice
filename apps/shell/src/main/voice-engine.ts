@@ -211,8 +211,16 @@ export interface LocalModelHandle {
   threads: number
 }
 
-/** Resolves the selected local model and the files that make it runnable. */
-export function resolveLocalModel(settings: AiSettings, modelsRoot: string): LocalModelHandle {
+/**
+ * Resolves the selected local model and the files that make it runnable.
+ * A user-installed model under modelsRoot wins; when absent, the read-only
+ * bundled voice model root is the fallback (docs/bundled-models-design.md).
+ */
+export function resolveLocalModel(
+  settings: AiSettings,
+  modelsRoot: string,
+  bundledRoot = '',
+): LocalModelHandle {
   const voice = settings.voice
   if (!voice) throw new VoiceEngineError('not-configured', 'speech settings are missing')
   const model = activeVoiceCatalog().find((entry) => entry.id === voice.local.modelId) ?? null
@@ -220,17 +228,31 @@ export function resolveLocalModel(settings: AiSettings, modelsRoot: string): Loc
   if (model.runtime !== 'builtin') {
     throw new VoiceEngineError('not-configured', 'this model needs the external FunASR service')
   }
-  const dir = join(modelsRoot, model.id)
-  if (!existsSync(dir)) throw new VoiceEngineError('not-configured', 'the model is not installed')
-  const setup = voiceModelSetupFor(model, dir, modelFiles(dir))
-  if (!setup) throw new VoiceEngineError('not-configured', 'the model files are incomplete')
-  return { model, dir, setup, threads: voice.local.threads }
+  const candidates = [
+    join(modelsRoot, model.id),
+    ...(bundledRoot ? [join(bundledRoot, model.id)] : []),
+  ]
+  let sawDir = false
+  for (const dir of candidates) {
+    if (!existsSync(dir)) continue
+    sawDir = true
+    const setup = voiceModelSetupFor(model, dir, modelFiles(dir))
+    if (setup) return { model, dir, setup, threads: voice.local.threads }
+  }
+  throw new VoiceEngineError(
+    'not-configured',
+    sawDir ? 'the model files are incomplete' : 'the model is not installed',
+  )
 }
 
 /** Builds the recognizer ahead of the first take; false when it cannot. */
-export function preloadLocalEngine(settings: AiSettings, modelsRoot: string): boolean {
+export function preloadLocalEngine(
+  settings: AiSettings,
+  modelsRoot: string,
+  bundledRoot = '',
+): boolean {
   try {
-    const handle = resolveLocalModel(settings, modelsRoot)
+    const handle = resolveLocalModel(settings, modelsRoot, bundledRoot)
     engineFor(handle.model.id, handle.dir, handle.setup, handle.threads)
     return true
   } catch {
@@ -249,9 +271,10 @@ export async function transcribeLocally(
   sampleRate: number,
   settings: AiSettings,
   modelsRoot: string,
+  bundledRoot = '',
 ): Promise<{ text: string; via: string }> {
   if (pcm.length === 0) throw new VoiceEngineError('not-configured', 'no audio received')
-  const { model, dir, setup, threads } = resolveLocalModel(settings, modelsRoot)
+  const { model, dir, setup, threads } = resolveLocalModel(settings, modelsRoot, bundledRoot)
   const started = Date.now()
   const engine = engineFor(model.id, dir, setup, threads)
   const text = engine.online

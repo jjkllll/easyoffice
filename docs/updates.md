@@ -14,11 +14,11 @@ checks at all.
 ## Turning it on
 
 1. Pick a public HTTPS prefix that serves the release files, e.g.
-   https://dl.example.com/easyoffice/
+   https://easyoffice.top/easyoffice/
 2. Put it in apps/shell/electron-builder.env (gitignored, loaded by the
    electron-builder CLI) for local release builds, or pass it as a CI variable:
 
-       EASYOFFICE_UPDATE_URL=https://dl.example.com/easyoffice/
+       EASYOFFICE_UPDATE_URL=https://easyoffice.top/easyoffice/
 
 3. Build with npm run dist:win. The feed prefix must then serve, for the
    latest channel:
@@ -37,7 +37,7 @@ checks at all.
 
 ## Rules the client enforces
 
-- Checks ~15s after launch, then every 4 hours.
+- Checks ~15s after launch; later checks are manual (Help › Check for Updates… / settings).
 - autoDownload = false: the user clicks before anything is downloaded.
 - allowDowngrade = false: there is no rollback. A broken release is fixed by
   shipping a higher version. Keep the previous installer downloadable.
@@ -58,14 +58,18 @@ Changing the package name changes that path; keep it stable once shipped.
 
 - 服务端接口：`GET /api/updates/policy`（公开只读，60 秒内存缓存，`ETag = updatedAt`）；`POST /api/updates/publish`（CI 调用，请求头 `X-Release-Token` 对齐环境变量 `RELEASE_TOKEN`）。策略存在现有 `eo_settings` 单文档 `update_policy` 里，**不新增表、不新增索引**。
 - 客户端打包期注入服务地址，通过 electron-builder `extraMetadata.easyofficeService` 写入安装包：
-  - `EASYOFFICE_SERVICE_URL` → API 基址（如临时 `https://api.jjkllll.top`），策略拉取用；
-  - `EASYOFFICE_SITE_URL` → 官网基址（如临时 `https://eo.jjkllll.top`），手动下载页兜底用。
+  - `EASYOFFICE_SERVICE_URL` → API 基址（`https://api.easyoffice.top`），策略拉取用；
+  - `EASYOFFICE_SITE_URL` → 官网基址（`https://easyoffice.top`），手动下载页兜底用。
   - 未注入的旧构建不会拉策略，行为与原来完全一致。
-- 客户端行为：启动后第一次后台检查 / 之后按策略间隔 / 手动检查前拉取策略。`push.enabled=false` 停用后台检查（手动检查仍可触发）；`checkIntervalHours` 驱动定时；用户未显式设置时 `autoCheckDefault / silentInstallDefault` 作为默认值；命中强制（当前版本 < 生效 `minVersion` 或命中 `blockedVersions`）时后台静默下载、退出时自动安装，不弹阻断窗口；`skippedUpdateVersion` 存入 `app-settings.json`，手动检查会清空；策略拉取失败回退到最近一次缓存，没有缓存则按原 feed 检查（不触发强更）。
+- 客户端行为：启动后 15 秒做一次后台检查，之后不再周期轮询，只在用户手动检查更新时重新拉取策略与 feed。`push.enabled=false` 停用后台检查（手动检查仍可触发）；用户未显式设置时 `autoCheckDefault / silentInstallDefault` 作为默认值；命中强制（当前版本 < 生效 `minVersion` 或命中 `blockedVersions`）时后台静默下载、退出时自动安装，不弹阻断窗口；`skippedUpdateVersion` 存入 `app-settings.json`，手动检查会清空；策略拉取失败回退到最近一次缓存，没有缓存则按原 feed 检查（不触发强更）。
 
-## 临时域名与正式切换（jjkllll.top → easyoffice.top）
+## 域名（当前：easyoffice.top）
 
-- 临时环境：官网 `eo.jjkllll.top`、API `api.jjkllll.top`、下载 `dl.jjkllll.top/easyoffice/`。`www.jjkllll.top` 属于同一台服务器上的 jjk-image 项目，EasyOffice 不改它的 nginx server 块与 `/opt/jjk-image` 代码。
-- 正式域名备案通过后，只改 GitHub 仓库变量：`EASYOFFICE_UPDATE_URL=https://dl.easyoffice.top/easyoffice/`、`EASYOFFICE_SERVICE_URL=https://api.easyoffice.top`、`EASYOFFICE_SITE_URL=https://eo.easyoffice.top`（或最终官网域名）、`DL_PATH`；服务端改 `server/.env` 的 `PUBLIC_*` 与 `CORS_ORIGINS`，nginx/证书按 `server/deploy/nginx.conf.example` 替换。
+- 官网主页 / 管理后台 / 登录注册：`https://easyoffice.top`（`https://www.easyoffice.top` 同站，`/admin/` 后台、`/login/` 登录、`/groups/` 工作组）。
+- 后端 API：`https://api.easyoffice.top`（`/api/...`、`/v1/...`、`/healthz`）。
+- 下载与自动更新 feed：`https://easyoffice.top/easyoffice/`（nginx 静态目录 `/var/www/easyoffice-dl/easyoffice`，含 `latest.yml`、安装包、`.blockmap` 与下载页 `index.html`）。
+- 旧 `jjkllll.top` 服务保持不变：`jjkllll.top` / `www.jjkllll.top` 仍为 jjk-image；`api.jjkllll.top` 仅保留 jjk-image 的 `/admin-http` 与 `/favicon.ico`（根路径 404），不再承载 EasyOffice；EasyOffice 的新 server 块在 `/etc/nginx/conf.d/easyoffice.conf`。
+- 服务端 `server/.env` 的 `PUBLIC_SITE_URL` / `PUBLIC_API_URL` / `PUBLIC_DL_URL` / `CORS_ORIGINS` 已切到新域名；GitHub 工作流默认值也已切到 `https://easyoffice.top` 系列。
+- 可选二级域名：若要 `admin.easyoffice.top` 或 `dl.easyoffice.top`，需先在 DNS 添加 A 记录指向 `43.142.52.28`，再补 nginx server 块与证书（当前下载走 `easyoffice.top/easyoffice/` 路径，不需要 dl 子域名）。
 - CI 发布 Secrets（未配置时跳过对应步骤，不影响构建与 GitHub Release）：`DL_SSH_HOST`、`DL_SSH_USER`、`DL_SSH_KEY`（scp 到 `/var/www/easyoffice-dl/easyoffice`，先二进制后 yml，预发布版本上传为 `beta.yml`）、`RELEASE_TOKEN`（调用发布接口更新 `latestVersion/notes/publishedAt`）。
 

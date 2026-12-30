@@ -19,7 +19,7 @@ Every editor can summon the AI panel: select something, give an instruction, wat
 - **Slides**: whole-deck generation, layout adjustment, copy rewriting.
 - **PDF**: Q&A and summaries against selected text or pages.
 - **Markdown / HTML**: rewrite, extend, translate.
-- **Home ▸ Ask AI** answers from your starred files and cites them — the knowledge-base panel has its own section on Home, and the Docs AI panel carries the same skill.
+- **Home ▸ AI Assistant** is the general assistant (knowledge-base search, web search, local files, document creation) — the knowledge base has its own section on Home, and the Docs AI panel carries the same knowledge-base skill.
 - In the Ask input, typing **@** opens the picker to reference a knowledge-base file in the question.
 
 ## Rollback and safety
@@ -37,5 +37,5 @@ Every editor can summon the AI panel: select something, give an instruction, wat
 
 ## Privacy
 
-- Instructions and the relevant document content go to the **model service you configured** (Genspark hosted or a custom endpoint, next chapter); no configuration, no sending.
+- Instructions and the relevant document content go to the **model service you configured** (EasyOffice hosted or a custom endpoint, next chapter); no configuration, no sending.
 - Local files are uploaded nowhere else; BYOK keys are stored in the app's settings file on this machine and sent only in request headers.

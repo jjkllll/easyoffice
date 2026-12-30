@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import qrcode from 'qrcode-generator'
 import type { ReactNode } from 'react'
+import { createI18n } from '@easyoffice/i18n'
+import { feedbackStrings } from '../../shared/feedback-strings'
 import { LocalModelsSection } from './LocalModelsSection'
 import { LanModelsControl } from './LanModelsControls'
 import { VoiceSettingsPane } from './VoiceSettingsPane'
 import { AiImageSection } from './AiImagePane'
+import { LocalVideoPane } from './LocalVideoPane'
 import {
   AI_CUSTOM_FONT_MAX_PX,
   AI_CUSTOM_FONT_MIN_PX,
@@ -56,11 +60,17 @@ import type {
 import { useI18n } from './locale'
 import type { StringKey, TFunc } from './locale'
 import type { ServiceAccount } from '../../shared/service-auth-api'
+import type {
+  ServerAiModelsSnapshot,
+  ServerBillingSummary,
+  WechatRechargeOrderResult,
+} from '../../shared/server-ai-api'
 import type { ServiceFileItem, ServiceFilesSnapshot } from '../../shared/service-files-api'
 import type { AiCatalogEntry, AuthorNameSetting, DocTheme, UiTheme } from '../../shared/home-api'
 import { ProviderLogo } from './provider-logos'
 import { IntegrationsPane, skillUpdateDue } from './IntegrationsPane'
 import { FoundSkills } from './FoundSkills'
+import { MemoryPane } from './MemoryPane'
 import { useSlidingIndicator } from './settings-fx'
 import {
   MEASUREMENT_UNITS,
@@ -83,8 +93,10 @@ import './settings.css'
 import './settings-skin.css'
 import './settings-fx.css'
 
+const tFeedback = createI18n(feedbackStrings)
+
 // ── Settings modal (opened from the account menu) ─────────
-// Genspark-style two-pane dialog: section nav on the left, fields on the right.
+// EasyOffice-style two-pane dialog: section nav on the left, fields on the right.
 // All values go through the existing home IPC; nothing is stored locally.
 
 // sorted by ISO 639 language code — native-script labels have no natural
@@ -206,12 +218,14 @@ export type SectionId =
   | 'account'
   | 'aiModel'
   | 'aiImage'
+  | 'aiVideo'
   | 'aiMedia'
   | 'voice'
   | 'localModels'
   | 'general'
   | 'integrations'
   | 'skills'
+  | 'memory'
   | 'about'
 
 const SECTIONS: readonly { id: SectionId; labelKey: StringKey }[] = [
@@ -220,12 +234,14 @@ const SECTIONS: readonly { id: SectionId; labelKey: StringKey }[] = [
   { id: 'account', labelKey: 'setSecAccount' },
   { id: 'aiModel', labelKey: 'setSecAiModel' },
   { id: 'aiImage', labelKey: 'setSecAiImage' },
+  { id: 'aiVideo', labelKey: 'lmKindVideo' },
   { id: 'aiMedia', labelKey: 'setSecAiMedia' },
   { id: 'voice', labelKey: 'setSecVoice' },
   { id: 'localModels', labelKey: 'setSecLocalModels' },
   { id: 'general', labelKey: 'setSecGeneral' },
   { id: 'integrations', labelKey: 'setSecIntegrations' },
   { id: 'skills', labelKey: 'setSecSkills' },
+  { id: 'memory', labelKey: 'setSecMemory' },
   { id: 'about', labelKey: 'setSecAbout' },
 ]
 
@@ -321,6 +337,14 @@ function SectionIcon({ id }: { id: SectionId }) {
       </svg>
     )
   }
+  if (id === 'aiVideo') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <rect x="2" y="4" width="12" height="8" rx="1.5" stroke="currentColor" strokeWidth="1.3" />
+        <path d="M6.3 6.2 10 8l-3.7 1.8V6.2Z" fill="currentColor" />
+      </svg>
+    )
+  }
   if (id === 'account') {
     return (
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -372,6 +396,19 @@ function SectionIcon({ id }: { id: SectionId }) {
         />
         <circle cx="11.5" cy="5" r="1.7" stroke="currentColor" strokeWidth="1.3" />
         <circle cx="4.5" cy="11" r="1.7" stroke="currentColor" strokeWidth="1.3" />
+      </svg>
+    )
+  }
+  if (id === 'memory') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path
+          d="M8 2.2c-3 0-5.2 2-5.2 4.8 0 1.5.6 2.7 1.6 3.6V13h2v-1.4c.5.2 1 .3 1.6.3s1.1-.1 1.6-.3V13h2v-2.4c1-.9 1.6-2.1 1.6-3.6 0-2.8-2.2-4.8-5.2-4.8Z"
+          stroke="currentColor"
+          strokeWidth="1.3"
+          strokeLinejoin="round"
+        />
+        <circle cx="8" cy="7" r="1.3" fill="currentColor" />
       </svg>
     )
   }
@@ -526,12 +563,12 @@ function AiModelPane({ t }: { t: TFunc }) {
         setTesting(false)
         setTestResult(null)
         setSaved(false)
-        // The switch is disabled with genspark, so never present it stranded
+        // The switch is disabled with easyoffice, so never present it stranded
         // off. Display-only: s.provider may be the activeProvider fallback for
         // a half-configured BYOK selection, so writing anything back here would
         // clobber the stored choice — the main process heals a genuine legacy
-        // genspark+off file itself, judged on the raw stored provider.
-        if (s.provider === 'genspark' && s.gskToolsEnabled === false) {
+        // easyoffice+off file itself, judged on the raw stored provider.
+        if (s.provider === 'easyoffice' && s.gskToolsEnabled === false) {
           s = { ...s, gskToolsEnabled: true }
         }
         setSettings(s)
@@ -555,7 +592,7 @@ function AiModelPane({ t }: { t: TFunc }) {
   // endpoint itself. Keyed on the catalog's `needsBaseUrl` flag rather than on
   // the literal 'custom' id, so it follows the slot rather than the name, and
   // stays a no-op while any other provider is selected — a local server saved
-  // months ago is never contacted while Genspark is in use. Aggregators flagged
+  // months ago is never contacted while EasyOffice is in use. Aggregators flagged
   // `liveModels` (OpenRouter) join in at their default address, their shipped
   // list standing in until the catalog answers.
   const liveEntry = catalog.find(
@@ -633,7 +670,7 @@ function AiModelPane({ t }: { t: TFunc }) {
     baseUrl: undefined,
     cliPath: undefined,
   }
-  const isGenspark = provider === 'genspark'
+  const isEasyOffice = provider === 'easyoffice'
   const isCodex = provider === 'codex'
 
   const touch = () => {
@@ -735,11 +772,11 @@ function AiModelPane({ t }: { t: TFunc }) {
     touch()
   }
   const selectProvider = (id: AiSettings['provider']) => {
-    // cloud tools cannot be off with genspark (chat runs through gsk anyway)
+    // cloud tools cannot be off with easyoffice (chat runs through gsk anyway)
     setSettings({
       ...settings,
       provider: id,
-      ...(id === 'genspark' ? { gskToolsEnabled: true } : {}),
+      ...(id === 'easyoffice' ? { gskToolsEnabled: true } : {}),
     })
     touch()
   }
@@ -839,7 +876,11 @@ function AiModelPane({ t }: { t: TFunc }) {
         />
       </div>
       <div className="set-field-desc set-ai-note">
-        {isGenspark ? t('setAiGensparkHint') : isCodex ? t('setAiCodexHint') : t('setAiByokNote')}
+        {isEasyOffice
+          ? t('setAiEasyOfficeHint')
+          : isCodex
+            ? t('setAiCodexHint')
+            : t('setAiByokNote')}
       </div>
       {meta?.needsBaseUrl && (
         <>
@@ -973,7 +1014,7 @@ function AiModelPane({ t }: { t: TFunc }) {
             }}
           />
         </div>
-      ) : !isGenspark ? (
+      ) : !isEasyOffice ? (
         <>
           <div className="set-field">
             <div className="set-field-text">
@@ -1045,7 +1086,8 @@ function AiModelPane({ t }: { t: TFunc }) {
                   ariaLabel={t('setAiApiProtocol')}
                   options={AI_CUSTOM_PROTOCOLS.map((api) => ({
                     value: api,
-                    label: t(PROTOCOL_LABEL_KEYS[api]),
+                    label:
+                      api === 'openai-responses' ? 'OpenAI Responses' : t(PROTOCOL_LABEL_KEYS[api]),
                   }))}
                   onPick={(api) => updateEndpointProfile({ api: api as AiCustomProtocol })}
                 />
@@ -1263,13 +1305,13 @@ function AiModelPane({ t }: { t: TFunc }) {
             <div className="set-field-desc">{t('setAiGskToolsDesc')}</div>
           </div>
         </div>
-        {/* locked on with the genspark provider — chat runs through gsk anyway */}
+        {/* locked on with the easyoffice provider — chat runs through gsk anyway */}
         <button
           className="set-switch"
           role="switch"
           aria-checked={settings.gskToolsEnabled !== false}
           aria-label={t('setAiGskTools')}
-          disabled={isGenspark}
+          disabled={isEasyOffice}
           onClick={() => {
             setSettings({ ...settings, gskToolsEnabled: settings.gskToolsEnabled === false })
             touch()
@@ -1330,8 +1372,26 @@ function AiMediaPane({
   const [mediaCatalog] = useState<AiMediaProviderMeta[]>(
     () => window.aiOffice.getAiMediaProviders?.() ?? [],
   )
+  const [serverImageModels, setServerImageModels] = useState<{ id: string; displayName: string }[]>(
+    [],
+  )
   const [searchCatalog] = useState<AiSearchProviderMeta[]>(
     () => window.aiOffice.getAiSearchProviders?.() ?? [],
+  )
+  const catalog = useMemo<AiMediaProviderMeta[]>(
+    () =>
+      mediaCatalog
+        .map((meta) =>
+          meta.id === 'server'
+            ? {
+                ...meta,
+                imageModels: serverImageModels.map((model) => model.displayName),
+                defaultImageModel: serverImageModels[0]?.displayName ?? '',
+              }
+            : meta,
+        )
+        .filter((meta) => meta.id !== 'server' || serverImageModels.length > 0),
+    [mediaCatalog, serverImageModels],
   )
   const [settings, setSettings] = useState<AiSettings | null>(null)
   const [fileSearch, setFileSearchState] = useState<FileSearchSettings | null>(null)
@@ -1364,6 +1424,12 @@ function AiMediaPane({
       })
     }
     load()
+    void window.aiOffice
+      .getServerAiStatus?.()
+      .then((snap) => {
+        if (alive && snap) setServerImageModels(snap.imageModels ?? [])
+      })
+      .catch(() => undefined)
     void window.aiOffice.getFileSearchSettings?.().then((v) => {
       if (alive && v) setFileSearchState(v)
     })
@@ -1399,7 +1465,7 @@ function AiMediaPane({
     touch()
   }
   const mediaConfigOf = (id: AiMediaProviderId) => {
-    const meta = mediaCatalog.find((m) => m.id === id)
+    const meta = catalog.find((m) => m.id === id)
     return (
       media.providers[id] ?? {
         apiKey: '',
@@ -1456,7 +1522,7 @@ function AiMediaPane({
           window.aiOffice.testAiSearchSettings?.({
             provider: search.provider,
             apiKey:
-              search.provider === 'genspark'
+              search.provider === 'easyoffice'
                 ? ''
                 : (search.providers[search.provider]?.apiKey ?? ''),
           }) ?? Promise.resolve(fallback),
@@ -1508,7 +1574,7 @@ function AiMediaPane({
         : block === 'video'
           ? media.videoAnalysisProvider
           : media.analysisProvider
-    return mediaCatalog.find((m) => m.id === id)?.label ?? id
+    return catalog.find((m) => m.id === id)?.label ?? id
   }
   const blockStatus = (block: TestedBlock): AiStatus | null => {
     if (testing) return { kind: 'testing', text: t('setAiTesting') }
@@ -1696,7 +1762,7 @@ function AiMediaPane({
         : cap === 'analysis'
           ? t('setAiCapAnalysis')
           : t('setAiCapVideo')
-    const options = mediaCatalog.filter((m) =>
+    const options = catalog.filter((m) =>
       cap === 'image'
         ? !!m.imageProtocol
         : cap === 'video'
@@ -1728,9 +1794,9 @@ function AiMediaPane({
         {subhead(cap, title)}
         {providerRow(title, id, options, pick)}
         <div className="set-field-desc set-ai-note">
-          {id === 'genspark' ? t('setAiMediaGensparkHint') : meta.description}
+          {id === 'easyoffice' ? t('setAiMediaEasyOfficeHint') : meta.description}
         </div>
-        {id !== 'genspark' && (
+        {id !== 'easyoffice' && (
           <>
             {modelRow(
               `set-ai-${cap}-model`,
@@ -1753,7 +1819,7 @@ function AiMediaPane({
 
   const searchMeta = searchCatalog.find((m) => m.id === search.provider)
   const searchKey =
-    search.provider === 'genspark' ? '' : (search.providers[search.provider]?.apiKey ?? '')
+    search.provider === 'easyoffice' ? '' : (search.providers[search.provider]?.apiKey ?? '')
 
   return (
     <>
@@ -1776,8 +1842,8 @@ function AiMediaPane({
           setSearch({ ...search, provider: v as AiSearchSettings['provider'] }),
         )}
         <div className="set-field-desc set-ai-note">
-          {search.provider === 'genspark'
-            ? t('setAiSearchGensparkHint')
+          {search.provider === 'easyoffice'
+            ? t('setAiSearchEasyOfficeHint')
             : search.provider === 'parallel'
               ? t('setAiSearchParallelHint')
               : search.provider === 'keenable'
@@ -1790,7 +1856,7 @@ function AiMediaPane({
                       ? t('setAiSearchSerperHint')
                       : t('setAiSearchTavilyHint')}
         </div>
-        {search.provider !== 'genspark' &&
+        {search.provider !== 'easyoffice' &&
           keyRow('set-ai-search-key', searchKey, searchMeta?.keyPlaceholder ?? 'API Key', (v) =>
             setSearch({
               ...search,
@@ -1940,19 +2006,6 @@ function AiStatusPill({ status }: { status: AiStatus | null }) {
   )
 }
 
-const fmtAccountTime = (value: string | undefined): string => {
-  if (!value) return '—'
-  const d = new Date(value)
-  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('zh-CN')
-}
-
-const fmtAccountDuration = (sec: number | undefined): string => {
-  const s = Math.max(0, Math.floor(Number(sec ?? 0)))
-  if (s < 60) return `${s} 秒`
-  if (s < 3600) return `${Math.floor(s / 60)} 分钟`
-  return `${(s / 3600).toFixed(1)} 小时`
-}
-
 const fmtFileSize = (value: number | undefined): string => {
   const bytes = Number(value ?? 0)
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
@@ -1975,6 +2028,18 @@ const fmtFileTime = (value: string | undefined): string => {
       })
 }
 
+const fmtMicros = (micros: number | undefined): string =>
+  `¥${((micros ?? 0) / 1_000_000).toFixed(2)}`
+
+const imageTaskStatusLabel = (status: string): string => {
+  if (status === 'succeeded' || status === 'ok') return '成功'
+  if (status === 'failed' || status === 'error') return '失败'
+  if (status === 'running') return '生成中'
+  if (status === 'canceled') return '已取消'
+  if (status === 'expired') return '超时已退款'
+  return status
+}
+
 /** 设置 → 账户：EasyOffice 账号的登录 / 注册 / 登出（内嵌在设置面板里，不关闭设置） */
 function ServiceAccountPane({
   onAccountChange,
@@ -1983,15 +2048,26 @@ function ServiceAccountPane({
 }) {
   const [account, setAccount] = useState<ServiceAccount | null>(null)
   const [loading, setLoading] = useState(true)
-  const [mode, setMode] = useState<'login' | 'register'>('login')
+  const [mode, setMode] = useState<'login' | 'register' | 'reset'>('login')
+  const [resetStep, setResetStep] = useState<'code' | 'password'>('code')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [password2, setPassword2] = useState('')
+  const [code, setCode] = useState('')
+  const [cooldown, setCooldown] = useState(0)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null)
   const [files, setFiles] = useState<ServiceFilesSnapshot | null>(null)
   const [filesBusy, setFilesBusy] = useState(false)
   const [filesMessage, setFilesMessage] = useState<{ text: string; error: boolean } | null>(null)
+  const [serverStatus, setServerStatus] = useState<ServerAiModelsSnapshot | null>(null)
+  const [billing, setBilling] = useState<ServerBillingSummary | null>(null)
+  const [rechargeAmount, setRechargeAmount] = useState('10')
+  const [rechargeBusy, setRechargeBusy] = useState(false)
+  const [rechargeMessage, setRechargeMessage] = useState<{ text: string; error: boolean } | null>(
+    null,
+  )
+  const [rechargeOrder, setRechargeOrder] = useState<WechatRechargeOrderResult | null>(null)
 
   const loadFiles = useCallback(async () => {
     try {
@@ -2001,6 +2077,19 @@ function ServiceAccountPane({
         text: `读取云文件失败：${String((err as Error)?.message ?? err)}`,
         error: true,
       })
+    }
+  }, [])
+
+  const loadBilling = useCallback(async () => {
+    try {
+      const [status, summary] = await Promise.all([
+        window.aiOffice.getServerAiStatus?.(),
+        window.aiOffice.getServerBilling?.(),
+      ])
+      if (status) setServerStatus(status)
+      if (summary) setBilling(summary)
+    } catch {
+      // billing info is optional (service offline or endpoint unavailable)
     }
   }, [])
 
@@ -2051,6 +2140,7 @@ function ServiceAccountPane({
         setAccount(user)
         onAccountChange?.(user)
         void loadFiles()
+        if (user) void loadBilling()
       })
       .catch(() => undefined)
       .finally(() => {
@@ -2059,12 +2149,186 @@ function ServiceAccountPane({
     return () => {
       alive = false
     }
-  }, [onAccountChange, loadFiles])
+  }, [onAccountChange, loadFiles, loadBilling])
+
+  useEffect(() => {
+    if (cooldown <= 0) return
+    const timer = window.setTimeout(() => setCooldown((value) => Math.max(0, value - 1)), 1000)
+    return () => window.clearTimeout(timer)
+  }, [cooldown])
+
+  const requestReset = async () => {
+    const trimmed = email.trim()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setMessage({ text: '请输入正确的邮箱地址', error: true })
+      return
+    }
+    setBusy(true)
+    setMessage(null)
+    try {
+      const result = await window.aiOffice.serviceRequestPasswordReset(trimmed)
+      if (!result.ok) {
+        setMessage({ text: result.message, error: true })
+        return
+      }
+      setMessage({ text: result.message, error: false })
+      setCooldown(60)
+    } catch (err) {
+      setMessage({ text: `请求失败：${String((err as Error)?.message ?? err)}`, error: true })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const createRecharge = async () => {
+    const amount = Number(rechargeAmount)
+    if (!Number.isFinite(amount) || amount < 0.01 || amount > 1000) {
+      setRechargeMessage({ text: '请输入 0.01~1000 元的充值金额', error: true })
+      return
+    }
+    setRechargeBusy(true)
+    setRechargeMessage(null)
+    try {
+      const result = await window.aiOffice.createWechatRecharge?.(Math.round(amount * 100) / 100)
+      if (!result?.ok || !result.orderId) {
+        setRechargeMessage({ text: result?.message ?? '创建充值订单失败', error: true })
+        return
+      }
+      setRechargeOrder(result)
+    } catch (err) {
+      setRechargeMessage({
+        text: `创建充值订单失败：${String((err as Error)?.message ?? err)}`,
+        error: true,
+      })
+    } finally {
+      setRechargeBusy(false)
+    }
+  }
+
+  const cancelRecharge = () => {
+    setRechargeOrder(null)
+    setRechargeMessage(null)
+  }
+
+  useEffect(() => {
+    const orderId = rechargeOrder?.orderId
+    if (!orderId) return
+    let alive = true
+    const poll = async () => {
+      try {
+        const status = await window.aiOffice.getWechatRechargeStatus?.(orderId)
+        if (!alive || !status?.ok) return
+        if (status.status === 'paid') {
+          setRechargeOrder(null)
+          setRechargeMessage({ text: '充值成功，余额已更新', error: false })
+          void loadBilling()
+          return
+        }
+        if (status.status === 'closed' || status.status === 'failed') {
+          setRechargeOrder(null)
+          setRechargeMessage({ text: status.message || '订单已关闭', error: true })
+        }
+      } catch {
+        // keep polling
+      }
+    }
+    void poll()
+    const timer = window.setInterval(() => void poll(), 2500)
+    return () => {
+      alive = false
+      window.clearInterval(timer)
+    }
+  }, [rechargeOrder?.orderId, loadBilling])
+
+  const rechargeQrSvg = useMemo(() => {
+    const codeUrl = rechargeOrder?.codeUrl
+    if (!codeUrl) return ''
+    try {
+      const qr = qrcode(0, 'M')
+      qr.addData(codeUrl)
+      qr.make()
+      return qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true })
+    } catch {
+      return ''
+    }
+  }, [rechargeOrder?.codeUrl])
+
+  const verifyReset = async () => {
+    const trimmed = email.trim()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setMessage({ text: '请输入正确的邮箱地址', error: true })
+      return
+    }
+    if (!/^\d{4}$/.test(code.trim())) {
+      setMessage({ text: '请输入 4 位验证码', error: true })
+      return
+    }
+    setBusy(true)
+    setMessage(null)
+    try {
+      const result = await window.aiOffice.serviceVerifyPasswordReset(trimmed, code.trim())
+      if (!result.ok) {
+        setMessage({ text: result.message, error: true })
+        return
+      }
+      setResetStep('password')
+      setMessage({ text: result.message, error: false })
+    } catch (err) {
+      setMessage({ text: `请求失败：${String((err as Error)?.message ?? err)}`, error: true })
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const submit = async () => {
     const trimmed = email.trim()
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
       setMessage({ text: '请输入正确的邮箱地址', error: true })
+      return
+    }
+    if (mode === 'reset' && resetStep === 'code') {
+      await verifyReset()
+      return
+    }
+    if (mode === 'reset') {
+      if (password.length < 6 || password.length > 128 || /\s/.test(password)) {
+        setMessage({ text: '新密码需为 6~128 位且不能包含空格', error: true })
+        return
+      }
+      if (password !== password2) {
+        setMessage({ text: '两次输入的密码不一致', error: true })
+        return
+      }
+      setBusy(true)
+      setMessage(null)
+      try {
+        const result = await window.aiOffice.serviceConfirmPasswordReset(
+          trimmed,
+          code.trim(),
+          password,
+        )
+        if (!result.ok) {
+          setMessage({ text: result.message, error: true })
+          return
+        }
+        setPassword('')
+        setPassword2('')
+        setCode('')
+        setMode('login')
+        setResetStep('code')
+        setCooldown(0)
+        const user = result.user ?? null
+        setAccount(user)
+        onAccountChange?.(user)
+        setMessage({ text: result.message, error: false })
+        setFilesMessage(null)
+        void loadFiles()
+        void loadBilling()
+      } catch (err) {
+        setMessage({ text: `请求失败：${String((err as Error)?.message ?? err)}`, error: true })
+      } finally {
+        setBusy(false)
+      }
       return
     }
     if (password.length < 6 || password.length > 128 || /\s/.test(password)) {
@@ -2094,6 +2358,7 @@ function ServiceAccountPane({
       setMessage({ text: result.message, error: false })
       setFilesMessage(null)
       void loadFiles()
+      void loadBilling()
     } catch (err) {
       setMessage({ text: `请求失败：${String((err as Error)?.message ?? err)}`, error: true })
     } finally {
@@ -2134,11 +2399,6 @@ function ServiceAccountPane({
     return (
       <>
         <Field label="邮箱" value={account.email} />
-        {account.seq !== undefined && <Field label="账号序号" value={String(account.seq)} />}
-        <Field label="注册时间" value={fmtAccountTime(account.createdAt)} />
-        <Field label="登录次数" value={String(account.loginCount ?? 0)} />
-        <Field label="使用次数" value={String(account.usageCount ?? 0)} />
-        <Field label="使用时长" value={fmtAccountDuration(account.usageSec)} />
         <Field
           label="登录状态"
           value="永不过期（主动退出后失效）"
@@ -2153,99 +2413,277 @@ function ServiceAccountPane({
             {message.text}
           </p>
         )}
-        <div className="set-cloud-files">
-          <h4 className="set-cloud-files-title">云文件</h4>
-          {storage ? (
-            <div className="cloud-files-usage">
-              <div className="cloud-files-usage-line">
-                <span>
-                  已用 {fmtFileSize(storage.usedBytes)} / 免费容量{' '}
-                  {fmtFileSize(storage.freeStorageBytes)}
-                </span>
-                <span>
-                  单次上传上限 {fmtFileSize(storage.uploadMaxBytes)} · 存储地址：
-                  {storage.storageLabel ?? '云存储'}
-                </span>
+        {files?.storage?.cloudFilesEnabled === true && (
+          <div className="set-cloud-files">
+            <h4 className="set-cloud-files-title">云文件</h4>
+            {storage ? (
+              <div className="cloud-files-usage">
+                <div className="cloud-files-usage-line">
+                  <span>
+                    已用 {fmtFileSize(storage.usedBytes)} / 免费容量{' '}
+                    {fmtFileSize(storage.freeStorageBytes)}
+                  </span>
+                  <span>
+                    单次上传上限 {fmtFileSize(storage.uploadMaxBytes)} · 存储地址：
+                    {storage.storageLabel ?? '云存储'}
+                  </span>
+                </div>
+                <div className="cloud-files-track">
+                  <div className="cloud-files-bar" style={{ width: `${usedPercent}%` }} />
+                </div>
+                {!storage.cosConfigured ? (
+                  <p className="cloud-files-hint error">云存储尚未在服务端配置，暂时无法上传。</p>
+                ) : null}
               </div>
-              <div className="cloud-files-track">
-                <div className="cloud-files-bar" style={{ width: `${usedPercent}%` }} />
-              </div>
-              {!storage.cosConfigured ? (
-                <p className="cloud-files-hint error">云存储尚未在服务端配置，暂时无法上传。</p>
-              ) : null}
+            ) : null}
+            <div className="set-cloud-files-actions">
+              <button
+                type="button"
+                className="cloud-files-btn primary"
+                disabled={filesBusy}
+                onClick={() => void uploadFile()}
+              >
+                {filesBusy ? '处理中…' : '上传文件'}
+              </button>
+              <button
+                type="button"
+                className="cloud-files-btn"
+                disabled={filesBusy}
+                onClick={() => void loadFiles()}
+              >
+                刷新
+              </button>
             </div>
-          ) : null}
-          <div className="set-cloud-files-actions">
-            <button
-              type="button"
-              className="cloud-files-btn primary"
-              disabled={filesBusy}
-              onClick={() => void uploadFile()}
-            >
-              {filesBusy ? '处理中…' : '上传文件'}
-            </button>
-            <button
-              type="button"
-              className="cloud-files-btn"
-              disabled={filesBusy}
-              onClick={() => void loadFiles()}
-            >
-              刷新
-            </button>
-            <span className="cloud-files-hint">存储地址：云存储（腾讯云 COS 私有桶）</span>
-          </div>
-          {filesMessage && (
-            <p className={`cloud-files-message${filesMessage.error ? ' error' : ''}`} role="status">
-              {filesMessage.text}
-            </p>
-          )}
-          {files && files.files.length > 0 ? (
-            <table className="cloud-files-table">
-              <thead>
-                <tr>
-                  <th>文件名</th>
-                  <th>大小</th>
-                  <th>上传时间</th>
-                  <th>存储地址</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {files.files.map((file) => (
-                  <tr key={file._id}>
-                    <td className="cloud-files-name" title={file.name}>
-                      {file.name}
-                    </td>
-                    <td>{fmtFileSize(file.size)}</td>
-                    <td>{fmtFileTime(file.createdAt)}</td>
-                    <td>
-                      <span className="cloud-files-badge">云存储</span>
-                    </td>
-                    <td className="cloud-files-actions">
-                      <button
-                        type="button"
-                        className="cloud-files-link"
-                        onClick={() => void downloadFile(file)}
-                      >
-                        下载
-                      </button>
-                      <button
-                        type="button"
-                        className="cloud-files-link danger"
-                        disabled={filesBusy}
-                        onClick={() => void removeFile(file)}
-                      >
-                        删除
-                      </button>
-                    </td>
+            {filesMessage && (
+              <p
+                className={`cloud-files-message${filesMessage.error ? ' error' : ''}`}
+                role="status"
+              >
+                {filesMessage.text}
+              </p>
+            )}
+            {files && files.files.length > 0 ? (
+              <table className="cloud-files-table">
+                <thead>
+                  <tr>
+                    <th>文件名</th>
+                    <th>大小</th>
+                    <th>上传时间</th>
+                    <th>存储地址</th>
+                    <th>操作</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <p className="cloud-files-hint">还没有上传文件。</p>
-          )}
-        </div>
+                </thead>
+                <tbody>
+                  {files.files.map((file) => (
+                    <tr key={file._id}>
+                      <td className="cloud-files-name" title={file.name}>
+                        {file.name}
+                      </td>
+                      <td>{fmtFileSize(file.size)}</td>
+                      <td>{fmtFileTime(file.createdAt)}</td>
+                      <td>
+                        <span className="cloud-files-badge">云存储</span>
+                      </td>
+                      <td className="cloud-files-actions">
+                        <button
+                          type="button"
+                          className="cloud-files-link"
+                          onClick={() => void downloadFile(file)}
+                        >
+                          下载
+                        </button>
+                        <button
+                          type="button"
+                          className="cloud-files-link danger"
+                          disabled={filesBusy}
+                          onClick={() => void removeFile(file)}
+                        >
+                          删除
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <p className="cloud-files-hint">还没有上传文件。</p>
+            )}
+          </div>
+        )}
+        {serverStatus?.online && (
+          <div className="set-billing">
+            <h4 className="set-billing-title">余额与充值</h4>
+            <p className="set-billing-balance">
+              当前余额：
+              <strong>
+                ¥
+                {((billing?.balanceMicros ?? serverStatus.balanceMicros ?? 0) / 1_000_000).toFixed(
+                  2,
+                )}
+              </strong>
+            </p>
+            {(billing?.heldMicros ?? serverStatus.heldMicros ?? 0) > 0 ? (
+              <p className="set-billing-balance">
+                可用余额：¥
+                {(
+                  (billing?.availableMicros ?? serverStatus.availableMicros ?? 0) / 1_000_000
+                ).toFixed(2)}
+                （冻结中 ¥
+                {((billing?.heldMicros ?? serverStatus.heldMicros ?? 0) / 1_000_000).toFixed(2)}）
+              </p>
+            ) : null}
+            {serverStatus.wechatPayEnabled ? (
+              <>
+                <div className="set-billing-presets">
+                  {[10, 30, 50, 100].map((amount) => (
+                    <button
+                      key={amount}
+                      type="button"
+                      className={
+                        rechargeAmount === String(amount)
+                          ? 'set-billing-preset active'
+                          : 'set-billing-preset'
+                      }
+                      disabled={rechargeBusy || Boolean(rechargeOrder?.orderId)}
+                      onClick={() => setRechargeAmount(String(amount))}
+                    >
+                      ¥{amount}
+                    </button>
+                  ))}
+                  <input
+                    className="set-input set-billing-amount"
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    max="1000"
+                    aria-label="自定义充值金额"
+                    value={rechargeAmount}
+                    disabled={rechargeBusy || Boolean(rechargeOrder?.orderId)}
+                    onChange={(event) => setRechargeAmount(event.target.value)}
+                  />
+                  <span className="set-field-desc">元</span>
+                </div>
+                <div className="set-billing-actions">
+                  <button
+                    type="button"
+                    className="set-btn primary"
+                    disabled={rechargeBusy || Boolean(rechargeOrder?.orderId)}
+                    onClick={() => void createRecharge()}
+                  >
+                    {rechargeBusy ? '正在创建订单…' : '微信充值'}
+                  </button>
+                  <button
+                    type="button"
+                    className="set-btn"
+                    disabled={rechargeBusy}
+                    onClick={() => void loadBilling()}
+                  >
+                    刷新记录
+                  </button>
+                </div>
+                {rechargeMessage && (
+                  <p
+                    className={rechargeMessage.error ? 'set-auth-message err' : 'set-auth-message'}
+                    role="status"
+                  >
+                    {rechargeMessage.text}
+                  </p>
+                )}
+                {rechargeOrder?.orderId && (
+                  <div className="set-billing-qr">
+                    {rechargeQrSvg ? (
+                      <div
+                        className="set-billing-qr-svg"
+                        dangerouslySetInnerHTML={{ __html: rechargeQrSvg }}
+                      />
+                    ) : (
+                      <p className="set-field-desc">二维码生成失败</p>
+                    )}
+                    <div>
+                      <p>
+                        请使用微信扫码支付{' '}
+                        <strong>¥{((rechargeOrder.amountFen ?? 0) / 100).toFixed(2)}</strong>
+                      </p>
+                      <p className="set-field-desc">
+                        支付完成后会自动刷新余额；二维码 30 分钟内有效。
+                      </p>
+                      <button type="button" className="set-btn" onClick={cancelRecharge}>
+                        取消充值
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="set-field-desc">微信支付暂未配置，暂时无法充值。</p>
+            )}
+          </div>
+        )}
+        {serverStatus?.online && billing && (
+          <div className="set-billing">
+            <h4 className="set-billing-title">Token 消费（近 {billing.retentionDays ?? 7} 天）</h4>
+            <p className="set-billing-balance">
+              合计消费：<strong>{fmtMicros(billing.tokenCostMicros)}</strong>
+            </p>
+            {billing.dailyTokenUsage && billing.dailyTokenUsage.length > 0 ? (
+              <table className="cloud-files-table">
+                <thead>
+                  <tr>
+                    <th>日期</th>
+                    <th>消费金额</th>
+                    <th>输入 / 输出 Token</th>
+                    <th>请求数</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {billing.dailyTokenUsage.map((row) => (
+                    <tr key={row.date}>
+                      <td>{row.date}</td>
+                      <td>{fmtMicros(row.costMicros)}</td>
+                      <td>
+                        {row.inputTokens} / {row.outputTokens}
+                      </td>
+                      <td>{row.requests}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <p className="set-field-desc">近 7 天暂无 Token 消费记录。</p>
+            )}
+            <h4 className="set-billing-title">
+              生图任务记录（近 {billing.retentionDays ?? 7} 天）
+            </h4>
+            {billing.imageTasks && billing.imageTasks.length > 0 ? (
+              <table className="cloud-files-table">
+                <thead>
+                  <tr>
+                    <th>时间</th>
+                    <th>模型</th>
+                    <th>状态</th>
+                    <th>图片数</th>
+                    <th>费用</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {billing.imageTasks.map((task) => (
+                    <tr key={task.id} title={task.error || undefined}>
+                      <td>{fmtFileTime(task.startedAt)}</td>
+                      <td className="cloud-files-name" title={task.displayName}>
+                        {task.displayName}
+                      </td>
+                      <td>{imageTaskStatusLabel(task.status)}</td>
+                      <td>{task.imageCount}</td>
+                      <td>{fmtMicros(task.chargeMicros)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <p className="set-field-desc">近 7 天暂无生图任务记录。</p>
+            )}
+          </div>
+        )}
       </>
     )
   }
@@ -2256,62 +2694,140 @@ function ServiceAccountPane({
         登录或注册 EasyOffice
         账号；登录后云文件等功能会使用该账号，登录状态不会自动过期，除非你主动退出。
       </div>
-      <div className="set-auth-tabs" role="tablist">
+      {mode === 'reset' ? (
         <button
           type="button"
-          role="tab"
-          aria-selected={mode === 'login'}
-          className={mode === 'login' ? 'set-auth-tab active' : 'set-auth-tab'}
+          className="set-auth-forgot"
           onClick={() => {
             setMode('login')
+            setResetStep('code')
             setMessage(null)
+            setCooldown(0)
           }}
         >
-          登录
+          ← 返回登录
         </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === 'register'}
-          className={mode === 'register' ? 'set-auth-tab active' : 'set-auth-tab'}
-          onClick={() => {
-            setMode('register')
-            setMessage(null)
-          }}
-        >
-          注册
-        </button>
-      </div>
-      <label className="set-auth-field">
-        邮箱
-        <input
-          className="set-input"
-          type="email"
-          value={email}
-          placeholder="you@example.com"
-          autoComplete="email"
-          disabled={busy}
-          onChange={(event) => setEmail(event.target.value)}
-        />
-      </label>
-      <label className="set-auth-field">
-        密码
-        <input
-          className="set-input"
-          type="password"
-          value={password}
-          placeholder="至少 6 位，不含空格"
-          autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-          disabled={busy}
-          onChange={(event) => setPassword(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') void submit()
-          }}
-        />
-      </label>
-      {mode === 'register' && (
+      ) : (
+        <div className="set-auth-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'login'}
+            className={mode === 'login' ? 'set-auth-tab active' : 'set-auth-tab'}
+            onClick={() => {
+              setMode('login')
+              setMessage(null)
+            }}
+          >
+            登录
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'register'}
+            className={mode === 'register' ? 'set-auth-tab active' : 'set-auth-tab'}
+            onClick={() => {
+              setMode('register')
+              setMessage(null)
+            }}
+          >
+            注册
+          </button>
+        </div>
+      )}
+      <div className="set-auth-email-row">
         <label className="set-auth-field">
-          确认密码
+          邮箱
+          <input
+            className="set-input"
+            type="email"
+            value={email}
+            placeholder="you@example.com"
+            autoComplete="email"
+            disabled={busy || (mode === 'reset' && resetStep === 'password')}
+            onChange={(event) => setEmail(event.target.value)}
+          />
+        </label>
+        {mode === 'reset' && resetStep === 'code' && (
+          <button
+            type="button"
+            className="set-auth-send"
+            disabled={busy || cooldown > 0}
+            onClick={() => void requestReset()}
+          >
+            {cooldown > 0 ? `重新获取（${cooldown}s）` : '获取验证码'}
+          </button>
+        )}
+      </div>
+      {mode === 'reset' && resetStep === 'code' && (
+        <div className="set-auth-code-row">
+          <label className="set-auth-field">
+            验证码
+            <input
+              className="set-input"
+              type="text"
+              inputMode="numeric"
+              maxLength={4}
+              value={code}
+              placeholder="4 位验证码"
+              autoComplete="one-time-code"
+              disabled={busy}
+              onChange={(event) => setCode(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') void verifyReset()
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            className="set-auth-send"
+            disabled={busy}
+            onClick={() => void verifyReset()}
+          >
+            确认
+          </button>
+        </div>
+      )}
+      {(mode !== 'reset' || resetStep === 'password') && (
+        <div className="set-auth-field">
+          <div className="set-auth-field-head">
+            <label htmlFor="set-auth-password">{mode === 'reset' ? '新密码' : '密码'}</label>
+            {mode === 'login' && (
+              <button
+                type="button"
+                className="set-auth-forgot"
+                onClick={() => {
+                  setMode('reset')
+                  setResetStep('code')
+                  setCode('')
+                  setPassword('')
+                  setPassword2('')
+                  setMessage(null)
+                  setCooldown(0)
+                }}
+              >
+                忘记密码？
+              </button>
+            )}
+          </div>
+          <input
+            id="set-auth-password"
+            className="set-input"
+            type="password"
+            value={password}
+            placeholder="至少 6 位，不含空格"
+            autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+            disabled={busy}
+            onChange={(event) => setPassword(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') void submit()
+            }}
+          />
+        </div>
+      )}
+      {(mode === 'register' || (mode === 'reset' && resetStep === 'password')) && (
+        <label className="set-auth-field">
+          {mode === 'reset' ? '确认新密码' : '确认密码'}
           <input
             className="set-input"
             type="password"
@@ -2326,23 +2842,39 @@ function ServiceAccountPane({
           />
         </label>
       )}
-      <div className="set-acct-actions">
-        <button className="set-btn primary" disabled={busy} onClick={() => void submit()}>
-          {busy ? '请稍候…' : mode === 'register' ? '注册并登录' : '登录'}
-        </button>
-      </div>
       {message && (
         <p className={message.error ? 'set-auth-message err' : 'set-auth-message'} role="status">
           {message.text}
         </p>
       )}
-      <div className="set-field-desc">邮箱验证码登录待邮件服务开通后再提供。</div>
+      {!(mode === 'reset' && resetStep === 'code') && (
+        <div className="set-acct-actions">
+          <button className="set-btn primary" disabled={busy} onClick={() => void submit()}>
+            {busy
+              ? '请稍候…'
+              : mode === 'register'
+                ? '注册并登录'
+                : mode === 'reset'
+                  ? '重置密码'
+                  : '登录'}
+          </button>
+        </div>
+      )}
+      <div className="set-field-desc">
+        {mode === 'reset'
+          ? resetStep === 'code'
+            ? '点击「获取验证码」后在邮箱查看 4 位验证码并输入，再点击「确认」。'
+            : '验证码 10 分钟内有效，60 秒后可重新获取；重置后原有设备上的登录会全部失效。'
+          : '忘记密码可通过邮箱验证码重置。'}
+      </div>
     </div>
   )
 }
 
 export interface SettingsModalProps {
   onClose: () => void
+  /** close Settings and open the in-app feedback dialog */
+  onReportProblem?: () => void
   /** the decision-model search settings were saved; the home search re-judges or drops its current order */
   onFileSearchChange?: () => void
   /** an installed skill is older than the bundled one: dot on the Integrations entry */
@@ -2354,6 +2886,7 @@ export interface SettingsModalProps {
 
 export function SettingsModal({
   onClose,
+  onReportProblem,
   onFileSearchChange,
   skillUpdateDue: updateDue = false,
   onSkillUpdateDue,
@@ -2634,6 +3167,7 @@ export function SettingsModal({
             )}
             {section === 'aiModel' && <AiModelSection t={t} />}
             {section === 'aiImage' && <AiImageSection t={t} />}
+            {section === 'aiVideo' && <LocalVideoPane />}
             {section === 'aiMedia' && (
               <AiMediaPane
                 t={t}
@@ -3054,6 +3588,7 @@ export function SettingsModal({
               <IntegrationsPane t={t} onStatus={(st) => onSkillUpdateDue?.(skillUpdateDue(st))} />
             )}
             {section === 'skills' && <FoundSkills t={t} />}
+            {section === 'memory' && <MemoryPane t={t} />}
             {section === 'about' && (
               <>
                 <h3 className="set-pane-title">{t('setSecAbout')}</h3>
@@ -3153,6 +3688,17 @@ export function SettingsModal({
                     </button>
                   }
                 />
+                {onReportProblem && (
+                  <Field
+                    label={tFeedback(lang, 'reportProblem')}
+                    value={tFeedback(lang, 'privacyNote')}
+                    action={
+                      <button className="set-btn" type="button" onClick={onReportProblem}>
+                        {tFeedback(lang, 'crashReport')}
+                      </button>
+                    }
+                  />
+                )}
               </>
             )}
           </div>
@@ -3163,7 +3709,7 @@ export function SettingsModal({
 }
 
 /** Friendly label per declared protocol; the wire ids stay the stored value. */
-const PROTOCOL_LABEL_KEYS: Record<AiCustomProtocol, StringKey> = {
+const PROTOCOL_LABEL_KEYS: Record<Exclude<AiCustomProtocol, 'openai-responses'>, StringKey> = {
   'openai-compatible': 'setAiApiOpenai',
   anthropic: 'setAiApiAnthropic',
   gemini: 'setAiApiGemini',

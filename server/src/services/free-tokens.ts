@@ -68,7 +68,7 @@ function httpsOrEmpty(value: string | undefined): boolean {
   return HTTPS_URL_RE.test(value)
 }
 
-const providerInputSchema = z.object({
+export const providerInputSchema = z.object({
   id: z.string().trim().regex(ID_RE, 'id 只能用小写字母、数字、- 和 _，最长 64 位'),
   name: z.string().trim().min(1).max(80),
   region: z.enum(['cn', 'intl', 'both']),

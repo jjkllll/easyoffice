@@ -5,11 +5,11 @@ import { AGENT_TOOLS, executeTool } from '../src/renderer/ai/tools'
 import { MARKDOWN_GUIDE_NAMES, loadMarkdownGuides } from '../src/renderer/ai/guides'
 import { createSearchSkill } from '../src/renderer/ai/search-skill'
 import { aiLangDirective } from '../src/renderer/i18n/locale'
-import { buildSkillQuestion, candidateSkills } from '../../../packages/local-models/src/skills'
+import { buildSkillQuestion, candidateSkills } from '@easyoffice/local-models'
 
 describe('Markdown prompt budget and guides', () => {
   it('keeps the composed system prompt within 3,000 characters and free of CJK', () => {
-    const skill = createMarkdownSkill(() => null)
+    const skill = createMarkdownSkill(() => null, undefined, undefined, undefined, () => true)
     const search = createSearchSkill()
     const total =
       runtimePreamble().length +
@@ -26,6 +26,43 @@ describe('Markdown prompt budget and guides', () => {
     for (const line of skill.systemPrompt.split('\n')) {
       expect(line, line).not.toMatch(/[\u3400-\u9FFF\uF900-\uFAFF]/)
     }
+  })
+
+  it('adds the decide line only while local decision is enabled and keeps both budgets <=3,000', () => {
+    const on = createMarkdownSkill(() => null, undefined, undefined, undefined, () => true)
+    const off = createMarkdownSkill(() => null, undefined, undefined, undefined, () => false)
+    expect(on.systemPrompt).toContain('decide(intent=')
+    expect(off.systemPrompt).not.toContain('decide(intent=')
+    const worst = (text: string) => runtimePreamble().length + text.length + aiLangDirective('fr').length
+    expect(off.systemPrompt.length).toBeLessThanOrEqual(2100)
+    expect(worst(off.systemPrompt)).toBeLessThanOrEqual(3000)
+    expect(worst(on.systemPrompt)).toBeLessThanOrEqual(3000)
+    for (const line of off.systemPrompt.split('\n')) {
+      expect(line, line).not.toMatch(/[\u3400-\u9FFF\uF900-\uFAFF]/)
+    }
+  })
+
+  it('keeps the tool schema compact, exposes guide enum and tracks loaded guides', async () => {
+    const skill = createMarkdownSkill(() => null, undefined, undefined, undefined, () => true)
+    const tools = AGENT_TOOLS.reduce(
+      (n, tool) => n + JSON.stringify({ d: tool.description, s: tool.inputSchema }).length,
+      0,
+    )
+    expect(tools).toBeLessThanOrEqual(9000)
+    const load = AGENT_TOOLS.find((tool) => tool.name === 'load_guide')!
+    const items = (load.inputSchema.properties as { guides: { items: { enum?: string[] } } }).guides.items
+    expect(items.enum).toEqual(MARKDOWN_GUIDE_NAMES)
+    const fakeEditor = {
+      state: { doc: { childCount: 0, child: () => null }, selection: { from: 0, to: 0 } },
+      getJSON: () => ({ type: 'doc', content: [] }),
+    } as never
+    const withEditor = createMarkdownSkill(() => fakeEditor, undefined, undefined, undefined, () => true)
+    const out = await withEditor.executeTool({ id: 'g', name: 'load_guide', input: { guides: ['ops', 'editing'] } })
+    expect(out.isError).toBeFalsy()
+    expect(out.output).toContain('apply_ops')
+    expect(withEditor.buildContext?.() ?? '').toContain('<loaded-guides>')
+    withEditor.resetLoadedGuides()
+    expect(withEditor.buildContext?.() ?? '').not.toContain('<loaded-guides>')
   })
 
   it('keeps detailed rules reachable through load_guide', async () => {

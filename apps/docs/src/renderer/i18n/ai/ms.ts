@@ -123,7 +123,7 @@ export const ms = {
   aiNetworkError:
     'Masalah rangkaian: tidak dapat menghubungi perkhidmatan AI. Semak sambungan anda dan cuba lagi',
   aiCreditsExhausted:
-    'Kredit EasyOffice anda telah habis. Tambah nilai di genspark.ai/pricing dan cuba lagi',
+    'Kredit EasyOffice anda telah habis. Tambah nilai di easyoffice.top/pricing dan cuba lagi',
   aiSumReadAttachment: 'Baca lampiran',
   aiSumImageAttachment: 'Lampiran imej {name}',
   aiSumRead: 'Baca {name}',
@@ -212,4 +212,16 @@ export const ms = {
   aiMindMapToggleLayout: 'Tukar susun atur',
   aiMindMapLayoutTopDown: 'Tukar kepada susun atur atas ke bawah',
   aiMindMapLayoutLeftRight: 'Tukar kepada susun atur kiri ke kanan',
+  aiMeetingBtn: 'Meeting minutes',
+  aiMeetingTranscribing: 'Transcribing the recording locally…',
+  aiMeetingTranscribeFailed: 'Audio transcription failed; check the voice input model/settings',
+  aiMeetingOrganizing: 'Organising the minutes in chunks…',
+  aiMeetingDone: 'Minutes inserted into the current document',
+  aiMeetingDateLabel: 'Date',
+  aiMeetingAttendeesLabel: 'Attendees',
+  aiMeetingSpeakersLabel: 'Speakers',
+  aiMeetingTopics: 'Topics and discussion',
+  aiMeetingDecisions: 'Decisions',
+  aiMeetingActions: 'Action items',
+  aiMeetingUncertainties: 'Open items',
 } satisfies Record<keyof typeof zh, string>

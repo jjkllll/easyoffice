@@ -116,7 +116,7 @@ export const ms = {
   aiErrNetwork:
     'Masalah rangkaian: tidak dapat menghubungi perkhidmatan AI. Semak sambungan anda dan cuba lagi',
   aiCreditsExhausted:
-    'Kredit EasyOffice anda telah habis. Tambah nilai di genspark.ai/pricing dan cuba lagi',
+    'Kredit EasyOffice anda telah habis. Tambah nilai di easyoffice.top/pricing dan cuba lagi',
   aiErrRequestFailed: 'Gagal menghantar permintaan: {msg}',
   aiErrGenerateFailed: 'Penjanaan gagal',
   aiErrRegenFailed: 'Gagal membuat semula slaid',

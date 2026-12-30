@@ -17,6 +17,7 @@
     "@embedpdf/pdfium": "^2.15.1",
     "@easyoffice/agent-core": "*",
     "@easyoffice/ai-provider": "*",
+    "@easyoffice/local-models": "*",
     "@easyoffice/ai-search": "*",
     "@easyoffice/electron-utils": "*",
     "@easyoffice/font-metrics": "*",

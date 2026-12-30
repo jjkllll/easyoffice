@@ -23,7 +23,7 @@ export type {
   AiStreamChunk,
   AiStreamRequest,
   AiTokenUsage,
-  GenSparkAccountStatus,
+  EasyOfficeAccountStatus,
   LegacyAiSettings,
   AiLocalLlmSettings,
   AiLocalPriority,
@@ -31,7 +31,7 @@ export type {
 export {
   AI_PROVIDERS,
   DEFAULT_MAX_OUTPUT_TOKENS,
-  GENSPARK_LLM_BASE_URLS,
+  EASEOFFICE_LLM_BASE_URLS,
   MAX_MAX_OUTPUT_TOKENS,
   MIN_MAX_OUTPUT_TOKENS,
   activeProvider,
@@ -75,6 +75,12 @@ export {
   videoAnalysisAvailable,
 } from './media'
 export type { MediaCapability } from './media'
+export {
+  computeImageSize,
+  imageDimensions,
+  imageResolutionTier,
+  type ImageDimensions,
+} from './image-output-size'
 export {
   AI_SEARCH_PROVIDERS,
   activeSearchProvider,

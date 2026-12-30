@@ -1,12 +1,12 @@
 /**
  * On-demand capability guides for the PDF assistant. The always-on system
- * prompt stays compact (<=3,000 with runtime + language); detailed rules live
- * here and load through load_guide, so no capability is lost while the prompt
- * is paid only when a task needs it.
+ * prompt stays compact; detailed rules live here and load through load_guide.
  */
+import { opSignatureIndex } from '../../shared/op-docs'
+
 export const PDF_GUIDE_CATALOG: Record<string, { description: string; content: string }> = {
   reading: {
-    description: 'Read-before-answer, page numbers, search_text/read_pages/outline, citations',
+    description: 'read, page numbers, citations',
     content: [
       '# Reading guide',
       '- Read before answering: use search_text to locate pages, then read_pages to read closely; never guess page content.',
@@ -19,20 +19,19 @@ export const PDF_GUIDE_CATALOG: Record<string, { description: string; content: s
     ].join('\n'),
   },
   'text-edit': {
-    description: 'edit_text/edit_block/move_text_block/insert_text, deletion and inserted-text lifecycle',
+    description: 'text edits, deletion, pending T ids',
     content: [
       '# Text editing guide',
-      '- edit_text replaces text in place without reflowing the page: keep the replacement close to the original length, and edit one short run per call (a phrase or a line). old_text must be verbatim from the page.',
-      '- edit_block rewrites a whole paragraph and reflows it within the paragraph width (it may grow downward but never pushes other content). Use it when the change affects more than a line; paragraph_text must uniquely identify the paragraph. It also takes align (left/center/right).',
-      '- To delete text, call edit_text or edit_block with an empty new_text: the run or paragraph is removed from page content and its area stays blank (a PDF page never reflows, so nothing moves up). Never leave a placeholder like "." or a space, and never fake deletion by recoloring text white, shrinking it, or covering it with inserted text/image.',
-      '- move_text_block shifts a whole paragraph by dx/dy points as displayed (positive dy = down) without rewriting it. Use it to close the gap after deleting a paragraph (move following paragraphs up by the deleted height, one call per paragraph) or reposition a block the user points at.',
-      '- insert_text adds NEW text and never touches existing text: write on blank pages or empty areas (titles, notes, drafting content from scratch). Position with x/y in points from page top-left; pass max_width to auto-wrap. A PDF page has no reflow: place blocks yourself and mind page bounds (typical A4 595 x 842 pt). For existing text always use edit_text/edit_block.',
-      '- Text added with insert_text stays a pending block until the user saves: insert_text returns its id (T...), list_inserted_text lists them, and edit_inserted_text / move_inserted_text / delete_inserted_text change, drag, or remove a block by id — exactly what the user can do by double-clicking or dragging. After save it is ordinary page content: use edit_text for it.',
-      '- All modifications are unsaved; when done remind the user they can save with Cmd/Ctrl+S and undo with Cmd/Ctrl+Z.',
+      '- edit_text replaces text in place without reflowing: keep the replacement close to the original length; edit one short run per call (a phrase or line). old_text must be verbatim from the page.',
+      '- edit_block rewrites a whole paragraph and reflows it within the paragraph width (it may grow downward, never pushes other content). Use it when the change affects more than a line; paragraph_text must uniquely identify the paragraph. It also takes align (left/center/right).',
+      '- To delete text, call edit_text or edit_block with an empty new_text: the run/paragraph is removed and its area stays blank (PDF pages never reflow, so nothing moves up). Never leave a placeholder like "." or a space, and never fake deletion by recoloring white, shrinking, or covering with inserted text/image.',
+      '- move_text_block shifts a whole paragraph by dx/dy points as displayed (positive dy = down) without rewriting it. Use it to close the gap after deleting a paragraph (move following paragraphs up by the deleted height, one call per paragraph) or reposition a block. Check the target area is free first.',
+      '- insert_text adds NEW text and never touches existing text: blank pages or empty areas (titles, notes, drafting content). Position with x/y in points from page top-left; pass max_width to auto-wrap. A PDF page has no reflow: place blocks yourself and mind page bounds (typical A4 595 x 842 pt). For existing text use edit_text/edit_block.',
+      '- Text added with insert_text stays a pending block until the user saves: insert_text returns its id (T...), list_inserted_text lists them, and edit_inserted_text / move_inserted_text / delete_inserted_text change, drag, or remove a block by id. After save it is ordinary page content: use edit_text for it.',
     ].join('\n'),
   },
   markup: {
-    description: 'markup_text, delete_markup, pending highlight ids and boundaries',
+    description: 'markup, delete, pending ids',
     content: [
       '# Markup guide',
       '- markup_text marks a verbatim passage on a page; read first, one call marks one passage.',
@@ -41,27 +40,26 @@ export const PDF_GUIDE_CATALOG: Record<string, { description: string; content: s
     ].join('\n'),
   },
   notes: {
-    description: 'Notes/comments: read_annotations, add_note, reply_note, edit_note, delete_note, review workflows',
+    description: 'notes and review workflows',
     content: [
       '# Notes and review guide',
-      '- Notes (sticky comments): read_annotations lists every note thread and text markup with ids; add_note attaches a new comment to a passage (anchor_text), reply_note answers an existing thread, edit_note rewrites the text of an existing note or reply (call read_annotations first for the id). Replies and new notes are authored as "AI Assistant" — never impersonate the user.',
+      '- Notes (sticky comments): read_annotations lists every note thread and text markup with ids; add_note attaches a new comment to a passage (anchor_text), reply_note answers an existing thread, edit_note rewrites the text of a note or reply (call read_annotations first for the id). Replies and new notes are authored as "AI Assistant" — never impersonate the user.',
       '- "Summarize review comments": read_annotations over the whole document, then summarize by page/topic — who raised what, what is resolved vs open, and finish with a short list of concerns needing the user\'s decision. Read-only: do not modify anything.',
       '- "Process the notes": handle note threads one at a time — locate the passage the note refers to, make the requested change with editing tools, then reply_note explaining what you did. If a note is ambiguous, reply_note with a clarifying question instead of guessing. Skip pure discussion threads and notes authored by "AI Assistant". Finish with a per-note summary.',
       '- Deleting notes: read_annotations first; delete only what the user asked for; never remove notes while summarizing.',
     ].join('\n'),
   },
   images: {
-    description: 'Images: search/generate/insert, existing image inventory and transforms, replacement workflow',
+    description: 'images: add, transforms, replace',
     content: [
       '# Images guide',
-      '- To add an image: get a direct URL first (image_search for real photos, generate_image for illustrations/icons), then insert_image. When the user names a location ("next to the title"), position with anchor_text taken verbatim from the page; explicit coordinates are PDF points from page top-left corner.',
-      '- To move, resize, rotate, flip, crop, fade (set_image_opacity), remove the background of, replace, or delete an image already in the document, call list_page_images first and reference its per-page image numbers. Each image takes one edit per save: pick the single tool that does the job and do not chain several edits on the same image before the user saves.',
+      '- To add an image: get a direct URL first (image_search for real photos, generate_image for illustrations/icons), then insert_image. When the user names a location ("next to the title"), position with anchor_text taken verbatim from the page; explicit coordinates are PDF points from page top-left.',
+      '- To move, resize, rotate, flip, crop, fade (set_image_opacity), remove the background of, replace, or delete an existing image, call list_page_images first and reference its per-page image numbers. Each image takes one edit per save: pick the single tool that does the job and do not chain several edits on the same image before the user saves.',
       '- For "change/AI-edit this image": generate_image with the desired edit, then replace_image with the returned URL — never delete + reinsert (that loses the footprint and z-order).',
-      '- Image edits are pending until save; remind the user to save/undo when done.',
     ].join('\n'),
   },
   forms: {
-    description: 'Form fields: list_form_fields, setFormValue, static-form fill, addFormField',
+    description: 'forms: fields, static blanks',
     content: [
       '# Forms guide',
       '- Before filling forms, call list_form_fields to learn field names, types, and options.',
@@ -72,7 +70,7 @@ export const PDF_GUIDE_CATALOG: Record<string, { description: string; content: s
     ].join('\n'),
   },
   pages: {
-    description: 'Page structure and explicit level page ops, pending vs irreversible operations, confirmation and reload',
+    description: 'page ops, pending vs irreversible',
     content: [
       '# Pages guide',
       '- apply_ops is the tool for page structure and document-level edits: rotatePages, deletePage and setPageOrder (move or reverse pages), setFormValue (after list_form_fields), setMetadata, plus removing a pending highlight (P... id) or inserted text block (T... id) and rewriting a pending note. One call applies its ops as ONE transaction and ONE undo step — batch related edits instead of calling it once per page. It cannot add content: markup_text, insert_text, insert_image, add_note and the editing tools stay the way to create things.',
@@ -84,15 +82,14 @@ export const PDF_GUIDE_CATALOG: Record<string, { description: string; content: s
     ].join('\n'),
   },
   'watermark-hf': {
-    description: 'Watermarks and headers/footers (session replacement and page-number placeholders)',
+    description: 'watermarks, headers/footers',
     content: [
       '# Watermark and header/footer guide',
       '- set_watermark stamps diagonal text across every page; set_header_footer fills header/footer slots and can number pages ({page}/{total} placeholders are allowed). Each call replaces what the session set before instead of stacking; text "" (or all slots empty without page_number) removes it. Neither can strip a watermark that belongs to the original document.',
-      '- These edits are pending until the user saves; remind them about save/undo.',
     ].join('\n'),
   },
   output: {
-    description: 'Printing, find_replace, save_as and create_document rules',
+    description: 'print, replace, save, create',
     content: [
       '# Output guide',
       '- Printing is print_document: pages / copies / duplex / printer come from the sentence ("双面打印第 1-3 页两份" = pages "1-3", copies 2, duplex longEdge). It saves pending edits first, like the print dialog, and spools directly — never tell the user to press Ctrl+P. If it says there is no printer (the dialog was opened for them to choose), say that plainly instead of claiming a printout.',
@@ -102,12 +99,15 @@ export const PDF_GUIDE_CATALOG: Record<string, { description: string; content: s
     ].join('\n'),
   },
   review: {
-    description: 'Review reprocessing and annotation summaries',
+    description: 'review pointers (see notes)',
     content: [
       '# Review guide',
-      '- "Summarize review comments": read_annotations over the whole document, then summarize by page/topic — who raised what, what is resolved vs open, and finish with a short list of concerns needing the user\'s decision. Read-only: do not modify anything.',
-      '- "Process the notes": handle note threads one at a time — locate the passage the note refers to, make the requested change with editing tools, then reply_note explaining what you did. If a note is ambiguous, reply_note with a clarifying question instead of guessing. Skip pure discussion threads and notes authored by "AI Assistant". Finish with a per-note summary.',
+      '- For "Summarize review comments" and "Process the notes": load the notes guide (load_guide(["notes"])); read_annotations first, summarize read-only or process threads one at a time, and never modify anything for a summary.',
     ].join('\n'),
+  },
+  ops: {
+    description: 'apply_ops reference',
+    content: ['# apply_ops reference (fields and signatures; ? marks optional)', opSignatureIndex()].join('\n'),
   },
 }
 

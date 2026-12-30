@@ -202,19 +202,18 @@ const LENGTH_HINT = 'a number of twips or a string with a unit: "2.54cm", "1in",
 export const PAGE_SETUP_TOOL: AgentToolDef = {
   name: 'set_page_setup',
   description:
-    'Change paper size, orientation, margins, text columns, the different-first-page flag or page numbering of the document or of one section (the message context lists the sections). ' +
-    'Only the fields given change. Lengths take a unit suffix (cm, mm, in, pt) or twips. Setting the orientation alone swaps the current width and height.',
+    'Change paper size, orientation, margins, columns, different-first-page or page numbering of the document or one section (sections are in context). Only given fields change; lengths take cm/mm/in/pt or twips. Orientation alone swaps width and height.',
   inputSchema: {
     type: 'object',
     properties: {
       section: {
         type: 'integer',
         description:
-          'section index (0-based) to change; omit with blockIndex omitted = every section',
+          'section index (0-based); omit with blockIndex omitted = every section',
       },
       blockIndex: {
         type: 'integer',
-        description: 'change the section that contains this block index',
+        description: 'section containing this block index',
       },
       paper: {
         type: 'string',
@@ -253,12 +252,11 @@ export const PAGE_SETUP_TOOL: AgentToolDef = {
       },
       titlePg: {
         type: 'boolean',
-        description: 'different first page (own header/footer on the first page of the section)',
+        description: 'different first page (own header/footer on page 1 of the section)',
       },
       pageNumberStart: {
         type: ['integer', 'null'],
-        description:
-          'restart page numbering at this value; null = continue from the previous section',
+        description: 'restart page numbering at this value; null = continue from previous section',
       },
       pageNumberFormat: {
         type: 'string',

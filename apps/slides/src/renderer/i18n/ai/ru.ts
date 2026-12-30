@@ -117,7 +117,7 @@ export const ru = {
   aiErrNetwork:
     'Проблема с сетью: не удалось подключиться к сервису ИИ. Проверьте подключение и повторите попытку',
   aiCreditsExhausted:
-    'Кредиты EasyOffice исчерпаны. Пополните баланс на genspark.ai/pricing и повторите попытку',
+    'Кредиты EasyOffice исчерпаны. Пополните баланс на easyoffice.top/pricing и повторите попытку',
   aiErrRequestFailed: 'Не удалось отправить запрос: {msg}',
   aiErrGenerateFailed: 'Сбой генерации',
   aiErrRegenFailed: 'Не удалось переделать слайд',

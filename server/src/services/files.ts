@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import type { AppConfig } from '../config.js'
 import { COLLECTIONS, type Database } from '../db.js'
 import { cosDeleteObject, cosPutObject, cosSignedGetUrl, isCosConfigured } from '../lib/cos.js'
-import { Errors } from '../lib/errors.js'
+import { ApiError, Errors } from '../lib/errors.js'
 import { getFeatureConfig } from './feature-settings.js'
 import type { FileDoc } from '../types.js'
 
@@ -16,6 +16,8 @@ export type StorageUsage = {
   fileCount: number
   storageLabel: typeof STORAGE_LABEL
   cosConfigured: boolean
+  /** 功能管理「云文档」开关 */
+  cloudFilesEnabled: boolean
 }
 
 function safeExtension(name: string): string {
@@ -45,6 +47,7 @@ export async function getStorageUsage(
     fileCount: fileCount ?? 0,
     storageLabel: STORAGE_LABEL,
     cosConfigured: isCosConfigured(config.cos),
+    cloudFilesEnabled: feature.cloudFilesEnabled,
   }
 }
 
@@ -83,6 +86,9 @@ export async function uploadUserFile(
     throw Errors.conflict('storage_unavailable', '云存储尚未配置，暂时无法上传文件')
   }
   const feature = await getFeatureConfig(db)
+  if (!feature.cloudFilesEnabled) {
+    throw new ApiError(403, 'cloud_files_disabled', '云文档功能未开启')
+  }
   if (input.bytes.length > feature.uploadMaxBytes) {
     throw Errors.badRequest(
       'file_too_large',

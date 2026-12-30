@@ -186,7 +186,7 @@ const IMG_PROPS_EXT =
 const OWN_EFFECT = /^(?:artistic\w+|colorTemperature|saturation)$/
 /** the blip extension that names the picture before its image effects */
 export const ORIGINAL_EXT_URI = '{6F8B7C1E-52D4-4B0A-9C3E-1D2F3A4B5C6D}'
-const NS_ORIGINAL = 'http://genspark.ai/office/drawing/2026/main'
+const NS_ORIGINAL = 'http://easyoffice.top/office/drawing/2026/main'
 const ORIGINAL_EXT =
   /<a:ext\b[^>]*\buri="\{6F8B7C1E-52D4-4B0A-9C3E-1D2F3A4B5C6D\}"[^>]*>[\s\S]*?<\/a:ext>/
 

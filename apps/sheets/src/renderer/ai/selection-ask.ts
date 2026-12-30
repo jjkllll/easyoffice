@@ -16,8 +16,10 @@ export interface SelectionAskPosition {
 }
 
 export interface SelectionAskAnchor {
-  pointer: Point
+  /** Screen-space bounds of the grid viewport that owns the selection. */
   bounds: ViewportBounds
+  /** Screen-space bounds of the selected range; null when it cannot be measured. */
+  selection: ViewportBounds | null
 }
 
 export const SELECTION_DRAG_THRESHOLD_PX = 4
@@ -31,9 +33,14 @@ export function isSelectionDrag(
   return Math.hypot(current.x - start.x, current.y - start.y) >= threshold
 }
 
-/** Keep the trigger beside the drag endpoint and inside the grid viewport. */
+/**
+ * Place the Ask AI trigger at the top-right of the selected range (above it when
+ * there is room, otherwise just inside its top-right). The bottom-right corner
+ * stays clear for the fill handle. Without a measured selection the trigger
+ * parks at the viewport's top-right instead of following the drag endpoint.
+ */
 export function selectionAskPosition(
-  pointer: Point,
+  selection: ViewportBounds | null,
   bounds: ViewportBounds,
   width: number,
   height: number,
@@ -44,22 +51,12 @@ export function selectionAskPosition(
   const maxLeft = Math.max(minLeft, bounds.right - width - inset)
   const minTop = bounds.top + inset
   const maxTop = Math.max(minTop, bounds.bottom - height - inset)
-  const preferredLeft = pointer.x + gap
-  const preferredTop = pointer.y + gap
-  const flippedLeft = pointer.x - width - gap
-  const flippedTop = pointer.y - height - gap
-
+  if (!selection) return { left: maxLeft, top: minTop }
+  const above = selection.top - height - gap
+  const top = above >= minTop ? above : Math.max(minTop, selection.top + gap)
+  const left = selection.right - width
   return {
-    left: Math.min(
-      Math.max(
-        preferredLeft + width <= bounds.right - inset ? preferredLeft : flippedLeft,
-        minLeft,
-      ),
-      maxLeft,
-    ),
-    top: Math.min(
-      Math.max(preferredTop + height <= bounds.bottom - inset ? preferredTop : flippedTop, minTop),
-      maxTop,
-    ),
+    left: Math.min(Math.max(left, minLeft), maxLeft),
+    top: Math.min(Math.max(top, minTop), maxTop),
   }
 }

@@ -1,4 +1,8 @@
-import { CREATE_DOCUMENT_TOOL, RUN_EASYOFFICE_TOOL, type AgentToolCall } from '@easyoffice/agent-core'
+import {
+  CREATE_DOCUMENT_TOOL,
+  RUN_EASYOFFICE_TOOL,
+  type AgentToolCall,
+} from '@easyoffice/agent-core'
 
 /**
  * The task card of one Ask AI answer: every file the turn set out to build,
@@ -29,10 +33,16 @@ function baseName(path: string): string {
 
 /** the --out value of a run_easyoffice call, or the title of a create_document call */
 export function artifactTarget(call: AgentToolCall): string | null {
+  if (call.name === 'generate_image') return '生成的图片'
+  if (call.name === 'generate_video') return '生成的视频'
   if (call.name === CREATE_DOCUMENT_TOOL) {
     const title = typeof call.input.title === 'string' ? call.input.title.trim() : ''
     const format = call.input.format === 'md' ? 'md' : 'docx'
     return `${title || 'Untitled'}.${format}`
+  }
+  if (call.name === 'write_file' || call.name === 'copy_file') {
+    const name = typeof call.input.name === 'string' ? call.input.name.trim() : ''
+    return name || null
   }
   if (call.name !== RUN_EASYOFFICE_TOOL || !Array.isArray(call.input.args)) return null
   const args = call.input.args as unknown[]

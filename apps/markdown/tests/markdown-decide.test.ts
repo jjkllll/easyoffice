@@ -11,7 +11,11 @@ vi.mock('../src/renderer/macros/host', () => ({
   validateMarkdownMacro: hostMocks.validate,
 }))
 
-import { createMarkdownDecideSkill, type MdRouteResult } from '../src/renderer/macros/decide-skill'
+import {
+  createMarkdownDecideSkill,
+  matchMarkdownQuickIntent,
+  type MdRouteResult,
+} from '../src/renderer/macros/decide-skill'
 
 const skillResult = (id: string): MdRouteResult => ({
   outcome: 'skill',
@@ -99,5 +103,43 @@ describe('Markdown decide skill', () => {
     expect(baseCalls).toEqual([])
     enabled = false
     expect(composed.tools.map((t) => t.name)).toEqual(['apply_ops'])
+  })
+})
+
+describe('Markdown zero-model quick command', () => {
+  beforeEach(() => {
+    hostMocks.run.mockClear()
+    hostMocks.validate.mockClear()
+  })
+
+  it('matches a whole-sentence quote command and leaves questions/ambiguous wording to the model', () => {
+    expect(matchMarkdownQuickIntent('把选中的变成引用')).toEqual({
+      skillId: 'markdown.quote',
+      label: '选中转引用',
+    })
+    expect(matchMarkdownQuickIntent('把选中的变成引用吗')).toBeNull()
+    expect(matchMarkdownQuickIntent('把选中的变成引用并解释原因')).toBeNull()
+    expect(matchMarkdownQuickIntent('请把它变成引用块')).toBeNull()
+    expect(matchMarkdownQuickIntent('把选中的变成引用并加粗')).toBeNull()
+    expect(matchMarkdownQuickIntent('把选中的变成引用，然后改颜色')).toBeNull()
+  })
+
+  it('runs the real markdown macro in shadow/disabled mode without asking either route', async () => {
+    const route = vi.fn(async () => skillResult('markdown.quote'))
+    const tool = createMarkdownDecideSkill(
+      deps(route, { enabled: () => false, decisionShadow: () => true }),
+    )
+    const quick = await tool.executeQuickIntent('把选中的变成引用')
+    expect(quick?.command.skillId).toBe('markdown.quote')
+    expect(quick?.execution.handled).toBe(true)
+    expect(route).not.toHaveBeenCalled()
+    const macro = (hostMocks.run.mock.calls[0] as unknown[] | undefined)?.[0] as {
+      steps: Array<{ ops: Array<Record<string, unknown>> }>
+    }
+    expect(macro.steps[0]?.ops[0]).toMatchObject({
+      op: 'setBlockType',
+      target: 'selection',
+      type: 'blockquote',
+    })
   })
 })

@@ -118,7 +118,7 @@ describe('easyoffice capabilities', () => {
   })
 
   it.each(['tavily', 'parallel'])(
-    '%s does not advertise Genspark image search when signed in',
+    '%s does not advertise EasyOffice image search when signed in',
     async (provider) => {
       vi.spyOn(aiSearch, 'hasGskAuth').mockReturnValue(true)
       const settings = settingsFile(tempDir(), {
@@ -130,8 +130,8 @@ describe('easyoffice capabilities', () => {
       const d = r.json().detail
       expect(d.search).toEqual({ available: true, via: provider })
       expect(d.image_search).toEqual({ available: false, via: null })
-      expect(d.image_generation).toEqual({ available: true, via: 'genspark' })
-      expect(d.media_analysis).toEqual({ available: true, via: 'genspark' })
+      expect(d.image_generation).toEqual({ available: true, via: 'easyoffice' })
+      expect(d.media_analysis).toEqual({ available: true, via: 'easyoffice' })
     },
   )
 

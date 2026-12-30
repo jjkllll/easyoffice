@@ -20,6 +20,12 @@ import type {
 } from '@easyoffice/ai-provider'
 import type { UpdateChannel, UpdateUiState } from './update-api'
 import type {
+  AssistantGenerateImageInput,
+  AssistantGenerateMediaResult,
+  AssistantGenerateVideoInput,
+  AssistantMediaModels,
+} from './assistant-media-api'
+import type {
   FreeTokenActionResult,
   FreeTokenCatalogSnapshot,
   FreeTokenLinkKind,
@@ -32,7 +38,21 @@ import type {
   ServiceFileUploadResult,
 } from './service-files-api'
 import type { ServiceAuthResult, ServiceAuthSnapshot } from './service-auth-api'
-import type { TransferSnapshot } from './file-transfer-api'
+import type { ServiceGroupList, ServiceGroupResult, ServiceGroupUpdate } from './service-groups-api'
+import type {
+  ContactActionResult,
+  ContactOverviewResult,
+  ContactSharesResult,
+  LlmShareInput,
+  LlmShareListResult,
+  LlmSharePatch,
+} from './service-contacts-api'
+import type { FeedbackContext, FeedbackInput, FeedbackResult, FeedbackTarget } from './feedback-api'
+import type {
+  TransferDownloadResult,
+  TransferShareScope,
+  TransferSnapshot,
+} from './file-transfer-api'
 import type {
   AttachmentInfo,
   CliContext,
@@ -287,6 +307,10 @@ export interface UserSkillEntry {
   name: string
   description: string
   relevant: boolean
+  /** false when the skill opts out of model-initiated loading (disable-model-invocation) */
+  modelInvocable?: boolean
+  /** false when the skill is hidden from user-facing skill chips/menus */
+  userInvocable?: boolean
 }
 
 // ── Speech input (Settings › Voice) ─────────────────────────────────
@@ -301,6 +325,8 @@ export interface VoiceModelState {
   bytes: number
   /** bytes kept from an interrupted download; the next attempt resumes them */
   partialBytes: number
+  /** true when the installed files come from the read-only bundled model resources */
+  bundled?: boolean
 }
 
 export interface VoiceCatalogSnapshot {
@@ -332,6 +358,271 @@ export type {
   VoiceTranscribeResult,
 } from '@easyoffice/ai-provider'
 
+// ---- knowledge-base management (M2) ----
+
+export type KbEmbeddingProviderId = 'local-llama' | 'openai-compatible'
+
+export interface KbSourceView {
+  id: string
+  kind: 'folder' | 'file'
+  path: string
+  excludedFolders?: string[]
+  addedAt: number
+}
+
+export interface KbEmbeddingConfigView {
+  provider: KbEmbeddingProviderId
+  /** built-in catalogue id when provider === local-llama */
+  localModelId: string
+  /** start the local embedding slot when the app opens */
+  autoStart?: boolean
+  baseUrl: string
+  apiKey: string
+  model: string
+  dims: number
+  queryPrefix: string
+  docPrefix: string
+}
+
+export interface KbMergeConfigView {
+  enabled: boolean
+  docSimThreshold: number
+  coverageThreshold: number
+  chunkSimThreshold: number
+  lexThreshold: number
+}
+
+export interface KbSettingsView {
+  sources: KbSourceView[]
+  embedding: KbEmbeddingConfigView
+  merge: KbMergeConfigView
+  minScore: number
+  /** LAN sharing (M3) */
+  share: boolean
+  discover: boolean
+  port: number
+  key: string
+  peerName: string
+  seeds: string[]
+}
+
+export interface KbSettingsPatch {
+  embedding?: Partial<KbEmbeddingConfigView>
+  merge?: Partial<KbMergeConfigView>
+  minScore?: number
+  share?: boolean
+  discover?: boolean
+  port?: number
+  key?: string
+  peerName?: string
+  seeds?: string[]
+}
+
+export interface KbProfileView {
+  provider: string
+  modelId: string
+  revision: string
+  dims: number
+  maxTokens: number
+}
+
+export interface KbDownloadStatusView {
+  active: boolean
+  modelId?: string
+  phase?: string
+  received?: number
+  total?: number
+  error?: string
+}
+
+export interface KbPeerView {
+  peerId: string
+  name: string
+  address: string
+  port: number
+  docs: number
+  chunks: number
+  embedded: number
+  embed: { modelId: string; dims: number; revision: string } | null
+  /** embedding profile matches this node's index vectors */
+  compatible: boolean
+  lastSeen: number
+}
+
+export interface KbManageStatusView {
+  counts: {
+    docs: number
+    locations: number
+    chunks: number
+    embedded: number
+    pending: number
+    failed: number
+  }
+  syncing: boolean
+  embedding: boolean
+  embeddingState: 'idle' | 'ready' | 'lexical-only'
+  profile: KbProfileView | null
+  model: { id: string; label: string; installed: boolean; weightGB: number; dims: number }
+  download: KbDownloadStatusView | null
+  lastError: string
+  sharing: boolean
+  discovering: boolean
+  hostPort: number | null
+  hostError: string
+  /** this machine's LAN IPv4 addresses (for manual seeds / firewall hints) */
+  addresses: string[]
+  peers: KbPeerView[]
+}
+
+export interface KbSummaryView {
+  sources: number
+  documents: number
+  chunks: number
+  embedded: number
+  pending: number
+  failed: number
+  embeddingState: 'idle' | 'ready' | 'lexical-only'
+  embeddingModel?: string
+  embeddingDims?: number
+}
+
+export interface KbDocumentView {
+  docId: string
+  status: 'ok' | 'name-only' | 'error'
+  contentHash: string
+  bodyChars: number
+  truncated: boolean
+  chunks: number
+  embedded: number
+  pending: number
+  failed: number
+  mergeChecked: boolean
+  updatedAt: number
+  locations: Array<{
+    relPath: string
+    name: string
+    folder: string
+    ext: string
+    sizeBytes: number
+    mtimeMs: number
+    canonical: boolean
+    mergeSimilarity: number | null
+  }>
+}
+
+export interface KbSourceAddResult {
+  ok: boolean
+  canceled?: boolean
+  added?: number
+  error?: string
+}
+
+export interface KbExportView {
+  ok: boolean
+  canceled?: boolean
+  path?: string
+  documents?: number
+  bytes?: number
+  error?: string
+}
+
+export interface KbImportView {
+  ok: boolean
+  canceled?: boolean
+  imported?: number
+  sourcePath?: string
+  error?: string
+}
+
+export interface KbEmbeddingTestView {
+  ok: boolean
+  detail: string
+  dims?: number
+}
+
+export interface PlanItemView {
+  content: string
+  status: 'pending' | 'in_progress' | 'completed'
+}
+
+export interface AssistantSettingsView {
+  allowLocalCommand: boolean
+}
+
+export interface ReminderView {
+  id: string
+  text: string
+  dueAt: string
+  createdAt: string
+  repeat?: 'daily' | 'weekdays' | 'weekly'
+}
+
+export interface LocalCommandResultView {
+  ok: boolean
+  output?: string
+  exitCode?: number | null
+  timedOut?: boolean
+  truncated?: boolean
+  cwd?: string
+  error?: string
+}
+
+export interface DshPluginToolView {
+  name: string
+  originalName: string
+  plugin: string
+  description: string
+  inputSchema: Record<string, unknown>
+}
+
+export interface DshPluginInfoView {
+  name: string
+  version: string
+  tools: DshPluginToolView[]
+  skills?: string[]
+  importedSkills?: string[]
+  disabled?: boolean
+  config?: Record<string, unknown>
+  error?: string
+}
+
+export interface DshPluginSnapshotView {
+  plugins: DshPluginInfoView[]
+  tools: DshPluginToolView[]
+}
+export interface McpServerConfigView {
+  name: string
+  transport: 'stdio' | 'http'
+  enabled: boolean
+  command?: string
+  args?: string[]
+  env?: Record<string, string>
+  url?: string
+  headers?: Record<string, string>
+}
+
+export interface McpToolInfoView {
+  name: string
+  server: string
+  originalName: string
+  description: string
+  inputSchema: Record<string, unknown>
+  readOnly: boolean
+}
+
+export interface McpServerStateView {
+  name: string
+  transport: 'stdio' | 'http'
+  enabled: boolean
+  connected: boolean
+  toolCount: number
+  error?: string
+}
+
+export interface McpSnapshotView {
+  servers: McpServerStateView[]
+  tools: McpToolInfoView[]
+}
 export interface HomeApi {
   /** unified recents across document types, newest first (paged) */
   recents(query?: RecentQuery): Promise<RecentPage>
@@ -353,17 +644,211 @@ export interface HomeApi {
   statPaths(paths: string[]): Promise<RecentEntry[]>
   /** star / unstar a file */
   toggleStar(path: string): Promise<void>
-  // ---- knowledge-base ask panel: the reader's starred corpus, askable ----
-  /** the starred corpus as the AI's knowledge base */
+  // ---- knowledge-base ask panel (the indexed knowledge base) ----
+  /** indexed local knowledge-base documents (one per logical document) */
   kbList(): Promise<KbFileInfo[]>
+  // ---- knowledge-base management (M2) ----
+  kbGetSettings(): Promise<KbSettingsView>
+  kbSetSettings(patch: KbSettingsPatch): Promise<KbSettingsView>
+  /** open the folder/file picker and add an explicit source (auto-collect is default) */
+  kbAddSource(kind: 'folder' | 'file'): Promise<KbSourceAddResult>
+  kbRemoveSource(id: string): Promise<KbSettingsView>
+  kbStatus(): Promise<KbManageStatusView>
+  kbSummary(): Promise<KbSummaryView>
+  kbDocuments(): Promise<KbDocumentView[]>
+  /** trigger a source sync + pending embedding pass; resolves when scheduled */
+  kbRefreshIndex(): Promise<void>
+  /** clear every vector and re-embed all chunks with the current provider */
+  kbReembedAll(): Promise<void>
+  kbTestEmbedding(): Promise<KbEmbeddingTestView>
+  /** download the built-in embedding model into the local models folder */
+  kbInstallEmbeddingModel(): Promise<{ ok: boolean; canceled?: boolean; error?: string }>
+  kbExport(): Promise<KbExportView>
+  kbImport(): Promise<KbImportView>
   /** the skills the user installed into EasyOffice */
   skillsList(): Promise<UserSkillEntry[]>
   /** one installed skill's body, by name */
   skillText(name: string): Promise<string>
   /** open Settings › Integrations (the skills list) */
   openSkillsSettings(): Promise<void>
-  /** full-text search over the corpus */
-  kbSearch(query: { q: string; limit?: number }): Promise<KbSearchHit[]>
+  /** semantic + keyword search over the knowledge base */
+  kbSearch(query: {
+    q: string
+    limit?: number
+    scope?: 'auto' | 'local' | 'lan'
+  }): Promise<KbSearchHit[]>
+  /** web search through the configured provider chain (same source as the editors) */
+  webSearch(
+    query: string,
+    maxResults?: number,
+  ): Promise<{
+    results: Array<{ title: string; url: string; snippet: string }>
+    method: string
+    answer?: string
+    error?: string
+  }>
+  /** fetch a public http(s) page through the SSRF-guarded main-process reader */
+  webFetch(
+    url: string,
+    maxChars?: number,
+    requirements?: string,
+  ): Promise<{
+    ok: boolean
+    url?: string
+    status?: number
+    contentType?: string
+    kind?: 'text' | 'binary'
+    mime?: string
+    note?: string
+    text?: string
+    truncated?: boolean
+    error?: string
+  }>
+  /** read a local file the file tree exposes (paged plain text for the assistant) */
+  readLocalFile(
+    path: string,
+    offset: number,
+    maxChars: number,
+  ): Promise<{
+    ok: boolean
+    name?: string
+    text?: string
+    totalChars?: number
+    offset?: number
+    error?: string
+  }>
+  /** read a visible local audio file as raw bytes for local transcription */
+  readAudioFile(
+    path: string,
+  ): Promise<{ ok: boolean; name?: string; data?: ArrayBuffer; error?: string }>
+  /** analyze a visible local image/audio/video with the configured multimodal model */
+  analyzeMediaFile(
+    path: string,
+    requirements?: string,
+  ): Promise<{ ok: boolean; text?: string; note?: string; error?: string }>
+  /** list image/video models the main AI assistant can use */
+  aiMediaModels(): Promise<AssistantMediaModels>
+  /** generate an image with a local or configured API image model and save it to disk */
+  aiGenerateImage(input: AssistantGenerateImageInput): Promise<AssistantGenerateMediaResult>
+  /** generate a video with the local MiniMax H3 runtime and save it to disk */
+  aiGenerateVideo(input: AssistantGenerateVideoInput): Promise<AssistantGenerateMediaResult>
+  /** cancel a running assistant image/video generation */
+  aiCancelMediaGeneration(): Promise<void>
+  /** render selected pages of a local PDF/Office document and read them with the multimodal model */
+  viewDocument(
+    path: string,
+    options?: { pages?: string; requirements?: string; maxPages?: number },
+  ): Promise<{
+    ok: boolean
+    text?: string
+    pages?: number[]
+    totalPages?: number
+    note?: string
+    error?: string
+  }>
+  /** run a small JSON-in / JSON-out JavaScript computation in a bounded context */
+  runJs(code: string, input: unknown): Promise<{ ok: boolean; output?: string; error?: string }>
+  /** user reminders (one-shot notifications scheduled by the assistant or user) */
+  listReminders(): Promise<ReminderView[]>
+  addReminder(request: {
+    text: string
+    dueAt?: string
+    delayMinutes?: number
+    repeat?: 'daily' | 'weekdays' | 'weekly'
+  }): Promise<{ ok: boolean; reminder?: ReminderView; error?: string }>
+  cancelReminder(id: string): Promise<{ ok: boolean; error?: string }>
+  /** fired when reminders are added, cancelled or fire */
+  onRemindersChanged(handler: () => void): () => void
+  /** assistant switches (e.g. allowLocalCommand, on by default) */
+  getAssistantSettings(): Promise<AssistantSettingsView>
+  setAssistantSettings(patch: Partial<AssistantSettingsView>): Promise<AssistantSettingsView>
+  /** run a user-confirmed shell command in the conversation work folder (disabled unless allowLocalCommand) */
+  runLocalCommand(request: {
+    sessionId: string
+    command: string
+    cwd?: string
+    timeoutMs?: number
+  }): Promise<LocalCommandResultView>
+  /** latest persisted plan of a home conversation (empty array when none) */
+  getPlan(sessionId: string): Promise<PlanItemView[]>
+  /** replace the stored plan for a home conversation; empty clears it */
+  savePlan(sessionId: string, items: PlanItemView[]): Promise<PlanItemView[]>
+  /** long-term assistant memory (user-controlled local facts/preferences) */
+  listMemories(): Promise<
+    Array<{ id: string; content: string; createdAt: string; updatedAt: string }>
+  >
+  rememberMemory(content: string): Promise<{
+    ok: boolean
+    entry?: { id: string; content: string; createdAt: string; updatedAt: string }
+    error?: string
+  }>
+  updateMemory(
+    id: string,
+    content: string,
+  ): Promise<{
+    ok: boolean
+    entry?: { id: string; content: string; createdAt: string; updatedAt: string }
+    error?: string
+  }>
+  forgetMemory(id: string): Promise<{ ok: boolean; removed?: string; error?: string }>
+  searchMemories(
+    query: string,
+    limit?: number,
+  ): Promise<Array<{ id: string; content: string; createdAt: string; updatedAt: string }>>
+  /** create/edit/copy text files inside the assistant workspace or output folder */
+  writeWorkspaceFile(
+    sessionId: string,
+    request: { name: string; content: string; location?: 'output' | 'work' },
+  ): Promise<{ ok: boolean; path?: string; name?: string; error?: string }>
+  editWorkspaceFile(
+    sessionId: string,
+    request: { path: string; oldText: string; newText: string; replaceAll?: boolean },
+  ): Promise<{ ok: boolean; path?: string; name?: string; error?: string }>
+  copyWorkspaceFile(
+    sessionId: string,
+    request: { from: string; name: string; location?: 'output' | 'work' },
+  ): Promise<{ ok: boolean; path?: string; name?: string; error?: string }>
+  /** files bundled beside an installed SKILL.md, and a paged text read of one */
+  skillResources(name: string): Promise<string[]>
+  readSkillResource(
+    name: string,
+    path: string,
+    offset: number,
+    maxChars: number,
+  ): Promise<{
+    ok: boolean
+    path?: string
+    text?: string
+    totalChars?: number
+    offset?: number
+    error?: string
+  }>
+  /** external MCP tool servers configured by the user (never auto-installed) */
+  mcpSnapshot(): Promise<McpSnapshotView>
+  mcpRefresh(): Promise<McpSnapshotView>
+  mcpGetConfig(): Promise<{ servers: McpServerConfigView[]; error?: string }>
+  mcpSaveConfig(
+    servers: unknown,
+  ): Promise<{ ok: boolean; error?: string; servers?: McpServerConfigView[] }>
+  mcpCallTool(
+    name: string,
+    input: Record<string, unknown>,
+  ): Promise<{ ok: boolean; output: string; error?: string }>
+  /** UI confirmation hook for non-read-only MCP tools; main decides if needed */
+  confirmMcpTool(name: string, description: string): Promise<boolean>
+  /** DSH plugin compatibility layer: npm packages loaded into the EasyOffice plugin store */
+  dshPluginsSnapshot(): Promise<DshPluginSnapshotView>
+  dshPluginRefresh(): Promise<DshPluginSnapshotView>
+  dshPluginInstall(request: {
+    packageSpec: string
+    packageManager?: 'npm' | 'pnpm'
+    config?: Record<string, unknown>
+  }): Promise<{ ok: boolean; output?: string; error?: string; plugin?: DshPluginInfoView; skills?: string[] }>
+  dshPluginUninstall(packageName: string, packageManager?: 'npm' | 'pnpm', removeSkills?: boolean): Promise<{ ok: boolean; output?: string; error?: string }>
+  dshPluginSetEnabled(packageName: string, enabled: boolean): Promise<{ ok: boolean; error?: string }>
+  dshPluginSetConfig(packageName: string, config: Record<string, unknown>): Promise<{ ok: boolean; error?: string }>
+  dshPluginLogs(maxChars?: number): Promise<string>
+  dshPluginCallTool(name: string, input: Record<string, unknown>): Promise<{ ok: boolean; output: string; error?: string }>
   /** one page of a corpus file's parsed text (path must be in kbList) */
   kbRead(path: string, offset: number): Promise<KbReadPage>
   /** let this view read a corpus file as an attachment (path must be in kbList) */
@@ -395,7 +880,7 @@ export interface HomeApi {
   aiStreamCancel(requestId: string): Promise<void>
   /** subscribe to stream chunks; returns unsubscribe */
   onAiStream(handler: (chunk: AiStreamChunk) => void): () => void
-  /** Genspark login state (the default provider's auth source) */
+  /** EasyOffice login state (the default provider's auth source) */
   aiGskStatus(): Promise<{ loggedIn: boolean; email?: string }>
   /** open an existing file, routing to the right module by extension */
   openHelp(): Promise<void>
@@ -470,14 +955,20 @@ export interface HomeApi {
   getSkippedUpdateVersion(): Promise<string | null>
   /** persist (or clear with null) the skipped update version */
   setSkippedUpdateVersion(version: string | null): Promise<void>
-  /** Genspark account status (gsk login state; to be upgraded to a signup/account system later) */
+  /** EasyOffice account status (gsk login state; to be upgraded to a signup/account system later) */
   accountStatus(): Promise<AccountStatus>
-  /** start Genspark login (opens the browser; accountStatus flips to logged-in on completion); returns whether the launch succeeded */
+  /** start EasyOffice login (opens the browser; accountStatus flips to logged-in on completion); returns whether the launch succeeded */
   accountLogin(): Promise<boolean>
   /** progress events for the login started via accountLogin; returns an unsubscribe */
   onAccountLogin(handler: (ev: AccountLoginEvent) => void): () => void
   /** a tab asked for the settings modal (composer model chip → AI Model section) */
   onOpenSettings(handler: (target: { section: string }) => void): () => void
+  /** environment summary shown inside the feedback dialog before submitting */
+  getFeedbackContext(): Promise<FeedbackContext>
+  /** submit a problem report (anonymous or linked to the signed-in account server-side) */
+  submitFeedback(input: FeedbackInput): Promise<FeedbackResult>
+  /** main asks the Home renderer to open the feedback dialog (menu or crash prompt) */
+  onOpenFeedback(handler: (target: FeedbackTarget) => void): () => void
   /** re-open the pending login auth URL in the default browser (rescue when auto-open failed) */
   openLoginUrl(): Promise<void>
   /** log out (clears the saved API key; the login state is shared globally with the gsk CLI) */
@@ -582,11 +1073,11 @@ export interface HomeApi {
   starPromptAction(action: StarPromptAction): Promise<void>
   /** locally stored full cloud project list (instant; null when no store or logged out) */
   cloudProjectsCached(): Promise<CloudProjectsSnapshot | null>
-  /** sync the full list from Genspark and return it (1 request when nothing changed); null when the sync failed */
+  /** sync the full list from EasyOffice and return it (1 request when nothing changed); null when the sync failed */
   cloudProjectsSync(): Promise<CloudProjectsSnapshot | null>
   /** open a cloud project (relative '/agents?id=...' URL) in the default browser */
   openCloudProject(projectUrl: string): Promise<void>
-  /** AI settings (userData/ai-settings.json, shared by every editor); the genspark key never appears here */
+  /** AI settings (userData/ai-settings.json, shared by every editor); the easyoffice key never appears here */
   getAiSettings(): Promise<AiSettings>
   /** persist AI settings; every renderer gets ai:settings-changed and re-reads */
   setAiSettings(settings: AiSettings): Promise<void>
@@ -598,6 +1089,8 @@ export interface HomeApi {
   getFreeTokenStatus(): Promise<FreeTokenPoolStatus>
   /** 验证并接入一个提供方的密钥（验证通过才落盘，密钥加密保存、不上传） */
   saveFreeTokenKey(providerId: string, apiKey: string): Promise<FreeTokenActionResult>
+  /** persist the key locally without validating or connecting it */
+  saveFreeTokenKeyOnly(providerId: string, apiKey: string): Promise<FreeTokenActionResult>
   /** 从本机免费池移除一个提供方的密钥 */
   removeFreeTokenKey(providerId: string): Promise<FreeTokenActionResult>
   /** 打开目录里该提供方的领取页/官网/登录页（只允许 https 链接） */
@@ -622,20 +1115,72 @@ export interface HomeApi {
   serviceRegister(email: string, password: string): Promise<ServiceAuthResult>
   /** 退出登录并删除本机会话 */
   serviceLogout(): Promise<ServiceAuthResult>
+  /** 服务器 API 模型状态（在线开关、LLM/图片模型名、余额、微信支付是否可用） */
+  getServerAiStatus(): Promise<import('./server-ai-api').ServerAiModelsSnapshot>
+  getCachedServerAiStatus(): Promise<import('./server-ai-api').ServerAiModelsSnapshot>
+  /** 当前用户余额、充值与调用流水 */
+  getServerBilling(): Promise<import('./server-ai-api').ServerBillingSummary>
+  /** 创建微信充值订单（返回二维码内容） */
+  createWechatRecharge(
+    amountYuan: number,
+  ): Promise<import('./server-ai-api').WechatRechargeOrderResult>
+  /** 查询微信充值订单状态 */
+  getWechatRechargeStatus(
+    orderId: string,
+  ): Promise<import('./server-ai-api').WechatRechargeStatusResult>
+  /** 发送密码找回验证码（邮箱不存在也返回通用成功） */
+  serviceRequestPasswordReset(email: string): Promise<ServiceAuthResult>
+  /** 校验找回验证码（不消费），成功后进入设置新密码步骤 */
+  serviceVerifyPasswordReset(email: string, code: string): Promise<ServiceAuthResult>
+  /** 校验验证码并重置密码；成功后自动保存新会话 */
+  serviceConfirmPasswordReset(
+    email: string,
+    code: string,
+    password: string,
+  ): Promise<ServiceAuthResult>
+  /** 官网工作组管理（需先在「云文件」登录官网账号） */
+  getServiceGroups(): Promise<ServiceGroupList>
+  createServiceGroup(name: string, lanVisible?: boolean): Promise<ServiceGroupResult>
+  updateServiceGroup(id: string, patch: ServiceGroupUpdate): Promise<ServiceGroupResult>
+  deleteServiceGroup(id: string): Promise<ServiceGroupResult>
+  addServiceGroupMember(groupId: string, email: string, role: string): Promise<ServiceGroupResult>
+  setServiceGroupMemberRole(
+    groupId: string,
+    userId: string,
+    role: string,
+  ): Promise<ServiceGroupResult>
+  removeServiceGroupMember(groupId: string, userId: string): Promise<ServiceGroupResult>
+  /** 联系人（官网账号） */
+  getContacts(): Promise<ContactOverviewResult>
+  sendContactRequest(email: string, message?: string): Promise<ContactActionResult>
+  acceptContactRequest(id: string): Promise<ContactActionResult>
+  rejectContactRequest(id: string): Promise<ContactActionResult>
+  removeContact(userId: string): Promise<ContactActionResult>
+  /** 联系人可见的共享 LLM 目录 */
+  getLlmShares(): Promise<LlmShareListResult>
+  createLlmShare(input: LlmShareInput): Promise<ContactActionResult>
+  updateLlmShare(id: string, patch: LlmSharePatch): Promise<ContactActionResult>
+  deleteLlmShare(id: string): Promise<ContactActionResult>
+  /** 查看某联系人对我可见的共享 LLM 清单 */
+  getContactShares(contactUserId: string): Promise<ContactSharesResult>
   /** 局域网文件传输：打开/关闭本机 HTTP 服务（仅传输面板打开期间运行） */
   startFileTransfer(): Promise<TransferSnapshot>
   stopFileTransfer(): Promise<TransferSnapshot>
   getFileTransferState(): Promise<TransferSnapshot>
+  /** 重新从官网同步当前登录账号与工作组 */
+  refreshFileTransferAccount(): Promise<TransferSnapshot>
   /** 选择本机文件加入“发送到手机”列表 */
-  pickFileTransferFiles(): Promise<TransferSnapshot>
+  pickFileTransferFiles(scope?: TransferShareScope): Promise<TransferSnapshot>
   /** 把拖入面板的本机文件路径加入“发送到手机”列表 */
-  addFileTransferPaths(paths: string[]): Promise<TransferSnapshot>
+  addFileTransferPaths(paths: string[], scope?: TransferShareScope): Promise<TransferSnapshot>
   removeFileTransferOutbox(id: string): Promise<TransferSnapshot>
   /** 在文件管理器中打开接收文件夹 */
   openFileTransferDir(): Promise<boolean>
   /** 在文件管理器中显示某个接收到的文件 */
   revealFileTransferReceived(id: string): Promise<void>
-  /** provider catalog with each fixed endpoint's default base URL (empty for genspark/custom) */
+  /** 下载其他局域网设备共享的文件到接收文件夹 */
+  downloadFileTransferShare(nodeId: string, shareId: string): Promise<TransferDownloadResult>
+  /** provider catalog with each fixed endpoint's default base URL (empty for easyoffice/custom) */
   getAiProviders(): AiCatalogEntry[]
   /** live Codex model catalog discovered through the current or overridden app-server */
   getCodexModels(cliPath?: string): Promise<CodexModelCatalog>
@@ -678,14 +1223,14 @@ export interface HomeApi {
   voiceStreamCancel(sessionId: string): Promise<void>
   /** download / extract progress for every open settings window */
   onVoiceProgress(handler: (progress: VoiceProgress) => void): () => void
-  /** credential check for a (possibly unsaved) media provider; genspark reports the gsk login state */
+  /** credential check for a (possibly unsaved) media provider; easyoffice reports the gsk login state */
   testAiMediaSettings(input: {
     provider: AiMediaProviderId
     config: AiMediaProviderConfig
   }): Promise<{ ok: boolean; error?: string }>
   /** web search provider catalog */
   getAiSearchProviders(): AiSearchProviderMeta[]
-  /** one minimal query against the given key (genspark reports the gsk login state) */
+  /** one minimal query against the given key (easyoffice reports the gsk login state) */
   testAiSearchSettings(input: {
     provider: AiSearchProviderId
     apiKey: string
@@ -710,7 +1255,7 @@ export interface StarPromptShow {
 
 export type CloudProjectKind = 'docs' | 'sheets' | 'slides'
 
-/** a Genspark web project shown in the home cloud section */
+/** a EasyOffice web project shown in the home cloud section */
 export interface CloudProjectEntry {
   projectId: string
   title: string
@@ -718,7 +1263,7 @@ export interface CloudProjectEntry {
   kind: CloudProjectKind | 'other'
   /** creation time, ms since epoch (0 when unparsable) */
   ctimeMs: number
-  /** relative genspark.ai URL ('/agents?id=...') */
+  /** relative easyoffice.top URL ('/agents?id=...') */
   projectUrl: string
 }
 
@@ -736,7 +1281,7 @@ export interface AccountStatus {
   /** gsk is installed and logged in */
   loggedIn: boolean
   email?: string
-  /** remaining Genspark credits (absent when the balance query failed) */
+  /** remaining EasyOffice credits (absent when the balance query failed) */
   creditBalance?: number
 }
 
@@ -821,6 +1366,48 @@ export const HOME_CHANNELS = {
   openHelp: 'home:open-help',
   recents: 'home:recents',
   searchFiles: 'home:search-files',
+  readLocalFile: 'home:read-local-file',
+  readAudioFile: 'home:read-audio-file',
+  analyzeMediaFile: 'home:analyze-media-file',
+  aiMediaModels: 'home:ai-media-models',
+  aiGenerateImage: 'home:ai-generate-image',
+  aiGenerateVideo: 'home:ai-generate-video',
+  aiCancelMediaGeneration: 'home:ai-cancel-media-generation',
+  viewDocument: 'home:view-document',
+  runJs: 'home:run-js',
+  planGet: 'home:plan-get',
+  planSave: 'home:plan-save',
+  reminderList: 'home:reminder-list',
+  reminderAdd: 'home:reminder-add',
+  reminderCancel: 'home:reminder-cancel',
+  reminderChanged: 'home:reminder-changed',
+  assistantSettingsGet: 'home:assistant-settings-get',
+  assistantSettingsSet: 'home:assistant-settings-set',
+  runLocalCommand: 'home:run-local-command',
+  memoryList: 'home:memory-list',
+  memoryAdd: 'home:memory-add',
+  memoryUpdate: 'home:memory-update',
+  memoryDelete: 'home:memory-delete',
+  memorySearch: 'home:memory-search',
+  writeFile: 'home:write-file',
+  editFile: 'home:edit-file',
+  copyFile: 'home:copy-file',
+  skillResources: 'ai:skill-resources',
+  readSkillResource: 'ai:skill-resource',
+  mcpSnapshot: 'home:mcp-snapshot',
+  mcpRefresh: 'home:mcp-refresh',
+  mcpGetConfig: 'home:mcp-get-config',
+  mcpSaveConfig: 'home:mcp-save-config',
+  mcpCallTool: 'home:mcp-call-tool',
+  mcpConfirm: 'home:mcp-confirm',
+  dshPluginsSnapshot: 'home:dsh-plugins-snapshot',
+  dshPluginRefresh: 'home:dsh-plugin-refresh',
+  dshPluginInstall: 'home:dsh-plugin-install',
+  dshPluginUninstall: 'home:dsh-plugin-uninstall',
+  dshPluginSetEnabled: 'home:dsh-plugin-set-enabled',
+  dshPluginSetConfig: 'home:dsh-plugin-set-config',
+  dshPluginLogs: 'home:dsh-plugin-logs',
+  dshPluginCallTool: 'home:dsh-plugin-call-tool',
   rerankSearch: 'home:rerank-search',
   getFileSearchSettings: 'home:get-file-search-settings',
   setFileSearchSettings: 'home:set-file-search-settings',

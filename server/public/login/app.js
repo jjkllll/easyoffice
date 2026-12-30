@@ -1,6 +1,8 @@
 const TOKEN_KEY = 'eo_user_token'
 const $ = (sel) => document.querySelector(sel)
 let mode = 'login'
+let resetStep = 'code'
+let cooldownTimer = null
 
 function showMessage(text, error = false) {
   const el = $('#message')
@@ -9,16 +11,76 @@ function showMessage(text, error = false) {
   el.classList.toggle('error', error)
 }
 
+function stopCooldown() {
+  if (cooldownTimer) {
+    clearInterval(cooldownTimer)
+    cooldownTimer = null
+  }
+  const btn = $('#send-code-btn')
+  btn.disabled = false
+  btn.textContent = '获取验证码'
+}
+
+function startCooldown(seconds) {
+  stopCooldown()
+  let left = seconds
+  const btn = $('#send-code-btn')
+  const paint = () => {
+    btn.disabled = left > 0
+    btn.textContent = left > 0 ? `重新获取（${left}s）` : '获取验证码'
+  }
+  paint()
+  cooldownTimer = setInterval(() => {
+    left -= 1
+    if (left <= 0) {
+      clearInterval(cooldownTimer)
+      cooldownTimer = null
+      paint()
+    } else {
+      paint()
+    }
+  }, 1000)
+}
+
+function paintResetStep() {
+  const isReset = mode === 'reset'
+  const codeStep = isReset && resetStep === 'code'
+  const passwordStep = isReset && resetStep === 'password'
+  $('#send-code-btn').classList.toggle('hidden', !codeStep)
+  $('#code-row').classList.toggle('hidden', !codeStep)
+  $('#password-field').classList.toggle('hidden', codeStep)
+  $('#confirm-row').classList.toggle('hidden', mode !== 'register' && !passwordStep)
+  $('#submit-btn').classList.toggle('hidden', codeStep)
+  $('#submit-btn').textContent = passwordStep
+    ? '重置密码'
+    : mode === 'register'
+      ? '注册并登录'
+      : '登录'
+  $('#password-label').textContent = isReset ? '新密码' : '密码'
+  $('#confirm-label').textContent = isReset ? '确认新密码' : '确认密码'
+  $('#email').disabled = passwordStep
+}
+
+function setResetStep(next) {
+  resetStep = next
+  paintResetStep()
+}
+
 function setMode(next) {
   mode = next
+  resetStep = 'code'
+  const isReset = next === 'reset'
+  $('.tabs').classList.toggle('hidden', isReset)
+  $('#reset-back').classList.toggle('hidden', !isReset)
+  $('#forgot-btn').classList.toggle('hidden', next !== 'login')
   $('#tab-login').classList.toggle('active', next === 'login')
   $('#tab-login').setAttribute('aria-selected', String(next === 'login'))
   $('#tab-register').classList.toggle('active', next === 'register')
   $('#tab-register').setAttribute('aria-selected', String(next === 'register'))
-  $('#confirm-row').classList.toggle('hidden', next !== 'register')
-  $('#submit-btn').textContent = next === 'register' ? '注册并登录' : '登录'
-  $('#password').autocomplete = next === 'register' ? 'new-password' : 'current-password'
+  $('#password').autocomplete = next === 'login' ? 'current-password' : 'new-password'
+  paintResetStep()
   $('#message').classList.add('hidden')
+  if (!isReset) stopCooldown()
 }
 
 async function api(path, init = {}) {
@@ -78,14 +140,100 @@ async function refresh() {
   }
 }
 
-async function submit(event) {
-  event.preventDefault()
+async function sendResetCode() {
   const email = $('#email').value.trim()
-  const password = $('#password').value
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     showMessage('请输入正确的邮箱地址', true)
     return
   }
+  const button = $('#send-code-btn')
+  button.disabled = true
+  try {
+    const data = await api('/api/auth/password-reset/request', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    })
+    const ttl = data.ttlMin ?? 10
+    const dev = data.devCode ? `（开发验证码：${data.devCode}）` : ''
+    showMessage(`如果该邮箱已注册，4 位验证码已发送（${ttl} 分钟内有效）${dev}`)
+    startCooldown(60)
+  } catch (err) {
+    showMessage(err.message, true)
+    button.disabled = false
+  }
+}
+
+async function verifyResetCode() {
+  const email = $('#email').value.trim()
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    showMessage('请输入正确的邮箱地址', true)
+    return
+  }
+  const code = $('#code').value.trim()
+  if (!/^\d{4}$/.test(code)) {
+    showMessage('请输入 4 位验证码', true)
+    return
+  }
+  const button = $('#verify-code-btn')
+  button.disabled = true
+  try {
+    await api('/api/auth/password-reset/verify', {
+      method: 'POST',
+      body: JSON.stringify({ email, code }),
+    })
+    setResetStep('password')
+    showMessage('验证码正确，请设置新密码')
+    $('#password').focus()
+  } catch (err) {
+    showMessage(err.message, true)
+  } finally {
+    button.disabled = false
+  }
+}
+
+async function submit(event) {
+  event.preventDefault()
+  const email = $('#email').value.trim()
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    showMessage('请输入正确的邮箱地址', true)
+    return
+  }
+  if (mode === 'reset') {
+    if (resetStep === 'code') {
+      await verifyResetCode()
+      return
+    }
+    const code = $('#code').value.trim()
+    const password = $('#password').value
+    if (password.length < 6 || password.length > 128 || /\s/.test(password)) {
+      showMessage('新密码需为 6~128 位且不能包含空格', true)
+      return
+    }
+    if (password !== $('#password2').value) {
+      showMessage('两次输入的密码不一致', true)
+      return
+    }
+    const button = $('#submit-btn')
+    button.disabled = true
+    try {
+      const data = await api('/api/auth/password-reset/confirm', {
+        method: 'POST',
+        body: JSON.stringify({ email, code, password }),
+      })
+      localStorage.setItem(TOKEN_KEY, data.token)
+      $('#code').value = ''
+      $('#password').value = ''
+      $('#password2').value = ''
+      $('#message').classList.add('hidden')
+      showAccount(data.user)
+    } catch (err) {
+      showMessage(err.message, true)
+    } finally {
+      button.disabled = false
+    }
+    return
+  }
+  const password = $('#password').value
   if (password.length < 6 || password.length > 128 || /\s/.test(password)) {
     showMessage('密码需为 6~128 位且不能包含空格', true)
     return
@@ -117,11 +265,17 @@ async function logout() {
   } catch {}
   localStorage.removeItem(TOKEN_KEY)
   showAuth()
+  setMode('login')
   showMessage('已退出登录')
 }
 
 $('#tab-login').addEventListener('click', () => setMode('login'))
 $('#tab-register').addEventListener('click', () => setMode('register'))
+$('#forgot-btn').addEventListener('click', () => setMode('reset'))
+$('#back-login').addEventListener('click', () => setMode('login'))
+$('#send-code-btn').addEventListener('click', () => void sendResetCode())
+$('#verify-code-btn').addEventListener('click', () => void verifyResetCode())
 $('#auth-form').addEventListener('submit', submit)
 $('#logout-btn').addEventListener('click', logout)
+setMode('login')
 void refresh()

@@ -7,6 +7,7 @@ import {
   DEFAULT_LLM_MODELS,
   DEFAULT_VOICE_MODELS,
 } from './local-models-defaults.js'
+import { defaultRuntimePackages, type RuntimePackagesConfig } from './local-models-runtimes.js'
 
 /**
  * Local model catalogue served to clients and managed in the admin "本地模型"
@@ -23,11 +24,38 @@ const cache = new WeakMap<Database, { item: LocalModelCatalog; expiresAt: number
 
 const looseList = z.array(z.record(z.string(), z.unknown())).min(1).max(200)
 
+const runtimePackageSchema = z.object({
+  label: z.string().optional(),
+  url: z
+    .string()
+    .trim()
+    .regex(/^https?:\/\//i),
+  sha256: z
+    .string()
+    .trim()
+    .regex(/^[0-9a-fA-F]{64}$/),
+  archive: z.enum(['zip', 'tar.gz']),
+  binary: z.string().trim().min(1).optional(),
+  sizeBytes: z.number().int().positive().optional(),
+  minSm: z.number().int().min(0).max(200).optional(),
+  maxSm: z.number().int().min(0).max(200).optional(),
+  version: z.string().optional(),
+})
+
+const runtimePackagesSchema = z.object({
+  cuda: z.object({
+    libs: z.record(z.string(), runtimePackageSchema.extend({ minCuda: z.string().trim().min(1) })),
+    llama: z.record(z.string(), z.array(runtimePackageSchema).min(1)),
+    sd: z.record(z.string(), runtimePackageSchema),
+  }),
+})
+
 export const localModelCatalogSchema = z.object({
   llm: looseList.optional(),
   decision: looseList.optional(),
   voice: looseList.optional(),
   image: looseList.optional(),
+  runtimes: runtimePackagesSchema.optional(),
 })
 
 export type LocalModelCatalogInput = z.infer<typeof localModelCatalogSchema>
@@ -38,6 +66,7 @@ export interface LocalModelCatalog {
   decision: Record<string, unknown>[]
   voice: Record<string, unknown>[]
   image: Record<string, unknown>[]
+  runtimes: RuntimePackagesConfig
 }
 
 const KINDS = ['llm', 'decision', 'voice', 'image'] as const
@@ -63,7 +92,10 @@ function validFlat(entry: Record<string, unknown>, kind: string): void {
   for (const field of ['cn1', 'cn2', 'intl1', 'intl2']) {
     const value = entry[field]
     if (value !== undefined && value !== '' && !/^https?:\/\//i.test(String(value))) {
-      throw Errors.badRequest('invalid_request', `${kind}/${entry.id} 的 ${field} 必须是 http(s) 地址`)
+      throw Errors.badRequest(
+        'invalid_request',
+        `${kind}/${entry.id} 的 ${field} 必须是 http(s) 地址`,
+      )
     }
   }
 }
@@ -84,18 +116,30 @@ function validImage(entry: Record<string, unknown>): void {
       throw Errors.badRequest('invalid_request', `image/${String(entry.id)} 的文件缺少 path`)
     }
     if (typeof file.sizeBytes !== 'number' || file.sizeBytes <= 0) {
-      throw Errors.badRequest('invalid_request', `image/${String(entry.id)}/${file.path} 的 sizeBytes 无效`)
+      throw Errors.badRequest(
+        'invalid_request',
+        `image/${String(entry.id)}/${file.path} 的 sizeBytes 无效`,
+      )
     }
     if (!isString(file.sha256) || !/^[0-9a-f]{64}$/i.test(file.sha256)) {
-      throw Errors.badRequest('invalid_request', `image/${String(entry.id)}/${file.path} 的 sha256 必须是 64 位十六进制`)
+      throw Errors.badRequest(
+        'invalid_request',
+        `image/${String(entry.id)}/${file.path} 的 sha256 必须是 64 位十六进制`,
+      )
     }
     if (!['model', 'diffusion', 'llm', 'vae'].includes(String(file.role))) {
-      throw Errors.badRequest('invalid_request', `image/${String(entry.id)}/${file.path} 的 role 无效`)
+      throw Errors.badRequest(
+        'invalid_request',
+        `image/${String(entry.id)}/${file.path} 的 role 无效`,
+      )
     }
     for (const field of ['cn1', 'cn2', 'intl1', 'intl2']) {
       const value = file[field]
       if (value !== undefined && value !== '' && !/^https?:\/\//i.test(String(value))) {
-        throw Errors.badRequest('invalid_request', `image/${String(entry.id)}/${file.path} 的 ${field} 必须是 http(s) 地址`)
+        throw Errors.badRequest(
+          'invalid_request',
+          `image/${String(entry.id)}/${file.path} 的 ${field} 必须是 http(s) 地址`,
+        )
       }
     }
   }
@@ -126,10 +170,14 @@ export function defaultLocalModelCatalog(): LocalModelCatalog {
     decision: defaultsFor('decision'),
     voice: defaultsFor('voice'),
     image: defaultsFor('image'),
+    runtimes: defaultRuntimePackages(),
   }
 }
 
-function listFromDoc(doc: Record<string, unknown>, kind: (typeof KINDS)[number]): Record<string, unknown>[] | null {
+function listFromDoc(
+  doc: Record<string, unknown>,
+  kind: (typeof KINDS)[number],
+): Record<string, unknown>[] | null {
   const raw = doc[kind] ?? (kind === 'image' ? doc.models : undefined)
   if (!Array.isArray(raw) || raw.length === 0) return null
   try {
@@ -150,12 +198,19 @@ export async function getLocalModelCatalog(db: Database): Promise<LocalModelCata
     cache.set(db, { item: base, expiresAt: Date.now() + CACHE_TTL_MS })
     return base
   }
+  let runtimes = base.runtimes
+  try {
+    if (doc.runtimes !== undefined) runtimes = runtimePackagesSchema.parse(doc.runtimes)
+  } catch {
+    // an invalid stored block falls back to the defaults instead of hiding the catalogue
+  }
   const item: LocalModelCatalog = {
     updatedAt: typeof doc.updatedAt === 'string' ? doc.updatedAt : new Date().toISOString(),
     llm: listFromDoc(doc, 'llm') ?? base.llm,
     decision: listFromDoc(doc, 'decision') ?? base.decision,
     voice: listFromDoc(doc, 'voice') ?? base.voice,
     image: listFromDoc(doc, 'image') ?? base.image,
+    runtimes,
   }
   cache.set(db, { item, expiresAt: Date.now() + CACHE_TTL_MS })
   return item
@@ -177,6 +232,7 @@ export async function saveLocalModelCatalog(
     decision: input.decision ?? current.decision,
     voice: input.voice ?? current.voice,
     image: input.image ?? current.image,
+    runtimes: input.runtimes ?? current.runtimes,
   }
   for (const kind of KINDS) validateList(kind, next[kind])
   await db.upsert(COLLECTIONS.settings, {

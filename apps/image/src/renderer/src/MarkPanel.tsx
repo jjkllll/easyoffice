@@ -75,6 +75,7 @@ export function MarkPanel({
   onCropSelectAll,
   imageSize,
   cutout,
+  mask,
 }: {
   tool: MarkTool
   shape: MarkShape
@@ -123,7 +124,7 @@ export function MarkPanel({
     picking: boolean
     models: readonly ModelSpec[]
     modelId: ModelId
-    modelStates: Record<string, { downloaded: boolean; size: string }>
+    modelStates: Record<string, { downloaded: boolean; size: string; bundled?: boolean }>
     modelProgress: { received: number; total: number } | null
     aiBusy: boolean
     aiElapsed: number
@@ -133,6 +134,8 @@ export function MarkPanel({
     onModelDelete: () => void
     onAiCutout: () => void
   }
+  /** mask of the active raster layer; selecting the 蒙版 content creates one if absent */
+  mask: { hasMask: boolean; onRemove: () => void }
 }): React.JSX.Element {
   const drawn = strokes.filter(hasGeometry).length
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -279,6 +282,18 @@ export function MarkPanel({
           </div>
           {paletteOpen ? (
             <ColourPalette colour={color} onColour={onColor} onDone={() => setPaletteOpen(false)} />
+          ) : null}
+          {tool === 'paint' && paint === 'mask' ? (
+            <>
+              <p className="image-mark-hint">
+                蒙版默认为白色（全部可见）；在画布上涂抹会把涂过的地方隐藏，选择其他内容可继续编辑像素。
+              </p>
+              {mask.hasMask && (
+                <button type="button" className="image-adjust-reset" onClick={mask.onRemove}>
+                  删除蒙版
+                </button>
+              )}
+            </>
           ) : null}
         </div>
 

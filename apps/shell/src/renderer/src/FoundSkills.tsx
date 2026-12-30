@@ -311,6 +311,11 @@ function SkillRow({
         <div className="set-skill-text">
           <div className="set-skill-name">{skill.name}</div>
           <div className="set-skill-desc">{skill.description}</div>
+          {skill.unavailableTools && skill.unavailableTools.length > 0 && (
+            <div className="set-skill-compat">
+              {t('intgSkillUnavailableTools', { tools: skill.unavailableTools.join(', ') })}
+            </div>
+          )}
         </div>
       </div>
       <div className="set-skill-foot">

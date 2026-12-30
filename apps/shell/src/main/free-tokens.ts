@@ -266,6 +266,8 @@ interface StoredKey {
   addedAt: string
   updatedAt: string
   enabled: boolean
+  /** old records were only written after a successful validation, so absent means verified */
+  verified?: boolean
 }
 
 interface PoolFile {
@@ -320,7 +322,7 @@ function poolKeysPlain(): Record<string, string> {
   const pool = loadPool()
   const keys: Record<string, string> = {}
   for (const [providerId, record] of Object.entries(pool.keys)) {
-    if (!record || record.enabled === false) continue
+    if (!record || record.enabled === false || record.verified === false) continue
     const secret = unsealSecret(record)
     if (secret) keys[providerId] = secret
   }
@@ -340,6 +342,7 @@ function poolStatus(): FreeTokenPoolStatus {
       ...(record.addedAt ? { addedAt: record.addedAt } : {}),
       ...(record.updatedAt ? { updatedAt: record.updatedAt } : {}),
       enabled: record.enabled !== false,
+      verified: record.verified !== false,
     })),
     gatewayReady: gateway !== null,
     endpointId: FREE_TOKEN_ENDPOINT_ID,
@@ -421,8 +424,15 @@ export async function saveFreeTokenKey(
   apiKeyInput: unknown,
 ): Promise<FreeTokenActionResult> {
   const providerId = typeof providerIdInput === 'string' ? providerIdInput.trim() : ''
-  const apiKey = typeof apiKeyInput === 'string' ? apiKeyInput.trim() : ''
+  let apiKey = typeof apiKeyInput === 'string' ? apiKeyInput.trim() : ''
   if (!providerId) return { ok: false, message: '缺少提供方 id' }
+  if (!apiKey) {
+    // the verify button also works on a key that was already saved locally
+    const stored = loadPool().keys[providerId]
+    const unsealed = stored ? unsealSecret(stored) : null
+    if (!unsealed) return { ok: false, message: '请先粘贴密钥，或先用「保存」保存密钥' }
+    apiKey = unsealed
+  }
   if (apiKey.length < 8 || apiKey.length > 512 || /\s/.test(apiKey)) {
     return { ok: false, message: '密钥格式不正确（应为一段不含空格的文本）' }
   }
@@ -448,6 +458,7 @@ export async function saveFreeTokenKey(
     addedAt: existing?.addedAt ?? now,
     updatedAt: now,
     enabled: true,
+    verified: true,
   }
   persistPool(pool)
   try {
@@ -461,6 +472,38 @@ export async function saveFreeTokenKey(
     message: `已接入 ${provider.name}（已验证免费模型 ${validation.model}）`,
     status,
     model: validation.model,
+  }
+}
+
+/** Save the key locally without validation or connecting it to the free pool. */
+export function saveFreeTokenKeyOnly(
+  providerIdInput: unknown,
+  apiKeyInput: unknown,
+): FreeTokenActionResult {
+  const providerId = typeof providerIdInput === 'string' ? providerIdInput.trim() : ''
+  const apiKey = typeof apiKeyInput === 'string' ? apiKeyInput.trim() : ''
+  if (!providerId) return { ok: false, message: '缺少提供方 id' }
+  if (apiKey.length < 8 || apiKey.length > 512 || /\s/.test(apiKey)) {
+    return { ok: false, message: '密钥格式不正确（应为一段不含空格的文本）' }
+  }
+  const pool = loadPool()
+  const now = new Date().toISOString()
+  const existing = pool.keys[providerId]
+  const sealed = sealSecret(apiKey)
+  pool.keys[providerId] = {
+    scheme: sealed.scheme,
+    sealed: sealed.sealed,
+    hint: keyHint(apiKey),
+    addedAt: existing?.addedAt ?? now,
+    updatedAt: now,
+    enabled: true,
+    verified: false,
+  }
+  persistPool(pool)
+  return {
+    ok: true,
+    message: '密钥已保存到本地（未验证，不会参与免费模型自动路由）',
+    status: poolStatus(),
   }
 }
 
@@ -833,6 +876,10 @@ export function initFreeTokens(): void {
     ipcMain.handle(FREE_TOKEN_CHANNELS.saveKey, (_event, providerId: unknown, apiKey: unknown) =>
       saveFreeTokenKey(providerId, apiKey),
     )
+    ipcMain.handle(
+      FREE_TOKEN_CHANNELS.saveKeyOnly,
+      (_event, providerId: unknown, apiKey: unknown) => saveFreeTokenKeyOnly(providerId, apiKey),
+    )
     ipcMain.handle(FREE_TOKEN_CHANNELS.removeKey, (_event, providerId: unknown) =>
       removeFreeTokenKey(providerId),
     )
@@ -853,7 +900,7 @@ export function initFreeTokens(): void {
     } catch (err) {
       log('init gateway/endpoint failed:', String((err as Error)?.message ?? err))
     }
-    void getCatalogSnapshot({ refresh: false })
+    // 免费 Token 目录改为打开页面时按需拉取，启动不再访问网络。
   })()
 }
 

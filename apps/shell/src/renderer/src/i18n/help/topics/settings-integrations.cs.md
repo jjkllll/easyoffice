@@ -47,11 +47,11 @@ Nastavení může zaregistrovat EasyOffice jako aplikaci pro soubory .docx / .xl
 - Nápověda ▸ Informace o softwaru třetích stran: úplný přehled licencí open source dodávaných s aplikací.
 - Nápověda ▸ Zkontrolovat aktualizace…: spustí ruční kontrolu; novější verze vyzve k instalaci.
 
-## Přihlášení ke Genspark
+## Přihlášení ke EasyOffice
 
 - Místo přihlášení (v nastavení nebo v seznamu cloudových projektů) používá postup s **kódem zařízení**: EasyOffice zobrazí kód a otevře přihlašovací stránku v prohlížeči; po dokončení postup pokračuje automaticky.
-- Přihlášení slouží pouze k: seznamu cloudových projektů a modelům hostovaným Gensparkem. Bez něj fungují dál všechny místní funkce i vlastní modely.
-- Odhlášení nejprve požádá o potvrzení a poté odhlásí všechny funkce AI navázané na účet Genspark (cloudové projekty a hostované modely); místní funkce fungují dál.
+- Přihlášení slouží pouze k: seznamu cloudových projektů a modelům hostovaným EasyOfficeem. Bez něj fungují dál všechny místní funkce i vlastní modely.
+- Odhlášení nejprve požádá o potvrzení a poté odhlásí všechny funkce AI navázané na účet EasyOffice (cloudové projekty a hostované modely); místní funkce fungují dál.
 
 ## Integrace MCP (pro pokročilé uživatele a klienty AI)
 

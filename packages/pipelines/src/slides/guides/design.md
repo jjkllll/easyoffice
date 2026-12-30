@@ -16,7 +16,7 @@ Never put more than one page in a file, and never write a page before its outlin
 
 ## 0. Check what the machine can do
 
-Run `easyoffice capabilities --json` once. It reads EasyOffice's own settings and reports, without a network call, whether web search, image search, image generation and media analysis are configured (a Genspark login with cloud tools on, or a key the user entered in Settings). Only when a feature is configured may the deck use it; when nothing is configured, work from the material you have and compose with typography, color and shapes instead of photos. Never ask the user to configure a key just for a deck. `detail.fonts` lists the font families this machine has, by script: every font the deck style names comes from that list, written exactly as listed. A page is measured in those fonts; text in a family the machine does not have is measured by rule of thumb, and its boxes come out wrong.
+Run `easyoffice capabilities --json` once. It reads EasyOffice's own settings and reports, without a network call, whether web search, image search, image generation and media analysis are configured (a EasyOffice login with cloud tools on, or a key the user entered in Settings). Only when a feature is configured may the deck use it; when nothing is configured, work from the material you have and compose with typography, color and shapes instead of photos. Never ask the user to configure a key just for a deck. `detail.fonts` lists the font families this machine has, by script: every font the deck style names comes from that list, written exactly as listed. A page is measured in those fonts; text in a family the machine does not have is measured by rule of thumb, and its boxes come out wrong.
 
 ## 1. The style first (one per deck)
 

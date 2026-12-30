@@ -6,11 +6,11 @@ import { HTML_GUIDE_NAMES, loadHtmlGuides } from '../src/renderer/ai/guides'
 import { createFilesSkill } from '../src/renderer/ai/files-skill'
 import { createSearchSkill } from '../src/renderer/ai/search-skill'
 import { aiLangDirective } from '../src/renderer/i18n/locale'
-import { buildSkillQuestion, candidateSkills } from '../../../packages/local-models/src/skills'
+import { buildSkillQuestion, candidateSkills } from '@easyoffice/local-models'
 
 describe('HTML prompt budget and guides', () => {
   it('keeps the composed system prompt within 3,000 characters', () => {
-    const skill = createDocumentSkill({ getText: () => '' } as never)
+    const skill = createDocumentSkill({ getText: () => '' } as never, undefined, () => true)
     const files = createFilesSkill(() => [])
     const search = createSearchSkill()
     const total =
@@ -28,6 +28,58 @@ describe('HTML prompt budget and guides', () => {
     expect(files.systemPrompt).toBe('')
     expect(search.systemPrompt).toBe('')
     expect(files.buildContext?.()).toBe('')
+  })
+
+  it('adds the decide line only while local decision is enabled and keeps both states under budget', () => {
+    const dep = { getText: () => '', getMap: () => ({ elements: [], bySid: new Map() }) } as never
+    const on = createDocumentSkill(dep, undefined, () => true)
+    const off = createDocumentSkill(dep, undefined, () => false)
+    expect(on.systemPrompt).toContain('decide(intent=')
+    expect(off.systemPrompt).not.toContain('decide(intent=')
+    const worst = (text: string) => runtimePreamble().length + text.length + aiLangDirective('fr').length
+    expect(off.systemPrompt.length).toBeLessThanOrEqual(2100)
+    expect(worst(off.systemPrompt)).toBeLessThanOrEqual(3000)
+    expect(worst(on.systemPrompt)).toBeLessThanOrEqual(3000)
+  })
+
+  it('keeps live decision and image toggles after adding guide reset', () => {
+    let decision = false
+    let image = true
+    const skill = createDocumentSkill({ getText: () => '' } as never, () => image, () => decision)
+    expect(skill.systemPrompt).not.toContain('decide(intent=')
+    decision = true
+    expect(skill.systemPrompt).toContain('decide(intent=')
+    decision = false
+    expect(skill.systemPrompt).not.toContain('decide(intent=')
+    expect(skill.tools.map((t) => t.name)).toContain('generate_image')
+    image = false
+    expect(skill.tools.map((t) => t.name)).not.toContain('generate_image')
+  })
+
+  it('keeps the tool schema compact, exposes guide enum and tracks loaded guides', async () => {
+    const dep = {
+      getText: () => '',
+      getMap: () => ({ elements: [], bySid: new Map() }),
+      getVersion: () => 0,
+      getLastManualVersion: () => 0,
+      getFilePath: () => '',
+      getSelectedSid: () => null,
+    } as never
+    const skill = createDocumentSkill(dep, undefined, () => true)
+    const tools = AGENT_TOOLS.reduce(
+      (n, tool) => n + JSON.stringify({ d: tool.description, s: tool.inputSchema }).length,
+      0,
+    )
+    expect(tools).toBeLessThanOrEqual(6500)
+    const load = AGENT_TOOLS.find((tool) => tool.name === 'load_guide')!
+    const items = (load.inputSchema.properties as { guides: { items: { enum?: string[] } } }).guides.items
+    expect(items.enum).toEqual(HTML_GUIDE_NAMES)
+    const out = await skill.executeTool({ id: 'g', name: 'load_guide', input: { guides: ['editing', 'design'] } })
+    expect(out.isError).toBeFalsy()
+    expect(out.output).toContain('apply_ops')
+    expect(skill.buildContext?.() ?? '').toContain('<loaded-guides>editing, design')
+    skill.resetLoadedGuides()
+    expect(skill.buildContext?.() ?? '').not.toContain('<loaded-guides>')
   })
 
   it('keeps detailed rules reachable through load_guide', async () => {

@@ -2,7 +2,7 @@ import { runHtmlMacro, validateHtmlMacro } from './host'
 import type { HtmlAiDeps } from '../ai/AiPanel'
 import type { MacroDoc } from '../../../../../packages/macros/src'
 import type { AgentToolCall } from '@easyoffice/agent-core'
-import { DECISION_ROUTE_TIMEOUT_MS } from '@easyoffice/agent-core'
+import { DECISION_ROUTE_TIMEOUT_MS, looksLikeSimpleCommand } from '@easyoffice/agent-core'
 
 /** The `decide` tool for html: batch text replacement, parameters read from the sentence. */
 
@@ -47,11 +47,67 @@ export function readReplacement(intent: string): { from: string; to: string } | 
   return from && to ? { from, to } : null
 }
 
+export interface HtmlQuickIntent {
+  skillId: 'html.replace-text'
+  label: string
+}
+
+/** Whole-sentence "replace A with B" command, or null when interpretation is needed. */
+export function matchHtmlQuickIntent(intent: string): HtmlQuickIntent | null {
+  if (!looksLikeSimpleCommand(intent)) return null
+  const text = intent.trim()
+  if (/(什么|哪|谁|多少|多久|哪里|哪个|吗|[?？])/.test(text)) return null
+  if (/[，,；;：:]|并|再|然后|接着|同时|顺便|另外|以及|后|但|而且|保存|导出|应用|确认|提交|同步/.test(text)) {
+    return null
+  }
+  return readReplacement(text)
+    ? { skillId: 'html.replace-text', label: '批量替换文案' }
+    : null
+}
+
 const fallback = (output: string, summary = 'fallback'): HtmlDecideExecution => ({
   output,
   summary,
   handled: false,
 })
+
+async function executeReplaceSkill(
+  deps: HtmlDecideDeps,
+  intent: string,
+  label: string,
+  beforeExecute?: () => void,
+): Promise<HtmlDecideExecution> {
+  const pair = readReplacement(intent)
+  if (!pair) {
+    return { output: '还缺参数：需要"把 A 换成 B"里的原文与替换文本。', summary: 'needs input', handled: false }
+  }
+  beforeExecute?.()
+  const macro = {
+    id: 'skill.html.replace',
+    app: 'html',
+    name: `把「${pair.from}」替换为「${pair.to}」`,
+    version: 1,
+    scope: 'document',
+    steps: [
+      {
+        kind: 'htmlOps',
+        ops: [{ op: 'str_replace', old: pair.from, new: pair.to, replace_all: true }],
+      },
+    ],
+    origin: 'model',
+  } as unknown as MacroDoc
+  const issues = validateHtmlMacro(macro)
+  if (issues.length > 0) return { output: `校验失败：${issues.join('；')}`, summary: 'invalid', handled: false }
+  const report = await runHtmlMacro(macro, deps.deps)
+  if (!report.ok)
+    return { output: `执行失败：${report.stop?.message ?? '未知错误'}`, summary: 'failed', handled: false }
+  return {
+    output: `已执行：把「${pair.from}」替换为「${pair.to}」（改动 ${report.changed} 处，可一次撤销）。`,
+    summary: label,
+    mutated: report.changed > 0,
+    handled: report.changed > 0,
+  }
+}
 
 async function executeIntent(
   deps: HtmlDecideDeps,
@@ -100,35 +156,12 @@ async function executeIntent(
       `识别为「${routed.skill.label}」，该请求需要主模型按常规工具流程处理：请按常规方式完成，或向用户确认。`,
     )
   }
-  const pair = readReplacement(intent)
-  if (!pair) {
-    return { output: '还缺参数：需要"把 A 换成 B"里的原文与替换文本。', summary: 'needs input' }
-  }
-  const macro = {
-    id: 'skill.html.replace',
-    app: 'html',
-    name: `把「${pair.from}」替换为「${pair.to}」`,
-    version: 1,
-    scope: 'document',
-    steps: [
-      {
-        kind: 'htmlOps',
-        ops: [{ op: 'str_replace', old: pair.from, new: pair.to, replace_all: true }],
-      },
-    ],
-    origin: 'model',
-  } as unknown as MacroDoc
-  const issues = validateHtmlMacro(macro)
-  if (issues.length > 0) return { output: `校验失败：${issues.join('；')}`, summary: 'invalid' }
-  const report = await runHtmlMacro(macro, deps.deps)
-  if (!report.ok)
-    return { output: `执行失败：${report.stop?.message ?? '未知错误'}`, summary: 'failed' }
-  return {
-    output: `已执行：把「${pair.from}」替换为「${pair.to}」（改动 ${report.changed} 处，可一次撤销）。`,
-    summary: routed.skill.label,
-    mutated: report.changed > 0,
-    handled: true,
-  }
+  return executeReplaceSkill(deps, intent, routed.skill.label)
+}
+
+export interface HtmlQuickIntentResult {
+  command: HtmlQuickIntent
+  execution: HtmlDecideExecution
 }
 
 export function createHtmlDecideSkill(deps: HtmlDecideDeps): {
@@ -137,6 +170,7 @@ export function createHtmlDecideSkill(deps: HtmlDecideDeps): {
   inputSchema: Record<string, unknown>
   executeTool: (call: AgentToolCall) => Promise<HtmlDecideExecution & { summary: string }>
   executeIntent: (intent: string, routed?: HtmlRouteResult) => Promise<HtmlDecideExecution>
+  executeQuickIntent: (intent: string, beforeExecute?: () => void) => Promise<HtmlQuickIntentResult | null>
 } {
   return {
     name: 'decide',
@@ -149,6 +183,14 @@ export function createHtmlDecideSkill(deps: HtmlDecideDeps): {
       required: ['intent'],
     },
     executeIntent: (intent, routed) => executeIntent(deps, intent, routed),
+    executeQuickIntent: async (intent, beforeExecute) => {
+      const command = matchHtmlQuickIntent(intent)
+      if (!command) return null
+      return {
+        command,
+        execution: await executeReplaceSkill(deps, intent.trim(), command.label, beforeExecute),
+      }
+    },
     executeTool: async (call: AgentToolCall) => {
       const result = await executeIntent(
         deps,

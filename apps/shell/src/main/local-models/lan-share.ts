@@ -41,10 +41,26 @@ export interface LanShareProviders {
   image: () => LanImageService | null
 }
 
+export interface LanKbPresenceHooks {
+  /** whether this node offers/discovers the knowledge base right now */
+  enabled: () => { share: boolean; discover: boolean }
+  /** display name used in the announcement envelope (signed by the KB manager) */
+  name: () => string
+  /** signed kb block for an announcement; null when not sharing */
+  announcement: () => unknown | null
+  /** every valid announcement (kb undefined means the peer stopped sharing) */
+  onAnnouncement: (
+    kb: unknown,
+    context: { instanceId: string; name: string; address: string },
+  ) => void
+}
+
 export interface LanShareOptions {
   providers: LanShareProviders
   /** called after a share switch flips, so a running runtime can rebind */
   onShareChanged?: (kind: 'llm' | 'image') => Promise<void> | void
+  /** knowledge-base presence piggybacks on the same UDP 45991 announcements */
+  kb?: LanKbPresenceHooks
 }
 
 export interface LanDiscoveredLlm {
@@ -83,11 +99,12 @@ export interface LanShareState {
 interface Announcement {
   app: 'easyoffice'
   proto: 1
-  kind: 'announce'
+  kind: 'announce' | 'probe'
   instanceId: string
   name: string
   llm?: LanLlmService
   image?: LanImageService
+  kb?: unknown
 }
 
 interface Peer {
@@ -108,6 +125,7 @@ let pendingPayload: Buffer | null = null
 let announceTimer: NodeJS.Timeout | null = null
 let expireTimer: NodeJS.Timeout | null = null
 let lastStateKey = ''
+let kbWasSharing = false
 
 function safeId(instanceId: string): string {
   return instanceId.replace(/[^A-Za-z0-9._-]+/g, '-')
@@ -159,7 +177,8 @@ function parseAnnouncement(raw: Buffer): Announcement | null {
     return null
   }
   if (!isObject(parsed)) return null
-  if (parsed.app !== 'easyoffice' || parsed.proto !== 1 || parsed.kind !== 'announce') return null
+  if (parsed.app !== 'easyoffice' || parsed.proto !== 1) return null
+  if (parsed.kind !== 'announce' && parsed.kind !== 'probe') return null
   if (typeof parsed.instanceId !== 'string' || !parsed.instanceId.trim()) return null
   const name =
     typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : 'EasyOffice'
@@ -168,11 +187,12 @@ function parseAnnouncement(raw: Buffer): Announcement | null {
   return {
     app: 'easyoffice',
     proto: 1,
-    kind: 'announce',
+    kind: parsed.kind,
     instanceId: parsed.instanceId,
     name,
     ...(llm ? { llm } : {}),
     ...(image ? { image } : {}),
+    ...(isObject(parsed.kb) ? { kb: parsed.kb } : {}),
   }
 }
 
@@ -423,25 +443,49 @@ function closeSender(): void {
   }
 }
 
+function kbHooks(): LanKbPresenceHooks | undefined {
+  return options?.kb
+}
+
+function kbFlags(): { share: boolean; discover: boolean } {
+  try {
+    const flags = kbHooks()?.enabled()
+    return { share: flags?.share === true, discover: flags?.discover === true }
+  } catch {
+    return { share: false, discover: false }
+  }
+}
+
 function currentAnnouncement(): Announcement | null {
   const config = readLanConfig()
   const instanceId = readLanInstanceId()
   const llm = config.llmShare ? (options?.providers.llm() ?? null) : null
   const image = config.imageShare ? (options?.providers.image() ?? null) : null
+  const kb = kbHooks()
+  const flags = kbFlags()
+  let kbBlock: unknown
+  if (flags.share && kb) {
+    try {
+      kbBlock = kb.announcement() ?? undefined
+    } catch {
+      kbBlock = undefined
+    }
+  }
   return {
     app: 'easyoffice',
     proto: 1,
     kind: 'announce',
     instanceId,
-    name: hostname(),
+    name: kb ? kb.name() : hostname(),
     ...(llm ? { llm } : {}),
     ...(image ? { image } : {}),
+    ...(kbBlock !== undefined ? { kb: kbBlock } : {}),
   }
 }
 
 function sendAnnouncement(): void {
   const config = readLanConfig()
-  const announcing = config.llmShare || config.imageShare
+  const announcing = config.llmShare || config.imageShare || kbFlags().share
   if (!announcing) return
   const announcement = currentAnnouncement()
   if (!announcement) return
@@ -451,12 +495,28 @@ function sendAnnouncement(): void {
 
 function sendGoodbye(): void {
   const instanceId = readLanInstanceId()
+  const kb = kbHooks()
   const announcement: Announcement = {
     app: 'easyoffice',
     proto: 1,
     kind: 'announce',
     instanceId,
-    name: hostname(),
+    name: kb ? kb.name() : hostname(),
+  }
+  ensureSender()
+  sendPayload(Buffer.from(JSON.stringify(announcement), 'utf8'))
+}
+
+/** Ask sharing peers to re-announce right away (used when a KB search has no fresh peer list). */
+export function probeLanPeers(): void {
+  const kb = kbHooks()
+  if (!kb) return
+  const announcement: Announcement = {
+    app: 'easyoffice',
+    proto: 1,
+    kind: 'probe',
+    instanceId: readLanInstanceId(),
+    name: kb.name(),
   }
   ensureSender()
   sendPayload(Buffer.from(JSON.stringify(announcement), 'utf8'))
@@ -466,6 +526,23 @@ function handleAnnouncement(raw: Buffer, rinfo: RemoteInfo): void {
   const announcement = parseAnnouncement(raw)
   if (!announcement) return
   if (announcement.instanceId === readLanInstanceId()) return
+  if (announcement.kind === 'probe') {
+    const kb = kbHooks()
+    if (kb && kbFlags().share) {
+      const flags = kbFlags()
+      if (flags.share) setTimeout(sendAnnouncement, 20)
+    }
+    return
+  }
+  try {
+    kbHooks()?.onAnnouncement(announcement.kb, {
+      instanceId: announcement.instanceId,
+      name: announcement.name,
+      address: rinfo.address,
+    })
+  } catch {
+    // a bad KB block must not break model discovery
+  }
   const existing = peers.get(announcement.instanceId)
   const hasService = !!announcement.llm || !!announcement.image
   if (!hasService) {
@@ -496,7 +573,6 @@ function handleAnnouncement(raw: Buffer, rinfo: RemoteInfo): void {
   })
   recompute()
 }
-
 function ensureListener(): void {
   if (listener) return
   const socket = dgram.createSocket({ type: 'udp4', reuseAddr: true })
@@ -539,8 +615,9 @@ function prunePeers(): void {
 
 function applySockets(announcingBefore: boolean): void {
   const config = readLanConfig()
-  const needListen = config.llmDiscover || config.imageDiscover
-  const needAnnounce = config.llmShare || config.imageShare
+  const kb = kbFlags()
+  const needListen = config.llmDiscover || config.imageDiscover || kb.discover || kb.share
+  const needAnnounce = config.llmShare || config.imageShare || kb.share
   if (needListen) {
     ensureListener()
     if (!expireTimer) expireTimer = setInterval(prunePeers, EXPIRE_INTERVAL_MS)
@@ -573,10 +650,24 @@ function applySockets(announcingBefore: boolean): void {
       // let the goodbye leave before the socket closes
       setTimeout(() => {
         const latest = readLanConfig()
-        if (!latest.llmShare && !latest.imageShare) closeSender()
+        if (!latest.llmShare && !latest.imageShare && !kbFlags().share) closeSender()
       }, 500)
     }
   }
+}
+
+/** Re-evaluate KB presence flags after KB settings change. */
+export function refreshLanPresence(): void {
+  if (!options) return
+  const config = readLanConfig()
+  const kb = kbFlags()
+  // remember the previous KB share state so disabling it sends a goodbye
+  const before = config.llmShare || config.imageShare || kbWasSharing
+  applySockets(before)
+  kbWasSharing = kb.share
+  recompute()
+  broadcastState()
+  if (kb.share) setTimeout(sendAnnouncement, 50)
 }
 
 export function registerLanShare(nextOptions: LanShareOptions): void {

@@ -6,7 +6,7 @@ import { packagedResourcesDir } from './resources'
 
 /**
  * The cloud commands (search / image / media) reuse the editors' provider
- * routing: Genspark when signed in (~/.easyoffice/auth.json) and cloud tools
+ * routing: EasyOffice when signed in (~/.easyoffice/auth.json) and cloud tools
  * are on, otherwise the BYOK provider chosen in the app's AI settings. That
  * settings file lives in the shell's Electron userData directory, which easyoffice
  * has to locate without Electron.
@@ -43,7 +43,7 @@ export async function prepareCloud(env: NodeJS.ProcessEnv): Promise<void> {
   }
   const packaged = packagedResourcesDir()
   if (packaged && !env.GSK_CLI_PATH) {
-    const entry = join(packaged, 'gsk', 'node_modules', '@genspark', 'cli', 'dist', 'index.js')
+    const entry = join(packaged, 'gsk', 'node_modules', '@easyoffice', 'cli', 'dist', 'index.js')
     if (existsSync(entry)) process.env.GSK_CLI_PATH = entry
   }
 }

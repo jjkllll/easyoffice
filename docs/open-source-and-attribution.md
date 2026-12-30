@@ -42,7 +42,7 @@
 | Rust `.xlsx` 侧边进程与转换 | `apps/sheets/native/xlsx-engine` 的 Cargo crates、rhwp（WASM，MIT）等 | 许可白名单内（见 `deny.toml` 与生成声明） | 保留 Cargo 依赖许可文本；`@rhwp/core` 的 Rust crate 与 BSD-3-Clause 移植声明见 [tools/notices/rhwp-core.txt](tools/notices/rhwp-core.txt) |
 | 本地 AI / 图像与语音运行时 | `onnxruntime-node`、`sherpa-onnx-node`、llama.cpp 运行时 | MIT / Apache-2.0 / MIT | 有些 npm 包未随包发布 LICENSE 文件，生成器会打印 `no license file published:` 列表；这些包仍需人工核实并补入上游许可文本 |
 | MCP / 搜索 / 工具库 | `@modelcontextprotocol/sdk`、搜索/抓取库等 | 见生成声明 | 生成声明覆盖 |
-| 上游 Genspark 兼容逻辑（源码残留） | `@genspark/cli` 依赖已从 `packages/ai-search/package.json`/`package-lock.json` 移除；`packages/ai-search/src/gsk.ts`、登录逻辑及部分旧 UI 文案仍在源码中，仅通过外部 `GSK_CLI_PATH`/用户登录配置才会启用 | MIT（不再随包安装）；上游服务本身受其自身条款约束 | 打包配置继续不携带 Genspark CLI；不得把上游服务当作 EasyOffice 能力宣传。根 README 和 `docs/legal.md` 说明 BYOK-only 行为；残留旧文案/默认认证地址将在后续大版本清理 |
+| 上游服务兼容逻辑（源码内部残留） | `packages/ai-search/src/gsk.ts`、登录兼容逻辑仍以内部 `gsk` 命名保留，默认服务地址与界面文案已切换为 EasyOffice（`easyoffice.top`）；`@genspark/cli` 依赖不在 `packages/ai-search/package.json`/`package-lock.json` 中 | MIT（不随包安装）；上游服务本身受其自身条款约束 | 打包配置继续不携带 Genspark CLI；不得把外部服务当作 EasyOffice 能力宣传。根 README 和 `docs/legal.md` 说明 BYOK-only 行为 |
 
 ### 3.1 许可门禁与生成机制
 
@@ -129,7 +129,7 @@
 | 已完成 | **WordNet 声明未进入总声明** | 生成器新增第 5 节并读取 `LICENSE-WORDNET.txt`，同时加断言检查；WordNet 许可文件随包分发 |
 | 已完成 | **`@lobehub/icons` MIT 归属缺失与 Genspark 手绘标识** | 已将 Lobe Icons MIT 许可/版权/商标说明写入 `NOTICE`、`tools/notices/lobehub-icons.txt` 和生成声明第 6 节；移除提供商图标表中的 Genspark 标识，兼容 id 回退通用图标；`GensparkMark` 更名为 `EasyOfficeMark` |
 | 已完成（待复核） | **U2Net 抠图模型许可未记录** | 已在 `NOTICE`、`tools/notices/u2net.txt` 和生成声明中记录 U-2-Net 原项目 Apache-2.0（Copyright Xuebin Qin）、来源与“权重随运行下载、不随包分发”；`Heliosoph/u2net-onnx` 转换仓库模型卡仍需发布前复核 |
-| 部分完成 | **上游 Genspark 残留** | 已从 `packages/ai-search` 的依赖与 `package-lock.json` 移除 `@genspark/cli`；打包配置保持不携带；`docs/i18n` 旧翻译与 `docs/assets/readme` 上游截图已删除。剩余源码中的 legacy `gsk`/登录/默认认证地址（`packages/ai-search/src/easyoffice-auth.ts` 默认 `https://www.genspark.ai`）与旧 UI 文案仍保留，需后续大版本清理或显式要求 `EASYOFFICE_AUTH_BASE_URL` |
+| 已完成 | **上游 Genspark 残留文案清理** | 已从 `packages/ai-search` 的依赖与 `package-lock.json` 移除 `@genspark/cli`；打包配置保持不携带；全部用户可见文案/错误提示/下载与认证默认地址已切换为 EasyOffice（`easyoffice.top`），`docs/i18n` 旧翻译与 `docs/assets/readme` 上游截图已删除。仅保留内部 `gsk` 兼容命名与法律归属声明 |
 | 已完成 | **部分随包原生 npm 包未发布 LICENSE 文件** | 修复 `tools/license-text.mjs` 对 `LICENSE-MIT.txt` 等后缀文件的识别；为 21 个无 LICENSE 文件的包补充 `tools/notices/npm-fallback/` 文本（13 个取自 GitHub 上游仓库，8 个按包元数据补齐 MIT/ISC 文本）；生成器已无 `no license file published` 警告 |
 | 已完成 | **截图与翻译资产来源/品牌** | 已删除未使用的 `docs/assets/readme`（29 个 `.webp`）与 `docs/i18n/README.*.md`（22 个上游翻译文档）；根 README（英文/中文）为现行说明 |
 | 已加强 | **MPL-2.0 文件规则** | `tools/gen-third-party-notices.mjs` 第 6 节加入 libeot 归属与 MPL-2.0 全文及“修改后须公开对应源码”说明；安装包额外携带 `licenses/LICENSE-libeot-MPL-2.0.txt`；保留文件头声明 |

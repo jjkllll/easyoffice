@@ -23,7 +23,7 @@ export type MarkTool = 'none' | 'paint' | 'text' | 'sticker'
 export type MarkShape = 'free' | 'line' | 'rect' | 'ellipse' | 'arrow'
 
 /** what gets painted along it */
-export type MarkPaint = 'color' | 'erase' | 'mosaic' | 'spread'
+export type MarkPaint = 'color' | 'erase' | 'mosaic' | 'spread' | 'mask'
 
 export interface MarkPoint {
   x: number
@@ -81,6 +81,7 @@ export const MARK_PAINTS: ReadonlyArray<{ id: MarkPaint; label: string }> = [
   { id: 'erase', label: '橡皮擦' },
   { id: 'mosaic', label: '马赛克' },
   { id: 'spread', label: '扩散' },
+  { id: 'mask', label: '蒙版' },
 ]
 
 export const MARK_COLORS = [

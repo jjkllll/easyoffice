@@ -168,18 +168,19 @@ export function VoiceModelTable({
                               {labels.setCurrent}
                             </button>
                           )}
-                        {confirming === model.id ? (
-                          <button
-                            className="set-btn danger"
-                            onClick={() => void removeModel(model.id)}
-                          >
-                            {labels.deleteConfirm}
-                          </button>
-                        ) : (
-                          <button className="set-btn" onClick={() => setConfirming(model.id)}>
-                            {labels.delete}
-                          </button>
-                        )}
+                        {!state.bundled &&
+                          (confirming === model.id ? (
+                            <button
+                              className="set-btn danger"
+                              onClick={() => void removeModel(model.id)}
+                            >
+                              {labels.deleteConfirm}
+                            </button>
+                          ) : (
+                            <button className="set-btn" onClick={() => setConfirming(model.id)}>
+                              {labels.delete}
+                            </button>
+                          ))}
                       </>
                     ) : (
                       <>

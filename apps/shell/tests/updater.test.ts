@@ -21,6 +21,10 @@ vi.mock('electron', () => ({
       return appState.isPackaged
     },
     getVersion: () => '0.1.0',
+    getAppPath: () => '/app',
+    getPath: () => {
+      throw new Error('no userData in tests')
+    },
   },
   shell: {
     openExternal: (url: string) => openExternal(url),
@@ -176,6 +180,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllGlobals()
   platformSpy?.restore()
   platformSpy = null
   delete process.env.EASYOFFICE_FAKE_UPDATE
@@ -213,16 +218,16 @@ describe('initAutoUpdater', () => {
     expect(checkForUpdates).toHaveBeenCalledTimes(1)
   })
 
-  it('re-checks on the periodic interval', async () => {
+  it('does not re-check on the old periodic interval', async () => {
     const { initAutoUpdater } = await loadUpdater()
     initAutoUpdater(() => null)
     vi.advanceTimersByTime(FIRST_CHECK_DELAY_MS)
     expect(checkForUpdates).toHaveBeenCalledTimes(1)
     vi.advanceTimersByTime(RECHECK_INTERVAL_MS)
-    expect(checkForUpdates).toHaveBeenCalledTimes(2)
+    expect(checkForUpdates).toHaveBeenCalledTimes(1)
   })
 
-  it('skips background checks while automatic checking is off, and resumes when it is back on', async () => {
+  it('skips the background startup check while automatic checking is off, manual checks still work', async () => {
     let auto = false
     const { initAutoUpdater, checkForUpdatesNow } = await loadUpdater()
     initAutoUpdater(
@@ -237,7 +242,7 @@ describe('initAutoUpdater', () => {
     expect(checkForUpdates).toHaveBeenCalledTimes(1)
     auto = true
     vi.advanceTimersByTime(RECHECK_INTERVAL_MS)
-    expect(checkForUpdates).toHaveBeenCalledTimes(2)
+    expect(checkForUpdates).toHaveBeenCalledTimes(1)
   })
 
   it('is idempotent across repeated init calls', async () => {
@@ -694,7 +699,7 @@ describe('manual download fallback', () => {
     readFileSyncMock.mockReturnValue('url: http://cdn.example.com/mac\n')
     const actions = await failTwiceIntoManual(macFiles)
     actions.onOpenDownload()
-    expect(openExternal).toHaveBeenCalledWith('https://eo.jjkllll.top/')
+    expect(openExternal).toHaveBeenCalledWith('https://easyoffice.top/')
   })
 
   it('falls back to the generic download page when the feed base cannot be read', async () => {
@@ -703,7 +708,7 @@ describe('manual download fallback', () => {
       { url: 'https://attacker.example/EasyOffice-0.2.0-arm64.dmg' },
     ])
     actions.onOpenDownload()
-    expect(openExternal).toHaveBeenCalledWith('https://eo.jjkllll.top/')
+    expect(openExternal).toHaveBeenCalledWith('https://easyoffice.top/')
   })
 })
 
@@ -759,7 +764,7 @@ describe('checkForUpdatesNow (r148 manual check)', () => {
 
     expect(showMessageBox).toHaveBeenCalledTimes(1)
     expect(lastDialogOpts().buttons.length).toBe(2)
-    expect(openExternal).toHaveBeenCalledWith('https://eo.jjkllll.top/')
+    expect(openExternal).toHaveBeenCalledWith('https://easyoffice.top/')
     expect(checkForUpdates).not.toHaveBeenCalled()
   })
 
@@ -993,7 +998,7 @@ describe('linux deb self-update (easyoffice#2325)', () => {
     vi.advanceTimersByTime(FIRST_CHECK_DELAY_MS)
     expect(checkForUpdates).toHaveBeenCalledTimes(1)
     vi.advanceTimersByTime(RECHECK_INTERVAL_MS)
-    expect(checkForUpdates).toHaveBeenCalledTimes(2)
+    expect(checkForUpdates).toHaveBeenCalledTimes(1)
   })
 
   it('keeps a deb install on the explicit install button', async () => {
@@ -1147,5 +1152,83 @@ describe('linux deb self-update (easyoffice#2325)', () => {
     expect(openExternal).toHaveBeenCalledWith(
       'https://cdn.example.com/linux/EasyOffice-0.2.0.AppImage',
     )
+  })
+})
+describe('server update policy in the updater', () => {
+  const servicePackage = JSON.stringify({
+    easyofficeService: { baseUrl: 'https://api.example.test' },
+  })
+
+  function stubService() {
+    readFileSyncMock.mockImplementation((filePath: unknown) => {
+      if (String(filePath).endsWith('package.json')) return servicePackage
+      throw new Error('no app-update.yml')
+    })
+  }
+
+  function policy(over: Record<string, unknown> = {}) {
+    return {
+      updatedAt: '2026-12-20T00:00:00.000Z',
+      channel: 'stable',
+      push: {
+        enabled: true,
+        checkIntervalHours: 4,
+        autoCheckDefault: true,
+        silentInstallDefault: false,
+        latestVersion: '0.2.0',
+        notes: '',
+        rolloutPercent: 100,
+        rolloutEligible: true,
+      },
+      force: {
+        required: false,
+        minVersion: null,
+        reason: null,
+        silent: true,
+        installOnQuit: true,
+      },
+      ...over,
+    }
+  }
+
+  it('does not offer a background update outside the rollout, but a manual check still offers it', async () => {
+    stubService()
+    const body = policy()
+    body.push.rolloutEligible = false
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, json: async () => body })),
+    )
+    const { initAutoUpdater, checkForUpdatesNow } = await loadUpdater()
+    initAutoUpdater(() => null)
+    vi.advanceTimersByTime(FIRST_CHECK_DELAY_MS)
+    await flushAsync()
+    expect(checkForUpdates).toHaveBeenCalledTimes(1)
+
+    updaterState.listeners.get('update-available')!({ version: '0.2.0' })
+    expect(showUpdateWindow).not.toHaveBeenCalled()
+    expect(downloadUpdate).not.toHaveBeenCalled()
+
+    checkForUpdates.mockImplementationOnce(() => {
+      updaterState.listeners.get('update-available')!({ version: '0.2.0' })
+      return Promise.resolve({ isUpdateAvailable: true } as never)
+    })
+    await checkForUpdatesNow()
+    expect(showUpdateWindow).toHaveBeenCalledTimes(1)
+  })
+
+  it('switches the feed back to stable when the policy resolves beta as disabled', async () => {
+    stubService()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, json: async () => policy() })),
+    )
+    const { initAutoUpdater } = await loadUpdater()
+    initAutoUpdater(() => null, 'beta')
+    expect(updaterState.channel).toBe('beta')
+    vi.advanceTimersByTime(FIRST_CHECK_DELAY_MS)
+    await flushAsync()
+    expect(updaterState.channel).toBe('latest')
+    expect(updaterState.allowDowngrade).toBe(false)
   })
 })

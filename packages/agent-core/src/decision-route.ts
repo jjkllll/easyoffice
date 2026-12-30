@@ -7,6 +7,9 @@
  * paths (availability gate → route → execute | LLM).
  */
 
+import { normalizePromptPlan, type PreRouteAssessment, type PromptPlan } from './prompt-plan'
+import type { PreRouteExecution } from './types'
+
 export interface DecisionRouteResult {
   outcome: 'skill' | 'ask' | 'fallback'
   reason: string
@@ -14,6 +17,8 @@ export interface DecisionRouteResult {
   confidence: number
   alternatives: Array<{ id: string; label: string; probability: number }>
   latencyMs: number
+  /** structured prompt plan answered by the same decision-model call */
+  plan?: PromptPlan | null
 }
 
 export interface DecisionBridge {
@@ -23,14 +28,14 @@ export interface DecisionBridge {
     intent: string
     context?: Record<string, boolean>
     shadow?: boolean
+    /** ask the prompt-plan questions alongside the skill question */
+    plan?: boolean
     /** identifies this request so a timed-out renderer can cancel the main-process fetch */
     requestId?: string
   }): Promise<DecisionRouteResult>
   /** abort an in-flight route in the main process (best effort) */
   cancelRoute?(requestId: string): void
 }
-
-import type { PreRouteExecution } from './types'
 
 /** An automatic pre-route waits this long for the local decision model, then hands the turn to the main LLM. */
 export const DECISION_ROUTE_TIMEOUT_MS = 1_000
@@ -67,12 +72,14 @@ export interface DecisionSkillTool {
  * with a confident skill. Anything else (disabled, starting, low confidence,
  * ask, timeout, transport error) returns null so the caller falls back to LLM.
  */
-export async function preRouteDecision(input: {
+async function routeThroughGate(input: {
   app: string
   intent: string
   context?: Record<string, boolean>
   /** record the route without letting it execute or replace the LLM path */
   shadow?: boolean
+  /** ask the prompt-plan questions alongside the skill question */
+  plan?: boolean
   /** how long to wait for ready + route before falling back */
   timeoutMs?: number
   /** optional bridge, for embedders/tests that cannot set globalThis.localModels */
@@ -80,12 +87,12 @@ export async function preRouteDecision(input: {
 }): Promise<DecisionRouteResult | null> {
   const bridge = input.bridge ?? decisionBridge()
   if (!bridge?.decisionReady || !bridge.route) return null
-  const requestId =
-    typeof bridge.cancelRoute === 'function' ? newRequestId() : undefined
+  const requestId = typeof bridge.cancelRoute === 'function' ? newRequestId() : undefined
   const routeInput = {
     app: input.app,
     intent: input.intent,
     ...(input.context ? { context: input.context } : {}),
+    ...(input.plan ? { plan: true } : {}),
     ...(requestId ? { requestId } : {}),
   }
   if (input.shadow) {
@@ -124,8 +131,93 @@ export async function preRouteDecision(input: {
     routeCooldownUntil = Date.now() + DECISION_ROUTE_COOLDOWN_MS
     return null
   }
+  return routed
+}
+
+export async function preRouteDecision(input: {
+  app: string
+  intent: string
+  context?: Record<string, boolean>
+  shadow?: boolean
+  timeoutMs?: number
+  bridge?: DecisionBridge
+}): Promise<DecisionRouteResult | null> {
+  const routed = await routeThroughGate(input)
   if (!routed || routed.outcome !== 'skill' || !routed.skill) return null
   return routed
+}
+
+/**
+ * Ask only for the prompt plan (no skill execution), for interfaces that do
+ * not route skills through the decision model (e.g. the home assistant).
+ * Returns null when the model is disabled/unready/timed out, so the caller
+ * keeps its full prompt.
+ */
+export async function preRoutePlan(input: {
+  app: string
+  intent: string
+  context?: Record<string, boolean>
+  shadow?: boolean
+  timeoutMs?: number
+  bridge?: DecisionBridge
+}): Promise<PromptPlan | null> {
+  const routed = await routeThroughGate({ ...input, plan: true })
+  return normalizePromptPlan(routed?.plan)
+}
+
+/**
+ * Single decision-model call for both prompt planning and skill pre-routing.
+ * Returns the executed skill (with the plan attached) when one was handled, or
+ * the assessment carrying only the plan, or null when no plan/execution is
+ * available (caller keeps the full existing prompt path).
+ */
+export async function preRouteAssess(input: {
+  app: string
+  intent: string
+  context?: Record<string, boolean>
+  tool?: DecisionSkillTool | null
+  shadow?: boolean
+  timeoutMs?: number
+  bridge?: DecisionBridge
+  /** called only after the route succeeds, right before execution */
+  captureSnapshot?: () => unknown
+  /** false keeps only the prompt plan: the skill must not execute (compound turn) */
+  canExecuteSkill?: (routed: DecisionRouteResult) => boolean
+}): Promise<PreRouteExecution | PreRouteAssessment | null> {
+  const routed = await routeThroughGate({
+    app: input.app,
+    intent: input.intent,
+    ...(input.context ? { context: input.context } : {}),
+    ...(input.shadow ? { shadow: true } : {}),
+    plan: true,
+    ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+    ...(input.bridge ? { bridge: input.bridge } : {}),
+  })
+  const plan = normalizePromptPlan(routed?.plan)
+  if (!routed) return null
+  if (
+    routed.outcome !== 'skill' ||
+    !routed.skill ||
+    !input.tool?.executeIntent ||
+    (input.canExecuteSkill && !input.canExecuteSkill(routed))
+  ) {
+    return plan ? { plan, execution: null } : null
+  }
+  try {
+    const snapshot = input.captureSnapshot?.()
+    const execution = await input.tool.executeIntent(input.intent, routed)
+    if (!execution.handled) return plan ? { plan, execution: null } : null
+    return {
+      output: execution.output,
+      ...(execution.summary ? { summary: execution.summary } : {}),
+      ...(execution.isError ? { isError: true } : {}),
+      ...(execution.mutated ? { mutated: true } : {}),
+      ...(execution.mutated && snapshot !== undefined ? { snapshotBefore: snapshot } : {}),
+      ...(plan ? { plan } : {}),
+    }
+  } catch {
+    return plan ? { plan, execution: null } : null
+  }
 }
 
 function newRequestId(): string {

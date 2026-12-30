@@ -85,7 +85,7 @@ test('Image pre-route executes rotate without the main LLM', async () => {
   const { launched, image, composer } = await launchWithDecision(false)
   try {
     await stubDecision(launched.app)
-    await composer.fill('顺时针旋转90度')
+    await composer.fill('顺时针旋转90度告诉我效果')
     await composer.press('Enter')
     await expect(image.locator('.ai-chat')).toContainText('已执行', { timeout: 20_000 })
     const result = await launched.app.evaluate(() => {
@@ -104,7 +104,7 @@ test('Image pre-route shadow records the route and leaves the request to the mai
   const { launched, image, composer } = await launchWithDecision(true)
   try {
     await stubDecision(launched.app)
-    await composer.fill('顺时针旋转90度')
+    await composer.fill('顺时针旋转90度告诉我效果')
     await composer.press('Enter')
     await expect(image.locator('.ai-chat')).toContainText('LLM_OK', { timeout: 30_000 })
     await expect(image.locator('.ai-chat')).not.toContainText('已执行')
@@ -116,5 +116,24 @@ test('Image pre-route shadow records the route and leaves the request to the mai
     expect(result.shadow).toEqual([true])
   } finally {
     await closeAndSaveVideo(launched, 'image-ai-shadow')
+  }
+})
+
+test('Image quick command rotates without decision or main LLM', async () => {
+  test.setTimeout(120_000)
+  const { launched, image, composer } = await launchWithDecision(false)
+  try {
+    await stubDecision(launched.app)
+    await composer.fill('顺时针旋转90度')
+    await composer.press('Enter')
+    await expect(image.locator('.ai-chat')).toContainText('已执行', { timeout: 20_000 })
+    const result = await launched.app.evaluate(() => {
+      const g = globalThis as unknown as { __aiCalls: number; __routeCalls: unknown[] }
+      return { ai: g.__aiCalls, routes: g.__routeCalls }
+    })
+    expect(result.ai).toBe(0)
+    expect(result.routes.length).toBe(0)
+  } finally {
+    await closeAndSaveVideo(launched, 'image-ai-quick')
   }
 })

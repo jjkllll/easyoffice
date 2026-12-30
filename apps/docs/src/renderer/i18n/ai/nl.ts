@@ -125,7 +125,7 @@ export const nl = {
   aiNetworkError:
     'Netwerkprobleem: kan de AI-service niet bereiken. Controleer je verbinding en probeer het opnieuw',
   aiCreditsExhausted:
-    'Je EasyOffice-credits zijn op. Waardeer op via genspark.ai/pricing en probeer het opnieuw',
+    'Je EasyOffice-credits zijn op. Waardeer op via easyoffice.top/pricing en probeer het opnieuw',
   aiSumReadAttachment: 'Bijlage lezen',
   aiSumImageAttachment: 'Afbeeldingsbijlage {name}',
   aiSumRead: '{name} lezen',
@@ -215,4 +215,16 @@ export const nl = {
   aiMindMapToggleLayout: 'Lay-out wisselen',
   aiMindMapLayoutTopDown: 'Overschakelen naar de lay-out van boven naar beneden',
   aiMindMapLayoutLeftRight: 'Overschakelen naar de lay-out van links naar rechts',
+  aiMeetingBtn: 'Meeting minutes',
+  aiMeetingTranscribing: 'Transcribing the recording locally…',
+  aiMeetingTranscribeFailed: 'Audio transcription failed; check the voice input model/settings',
+  aiMeetingOrganizing: 'Organising the minutes in chunks…',
+  aiMeetingDone: 'Minutes inserted into the current document',
+  aiMeetingDateLabel: 'Date',
+  aiMeetingAttendeesLabel: 'Attendees',
+  aiMeetingSpeakersLabel: 'Speakers',
+  aiMeetingTopics: 'Topics and discussion',
+  aiMeetingDecisions: 'Decisions',
+  aiMeetingActions: 'Action items',
+  aiMeetingUncertainties: 'Open items',
 } satisfies Record<keyof typeof zh, string>

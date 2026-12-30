@@ -13,7 +13,7 @@ import {
  * repeats the same action on the same target.
  */
 
-export type ToolNoteKind = 'search' | 'read' | 'create' | 'cli'
+export type ToolNoteKind = 'search' | 'read' | 'create' | 'cli' | 'skill' | 'plan'
 
 export interface ToolNote {
   label: string
@@ -31,9 +31,23 @@ function baseName(path: string): string {
 }
 
 export function toolNoteKind(call: AgentToolCall): ToolNoteKind {
-  if (call.name === 'search_knowledge_base') return 'search'
-  if (call.name === CREATE_DOCUMENT_TOOL) return 'create'
+  if (
+    call.name === 'search_knowledge_base' ||
+    call.name === 'web_search' ||
+    call.name === 'search_files'
+  )
+    return 'search'
+  if (call.name === 'generate_image' || call.name === 'generate_video') return 'create'
+  if (
+    call.name === CREATE_DOCUMENT_TOOL ||
+    call.name === 'write_file' ||
+    call.name === 'edit_file' ||
+    call.name === 'copy_file'
+  )
+    return 'create'
   if (call.name === RUN_EASYOFFICE_TOOL || call.name === LOAD_GUIDE_TOOL) return 'cli'
+  if (call.name === 'load_skill' || call.name === 'list_skills') return 'skill'
+  if (call.name === 'update_plan') return 'plan'
   return 'read'
 }
 
@@ -69,6 +83,43 @@ export function toolNoteDetail(
     const lookup = call.name === READ_ATTACHMENT_TOOL ? attachmentName : readName
     const name = Number.isInteger(index) ? lookup?.(index) : undefined
     return name ? baseName(name) : undefined
+  }
+  if (call.name === 'web_search' || call.name === 'search_files') {
+    const query = typeof call.input.query === 'string' ? call.input.query.trim() : ''
+    return query || undefined
+  }
+  if (call.name === 'web_fetch' || call.name === 'read_file') {
+    const target =
+      typeof call.input.url === 'string'
+        ? call.input.url
+        : typeof call.input.path === 'string'
+          ? call.input.path
+          : ''
+    return target ? baseName(target.replace(/^https?:\/\//, '')) : undefined
+  }
+  if (call.name === 'view_document' || call.name === 'transcribe_audio_file') {
+    const target = typeof call.input.path === 'string' ? call.input.path.trim() : ''
+    return target ? baseName(target) : undefined
+  }
+  if (call.name === 'generate_image' || call.name === 'generate_video') {
+    const prompt = typeof call.input.prompt === 'string' ? call.input.prompt.trim() : ''
+    return prompt ? prompt.slice(0, 40) : undefined
+  }
+  if (call.name === 'load_skill' || call.name === 'list_skills') {
+    const name = typeof call.input.name === 'string' ? call.input.name.trim() : ''
+    return name || undefined
+  }
+  if (call.name === 'write_file' || call.name === 'copy_file') {
+    const name = typeof call.input.name === 'string' ? call.input.name.trim() : ''
+    return name || undefined
+  }
+  if (call.name === 'edit_file' || call.name === 'read_skill_resource') {
+    const target = typeof call.input.path === 'string' ? call.input.path.trim() : ''
+    return target ? baseName(target) : undefined
+  }
+  if (call.name === 'recall_memory') {
+    const query = typeof call.input.query === 'string' ? call.input.query.trim() : ''
+    return query || undefined
   }
   return undefined
 }

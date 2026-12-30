@@ -32,15 +32,15 @@ for (const rel of FILES) {
   const p = 'D:/project/easyoffice3/' + rel
   if (!existsSync(p)) { console.log('missing', rel); continue }
   let t = readFileSync(p, 'utf8')
-  const fn = t.indexOf('function GensparkMark')
+  const fn = t.indexOf('function EasyOfficeMark')
   if (fn < 0) { console.log('no fn', rel); continue }
   const ret = t.indexOf('return (', fn)
   const end = t.indexOf('</svg>', ret)
   if (ret < 0 || end < 0) { console.log('no svg', rel); continue }
   t = t.slice(0, ret) + 'return (\n' + MARK + '\n' + t.slice(end + '</svg>'.length)
   // visible labels
-  t = t.split('Genspark AI').join('EasyOffice AI')
-  t = t.replace(/(<GensparkMark size=\{\d+\} \/>\n\s*)Genspark\b/g, '$1EasyOffice')
+  t = t.split('EasyOffice AI').join('EasyOffice AI')
+  t = t.replace(/(<EasyOfficeMark size=\{\d+\} \/>\n\s*)EasyOffice\b/g, '$1EasyOffice')
   writeFileSync(p, t, 'utf8')
   changed++
 }

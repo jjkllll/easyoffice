@@ -14,11 +14,17 @@ import { authRoutes } from './routes/auth.js'
 import { deviceRoutes } from './routes/devices.js'
 import { fileRoutes } from './routes/files.js'
 import { freeTokenRoutes } from './routes/free-tokens.js'
+import { groupRoutes } from './routes/groups.js'
+import { contactRoutes } from './routes/contacts.js'
 import { healthRoutes } from './routes/health.js'
+import { feedbackRoutes } from './routes/feedback.js'
 import { meRoutes } from './routes/me.js'
 import { siteRoutes } from './routes/site.js'
 import { updateRoutes } from './routes/updates.js'
 import { localModelRoutes } from './routes/local-models.js'
+import { apiModelRoutes } from './routes/api-models.js'
+import { payRoutes } from './routes/pay.js'
+import { fileBedRoutes } from './routes/file-bed.js'
 
 export type CreateAppDeps = {
   config: AppConfig
@@ -50,6 +56,15 @@ export function createApp(deps: CreateAppDeps) {
   // /api/me/files POST 走二进制上传，由单次上传上限自己限制；其余接口仍限 1MB
   app.use('*', async (c, next) => {
     if (c.req.method === 'POST' && c.req.path === '/api/me/files') return next()
+    if (c.req.path.startsWith('/v1/server-models/')) return next()
+    if (c.req.method === 'POST' && c.req.path === '/api/ai/images/generate') return next()
+    if (
+      c.req.method === 'POST' &&
+      (c.req.path === '/api/ai/images/webhook' || c.req.path.startsWith('/api/ai/images/webhook/'))
+    ) {
+      return next()
+    }
+    if (c.req.method === 'POST' && c.req.path === '/api/file-bed/upload') return next()
     const limit = bodyLimit({
       maxSize: 1024 * 1024,
       onError: (c) => c.json(errorBody('payload_too_large', '请求体过大'), 413),
@@ -62,10 +77,16 @@ export function createApp(deps: CreateAppDeps) {
   app.route('/', authRoutes({ db, config, limiter, sender: deps.sender }))
   app.route('/', meRoutes({ db, config }))
   app.route('/', fileRoutes({ db, config }))
+  app.route('/', groupRoutes({ db, config }))
+  app.route('/', contactRoutes({ db, config }))
   app.route('/', deviceRoutes({ db, config, limiter }))
+  app.route('/', feedbackRoutes({ db, config, limiter }))
   app.route('/', updateRoutes({ db, config }))
   app.route('/', localModelRoutes({ db }))
   app.route('/', freeTokenRoutes({ db }))
+  app.route('/', apiModelRoutes({ db, config }))
+  app.route('/', payRoutes({ db, config }))
+  app.route('/', fileBedRoutes({ db, config }))
   app.route('/', adminRoutes({ db, config }))
 
   // 静态页的 HTML/JS 每次向服务端校验（Cache-Control: no-cache），避免部署新
@@ -82,6 +103,10 @@ export function createApp(deps: CreateAppDeps) {
     c.header('Cache-Control', 'no-cache')
     await next()
   })
+  app.use('/groups/*', async (c, next) => {
+    c.header('Cache-Control', 'no-cache')
+    await next()
+  })
 
   // 项目主页与后台管理页（纯静态，无构建）
   app.get('/', serveStatic({ root: PUBLIC_DIR, path: 'home/index.html' }))
@@ -91,6 +116,8 @@ export function createApp(deps: CreateAppDeps) {
   app.use('/admin/*', serveStatic({ root: PUBLIC_DIR }))
   app.get('/login', (c) => c.redirect('/login/'))
   app.use('/login/*', serveStatic({ root: PUBLIC_DIR }))
+  app.get('/groups', (c) => c.redirect('/groups/'))
+  app.use('/groups/*', serveStatic({ root: PUBLIC_DIR }))
 
   app.notFound((c) => {
     if (c.req.path.startsWith('/api/') || c.req.path.startsWith('/v1/')) {

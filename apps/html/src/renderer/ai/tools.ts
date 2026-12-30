@@ -17,7 +17,7 @@ import {
 } from '../document/brief'
 import type { PageWriteResult, PageWriteSpec } from './page-writer'
 import type { BriefPlanResult, BriefPlanSpec } from './brief-writer'
-import { loadHtmlGuides, htmlGuideCatalogSummary } from './guides'
+import { HTML_GUIDE_NAMES, loadHtmlGuides, htmlGuideCatalogSummary } from './guides'
 
 export const CONTEXT_MAX_CHARS = 8000
 export const OUTLINE_MAX_LINES = 80
@@ -259,14 +259,14 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'load_guide',
     description:
-      'Load HTML operation guides into context (field rules, conventions, pitfalls). Call before complex operations; load several at once. ' +
+      'Load HTML guides (rules, pitfalls) before complex operations; several at once. ' +
       `Available guides: ${htmlGuideCatalogSummary()}`,
     inputSchema: {
       type: 'object',
       properties: {
         guides: {
           type: 'array',
-          items: { type: 'string' },
+          items: { type: 'string', enum: [...HTML_GUIDE_NAMES] },
           description: 'Guide names, e.g. ["editing","design"]',
         },
       },
@@ -302,13 +302,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'apply_ops',
     description:
-      'Apply a batch of edits to the HTML source atomically: every op is validated first and either all are applied or none. Ops: ' +
-      '`str_replace {old, new, sid?, replace_all?}` exact search-and-replace (old must match once; scope with sid when markup repeats); ' +
-      '`replace_element {sid, html}` swap the whole element; `set_inner_html {sid, html}`; `set_text {sid, text}` (text is escaped for you); ' +
-      '`insert_html {sid, position: before|after|prepend|append, html}`; `remove {sid}`; `move {sid, position: before|after, ref_sid}`; ' +
-      '`set_attr {sid, name, value|null}`; `set_style {sid, styles: {prop: value|null}}` merges inline style. ' +
-      'Prefer sid-addressed ops for single elements and str_replace for scattered text or CSS/JS edits. Keep unrelated markup, indentation and attribute order untouched. ' +
-      'To place an attached image, write `attachment://<file name>` (the exact name from the attachment list) wherever a src/url value goes — set_attr value, an <img src> inside html, or a CSS url(); the app substitutes the real file itself. Never type base64 or data: URLs into ops, and never ask the user to paste base64.',
+      'Apply a batch of edits to HTML source atomically (all validated; all or none). Ops: str_replace {old,new,sid?,replace_all?} (old matches once), replace_element/set_inner_html/set_text/insert_html/remove/move/set_attr/set_style. Prefer sid ops for elements and str_replace for scattered text/CSS/JS; keep unrelated markup, indentation and attribute order untouched. Attached image: write attachment://<file name> wherever a src/url goes; app substitutes it; never base64/data URLs.',
     inputSchema: {
       type: 'object',
       required: ['ops'],
@@ -356,7 +350,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'ask_clarification',
     description:
-      '[Before creating a new page] Show a questionnaire card so the user makes the key choices (audience, scenario, tone, focus, length). Ask 2–4 questions that are real trade-offs for THIS topic, ≤5 options each; the card adds "decide for me" and a free-text option itself. Skip it when the request already answers these. Wait for the answers, then call plan_page. Do not repeat the questions in your reply.',
+      '[Before creating a new page] Questionnaire card: 2–4 real trade-offs for THIS topic (audience/scenario/tone/focus/length), ≤5 options each; skip if the request answers them; wait for answers, then call plan_page. Don\'t repeat questions in the reply.',
     inputSchema: {
       type: 'object',
       required: ['questions'],
@@ -383,7 +377,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'plan_page',
     description:
-      '[Always before generating a new page or a full redesign, and when the user asks to restyle or "extract the brief" of an existing page] The system drafts the brief from this conversation (it reads the questionnaire answers, web_search findings, attachments and the page) and shows it to the user as style tiles with editable fields; pass only the mode and short notes. With mode "new" or "redesign" the confirmed brief is written into a page by the system right away (you do not write HTML yourself). Do not describe the brief in your reply.',
+      '[Before generating a new page/full redesign, restyle or "extract brief"] System drafts the brief from this conversation and shows style tiles; pass mode + short notes. "new"/"redesign" writes the page after confirm (you never write full HTML); "restyle" updates --brief-* after; "extract" only pins the brief. Don\'t describe the brief in the reply.',
     inputSchema: {
       type: 'object',
       required: ['mode'],
@@ -405,7 +399,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'write_document',
     description:
-      '[Content-first documents only: the user wants text written (article, guide, memo, announcement), not a designed page] Hands a plan to the system document writer, which writes the whole document as a clean single-column page. Give the title, a plan (outline, key points, length, voice) and the reference material in context. Everything else — new designed pages and full redesigns — goes through plan_page; single edits use apply_ops.',
+      '[Content-first text documents only (article, guide, memo, announcement), not designed pages] System writer builds a clean single-column page: pass title, plan (outline/key points/length/voice) and context material. Designed pages use plan_page; edits use apply_ops.',
     inputSchema: {
       type: 'object',
       required: ['plan'],
@@ -425,7 +419,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'search_images',
     description:
-      'Search the web for images. Returns a list of image URLs with titles and sizes; after picking one, place it with apply_ops (an <img> whose src is the imageUrl). For illustration/diagram-style art that search cannot find, or when the user asks you to generate/draw a picture, use generate_image instead.',
+      'Search the web for images (URLs/titles/sizes); place one via apply_ops <img src=imageUrl>. For generated illustrations use generate_image.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -438,7 +432,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'generate_image',
     description:
-      'Generate an illustration with AI from a text prompt and insert it into the page (after the selected element, else at the end of <body>). For illustration/diagram-style art that search_images cannot find, or when the user asks to generate/draw a picture.',
+      'Generate an AI illustration and insert it into the page (after selected element or end of <body>).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -687,9 +681,12 @@ async function executeImageSearch(call: AgentToolCall): Promise<ToolExecution> {
 
 /** hidden from the tool list while no image provider is reachable (see createHtmlSkill) */
 export const IMAGE_GEN_OFF_NOTE =
-  '\n\nNote: generate_image is currently unavailable (no image provider: signed out of Genspark or cloud tools off, and no media API key in Settings). Do not call or promise it; use search_images for imagery.'
+  '\n\nNote: generate_image is currently unavailable (no image provider: signed out of EasyOffice or cloud tools off, and no media API key in Settings). Do not call or promise it; use search_images for imagery.'
 
-export function createHtmlSkillCore(access: HtmlDocAccess): {
+export function createHtmlSkillCore(
+  access: HtmlDocAccess,
+  guideState?: { loadedGuides?: Set<string> },
+): {
   buildContext(): string
   executeTool(call: AgentToolCall, signal?: AbortSignal): ToolExecution | Promise<ToolExecution>
 } {
@@ -861,6 +858,10 @@ export function createHtmlSkillCore(access: HtmlDocAccess): {
             return { output: 'guides must be a non-empty array of guide names', isError: true, summary: 'load guide' }
           const loaded = loadHtmlGuides(raw)
           if (!loaded.ok) return { output: loaded.error, isError: true, summary: 'load guide' }
+          if (guideState) {
+            guideState.loadedGuides ??= new Set()
+            for (const name of raw) guideState.loadedGuides.add(name)
+          }
           return { output: loaded.content, summary: `load ${raw.join(', ')}` }
         }
         case 'get_outline': {
@@ -1176,8 +1177,10 @@ export function createHtmlSkill(
   imageGenAvailable?: () => boolean,
   /** optional per-turn dynamic context (e.g. redaction placeholder instruction) */
   extraContext?: () => string,
+  /** per-conversation guide state shared with the tool executor */
+  guideState?: { loadedGuides?: Set<string> },
 ): AgentSkill {
-  const core = createHtmlSkillCore(access)
+  const core = createHtmlSkillCore(access, guideState)
   return {
     id: 'html',
     get systemPrompt() {

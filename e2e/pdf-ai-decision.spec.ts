@@ -86,7 +86,7 @@ test('PDF pre-route executes rotate-all without the main LLM', async () => {
   const { launched, pdf, composer } = await launchWithDecision(false)
   try {
     await stubDecision(launched.app)
-    await composer.fill('把所有页面旋转90度')
+    await composer.fill('如何把所有页面旋转90度？')
     await composer.press('Enter')
     await expect(pdf.locator('.ai-chat')).toContainText('已执行', { timeout: 20_000 })
     const result = await launched.app.evaluate(() => {
@@ -105,7 +105,7 @@ test('PDF pre-route shadow records the route and leaves the request to the main 
   const { launched, pdf, composer } = await launchWithDecision(true)
   try {
     await stubDecision(launched.app)
-    await composer.fill('把所有页面旋转90度')
+    await composer.fill('如何把所有页面旋转90度？')
     await composer.press('Enter')
     await expect(pdf.locator('.ai-chat')).toContainText('LLM_OK', { timeout: 30_000 })
     await expect(pdf.locator('.ai-chat')).not.toContainText('已执行')
@@ -117,5 +117,24 @@ test('PDF pre-route shadow records the route and leaves the request to the main 
     expect(result.shadow).toEqual([true])
   } finally {
     await closeAndSaveVideo(launched, 'pdf-ai-shadow')
+  }
+})
+
+test('PDF quick command rotates all pages without decision or main LLM', async () => {
+  test.setTimeout(120_000)
+  const { launched, pdf, composer } = await launchWithDecision(false)
+  try {
+    await stubDecision(launched.app)
+    await composer.fill('把所有页面旋转90度')
+    await composer.press('Enter')
+    await expect(pdf.locator('.ai-chat')).toContainText('已执行', { timeout: 20_000 })
+    const result = await launched.app.evaluate(() => {
+      const g = globalThis as unknown as { __aiCalls: number; __routeCalls: unknown[] }
+      return { ai: g.__aiCalls, routes: g.__routeCalls }
+    })
+    expect(result.ai).toBe(0)
+    expect(result.routes.length).toBe(0)
+  } finally {
+    await closeAndSaveVideo(launched, 'pdf-ai-quick')
   }
 })

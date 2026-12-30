@@ -7,6 +7,8 @@ import {
   type RuntimeFetchProgress,
 } from './local-models-api'
 import { ImageModelManager } from './ImageModelManager'
+import { ImageTestDialog } from './ImageTestDialog'
+import { InstallRequirementDialog } from './InstallRequirementDialog'
 import { LanModelsControl } from './LanModelsControls'
 import { llmLabels } from './llm-labels'
 import type {
@@ -209,9 +211,9 @@ function ImageApiPane({ t }: { t: TFunc }) {
           />
         </div>
         <div className="set-field-desc set-ai-note">
-          {meta.id === 'genspark' ? t('setAiMediaGensparkHint') : meta.description}
+          {meta.id === 'easyoffice' ? t('setAiMediaEasyOfficeHint') : meta.description}
         </div>
-        {meta.id !== 'genspark' && (
+        {meta.id !== 'easyoffice' && (
           <>
             <div className="set-field">
               <div className="set-field-text">
@@ -298,8 +300,10 @@ function ImageApiPane({ t }: { t: TFunc }) {
 function LocalImagePane({ t }: { t: TFunc }): React.JSX.Element {
   const labels = llmLabels(document.documentElement.lang)
   const [status, setStatus] = useState<ImageRuntimeStatus | null>(null)
-  const [busy, setBusy] = useState<'probe' | 'start' | 'stop' | 'runtime' | null>(null)
+  const [busy, setBusy] = useState<'start' | 'stop' | 'runtime' | 'runtime-cuda' | null>(null)
+  const [testOpen, setTestOpen] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [requirement, setRequirement] = useState<string | null>(null)
   const [runtimeProgress, setRuntimeProgress] = useState<RuntimeFetchProgress | null>(null)
   const [models, setModels] = useState<ImageModelState[]>([])
   const [defaultModel, setDefaultModel] = useState('')
@@ -339,23 +343,25 @@ function LocalImagePane({ t }: { t: TFunc }): React.JSX.Element {
     }
   }, [])
 
-  const act = async (kind: 'probe' | 'start' | 'stop' | 'runtime'): Promise<void> => {
+  const act = async (kind: 'start' | 'stop' | 'runtime' | 'runtime-cuda'): Promise<void> => {
     const bridge = localModelsApi()
     if (!bridge) return
     setBusy(kind)
     setNotice(null)
     try {
       const next =
-        kind === 'probe'
-          ? await bridge.imageRuntimeProbe()
-          : kind === 'start'
-            ? await bridge.startImageRuntime(selectedDefaultModel || undefined)
-            : kind === 'stop'
-              ? await bridge.stopImageRuntime()
-              : await bridge.fetchImageRuntime()
+        kind === 'start'
+          ? await bridge.startImageRuntime(selectedDefaultModel || undefined)
+          : kind === 'stop'
+            ? await bridge.stopImageRuntime()
+            : kind === 'runtime'
+              ? await bridge.fetchImageRuntime()
+              : await bridge.fetchImageRuntime('cuda')
       setStatus(next)
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : String(error))
+      const message = error instanceof Error ? error.message : String(error)
+      setNotice(message)
+      if (kind !== 'stop') setRequirement(message)
       await load()
     } finally {
       setBusy(null)
@@ -404,7 +410,7 @@ function LocalImagePane({ t }: { t: TFunc }): React.JSX.Element {
   const backendText = status
     ? status.backend === 'cpu'
       ? labels.cpu
-      : `Vulkan${status.gpuDevice ? ` · ${status.gpuDevice}` : ''}`
+      : `${status.backend === 'cuda' ? 'CUDA' : 'Vulkan'}${status.gpuDevice ? ` · ${status.gpuDevice}` : ''}`
     : '—'
   const runtimeBusy =
     runtimeProgress !== null &&
@@ -424,9 +430,9 @@ function LocalImagePane({ t }: { t: TFunc }): React.JSX.Element {
             type="button"
             className="set-llm-btn set-llm-nowrap"
             disabled={busy !== null}
-            onClick={() => void act('probe')}
+            onClick={() => setTestOpen(true)}
           >
-            {busy === 'probe' ? labels.probing : labels.detect}
+            测试
           </button>
           {status?.running ? (
             <button
@@ -471,6 +477,18 @@ function LocalImagePane({ t }: { t: TFunc }): React.JSX.Element {
               {busy === 'runtime' ? labels.probing : t('imageRuntimeDownload')}
             </button>
           )}
+          {status?.canDownloadCuda && !status.cudaInstalled && (
+            <button
+              type="button"
+              className="set-llm-btn primary set-llm-nowrap"
+              disabled={busy !== null || runtimeBusy}
+              onClick={() => void act('runtime-cuda')}
+            >
+              {busy === 'runtime-cuda'
+                ? labels.probing
+                : `下载 CUDA 运行时（约 ${(status.cudaSizeBytes / 1024 ** 3).toFixed(1)} GB）`}
+            </button>
+          )}
         </div>
         {runtimeBusy && runtimeProgress && (
           <p className="set-llm-note">
@@ -494,7 +512,11 @@ function LocalImagePane({ t }: { t: TFunc }): React.JSX.Element {
               </div>
               <span className="set-llm-rowactions" />
               <span className="set-llm-rowsize">
-                {status.backend === 'cpu' ? labels.cpu : 'Vulkan'}
+                {status.backend === 'cpu'
+                  ? labels.cpu
+                  : status.backend === 'cuda'
+                    ? 'CUDA'
+                    : 'Vulkan'}
               </span>
             </li>
             <li className="set-llm-rowitem">
@@ -530,12 +552,9 @@ function LocalImagePane({ t }: { t: TFunc }): React.JSX.Element {
           <h3>{t('lmKindImage' as never)}</h3>
         </div>
         <div className="set-llm-row">
-          <span className="set-llm-rowname" style={{ minWidth: 96 }}>
-            {labels.imageDefaultModel}
-          </span>
+          <span className="set-llm-rowname">{labels.imageDefaultModel}</span>
           <select
             className="set-llm-select"
-            style={{ flex: 1, minWidth: 0 }}
             aria-label={labels.imageDefaultModel}
             value={selectedDefaultModel}
             disabled={savingSetting !== null}
@@ -570,6 +589,19 @@ function LocalImagePane({ t }: { t: TFunc }): React.JSX.Element {
         <LanModelsControl kind="image" mode="share" />
         <ImageModelManager t={t} onModelsChanged={() => void load()} />
       </section>
+      {testOpen && (
+        <ImageTestDialog
+          models={models}
+          defaultModel={selectedDefaultModel}
+          onClose={() => {
+            setTestOpen(false)
+            void load()
+          }}
+        />
+      )}
+      {requirement && (
+        <InstallRequirementDialog error={requirement} onClose={() => setRequirement(null)} />
+      )}
     </div>
   )
 }

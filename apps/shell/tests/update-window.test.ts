@@ -185,4 +185,19 @@ describe('update window — settings-facing surface', () => {
     mod.showUpdateWindow(parent, s, actions())
     expect(mod.currentUpdateUiState()).toBe(s)
   })
+
+  it('keeps real actions for Settings → About after a quiet background state', async () => {
+    const mod = await loadModule()
+    const act = actions()
+    mod.setUpdateParentWindow(() => parent)
+    // quiet path: state exists but no update window was ever opened
+    mod.setUpdateStateQuietly(state('available'), act)
+    expect(handlers.get('update:open-for-update')!()).toBe(true)
+    expect(act.onDownload).toHaveBeenCalledTimes(1)
+    // a downloaded quiet state: Install reaches the updater instead of the dummy
+    const act2 = actions()
+    mod.setUpdateStateQuietly(state('downloaded'), act2)
+    handlers.get('update:install')!()
+    expect(act2.onInstall).toHaveBeenCalledTimes(1)
+  })
 })

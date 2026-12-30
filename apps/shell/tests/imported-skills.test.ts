@@ -103,6 +103,15 @@ describe('usableSkills', () => {
     cleanup()
   })
 
+
+  it('reports referenced tools that cannot run in EasyOffice', async () => {
+    const { save, cleanup } = scaffold({
+      'video-skill': SKILL('video-skill', 'Generate a video', 'Call comfy_generate_video, then todo_write to track.'),
+    })
+    const [skill] = await usableSkills(save)
+    expect(skill.unavailableTools).toEqual(['comfy_generate_video'])
+    cleanup()
+  })
   it('skips a directory with no SKILL.md and one whose frontmatter is unusable', async () => {
     const { save, cleanup } = scaffold({ good: SKILL('good', 'Convert pdf to html') })
     mkdirSync(join(save, 'skills', 'empty'), { recursive: true })

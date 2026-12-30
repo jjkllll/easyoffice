@@ -230,4 +230,36 @@ describe('AiPanel agent run lifecycle (slides)', () => {
       { base64: 'AAAA', mime: 'image/png' },
     ])
   })
+
+  it('blocks a second run triggered while the history batch start is still pending', async () => {
+    let release!: (ok: boolean) => void
+    const pending = new Promise<boolean>((resolve) => {
+      release = resolve
+    })
+    const api = (window as unknown as { slidesApi: { beginHistoryBatch: unknown } }).slidesApi
+    api.beginHistoryBatch = vi.fn(() => pending)
+    const { root } = mount(
+      createElement(
+        AiPanel,
+        panelProps({ preset: { text: 'first', nonce: 1, autoRun: true } }),
+      ),
+    )
+    for (let i = 0; i < 6; i++) await flushEffects()
+    await act(async () => {
+      root.render(
+        createElement(
+          AiPanel,
+          panelProps({ preset: { text: 'second', nonce: 2, autoRun: true } }),
+        ),
+      )
+    })
+    await flushEffects()
+    await act(async () => {
+      release(true)
+      await pending
+      await Promise.resolve()
+    })
+    await flushEffects()
+    expect(agentHarness.run).toHaveBeenCalledTimes(1)
+  })
 })

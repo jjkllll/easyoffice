@@ -123,7 +123,7 @@ export const vi = {
   aiNetworkError:
     'Sự cố mạng: không thể kết nối tới dịch vụ AI. Kiểm tra kết nối của bạn và thử lại',
   aiCreditsExhausted:
-    'Điểm tín dụng EasyOffice của bạn đã hết. Truy cập genspark.ai/pricing để nạp thêm rồi thử lại',
+    'Điểm tín dụng EasyOffice của bạn đã hết. Truy cập easyoffice.top/pricing để nạp thêm rồi thử lại',
   aiSumReadAttachment: 'Đọc tệp đính kèm',
   aiSumImageAttachment: 'Hình ảnh đính kèm {name}',
   aiSumRead: 'Đọc {name}',
@@ -212,4 +212,16 @@ export const vi = {
   aiMindMapToggleLayout: 'Đổi bố cục',
   aiMindMapLayoutTopDown: 'Chuyển sang bố cục từ trên xuống dưới',
   aiMindMapLayoutLeftRight: 'Chuyển sang bố cục từ trái sang phải',
+  aiMeetingBtn: 'Meeting minutes',
+  aiMeetingTranscribing: 'Transcribing the recording locally…',
+  aiMeetingTranscribeFailed: 'Audio transcription failed; check the voice input model/settings',
+  aiMeetingOrganizing: 'Organising the minutes in chunks…',
+  aiMeetingDone: 'Minutes inserted into the current document',
+  aiMeetingDateLabel: 'Date',
+  aiMeetingAttendeesLabel: 'Attendees',
+  aiMeetingSpeakersLabel: 'Speakers',
+  aiMeetingTopics: 'Topics and discussion',
+  aiMeetingDecisions: 'Decisions',
+  aiMeetingActions: 'Action items',
+  aiMeetingUncertainties: 'Open items',
 } satisfies Record<keyof typeof zh, string>

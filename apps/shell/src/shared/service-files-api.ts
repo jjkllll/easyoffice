@@ -6,6 +6,8 @@ export type ServiceStorageUsage = {
   /** 存储地址展示：云存储（实际在腾讯云 COS 私有桶） */
   storageLabel: '云存储'
   cosConfigured: boolean
+  /** 功能管理「云文档」开关 */
+  cloudFilesEnabled?: boolean
 }
 
 export type ServiceFileItem = {

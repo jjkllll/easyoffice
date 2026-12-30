@@ -78,7 +78,7 @@ describe('media settings', () => {
     const defaults = defaultAiSettings()
     expect(defaults.media?.imageProvider).toBe('openai')
     const resolved = resolveAiSettings(
-      { provider: 'genspark', providers: defaults.providers },
+      { provider: 'easyoffice', providers: defaults.providers },
       defaultAiSettings(),
     )
     expect(resolved.media).toEqual(defaultAiMediaSettings())
@@ -233,6 +233,16 @@ describe('sniffImageMime', () => {
     expect(sniffImageMime(PNG)).toBe('image/png')
     expect(sniffImageMime(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0]))).toBe('image/jpeg')
     expect(sniffImageMime(new Uint8Array([1, 2, 3]), 'image/webp')).toBe('image/webp')
+    expect(
+      sniffImageMime(new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>')),
+    ).toBe('image/svg+xml')
+    expect(
+      sniffImageMime(
+        new TextEncoder().encode(
+          '<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        ),
+      ),
+    ).toBe('image/svg+xml')
   })
 })
 
@@ -262,6 +272,33 @@ describe('generateImageWithProvider', () => {
       prompt: 'a cat',
       n: 1,
       size: '1536x1024',
+    })
+  })
+
+  it('calls the EasyOffice server image endpoint with the display name and decodes returned b64', async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({ images: [{ b64: PNG_B64, mime: 'image/png' }] }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const out = await generateImageWithProvider(
+      'server',
+      {
+        apiKey: 'session-token',
+        baseUrl: 'https://api.easyoffice.top/',
+        imageModel: '我的图片模型',
+        analysisModel: '',
+      },
+      { prompt: 'a cat', aspectRatio: '1:1', size: '1024x1024' },
+    )
+    expect(out.mime).toBe('image/png')
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('https://api.easyoffice.top/api/ai/images/generate')
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer session-token')
+    expect(JSON.parse(init.body as string)).toMatchObject({
+      model: '我的图片模型',
+      prompt: 'a cat',
+      count: 1,
+      size: '1024x1024',
     })
   })
 
@@ -343,7 +380,7 @@ describe('generateImageWithProvider', () => {
     const out = await generateImageWithProvider(
       'gemini',
       { apiKey: 'AIza', imageModel: 'gemini-3.1-flash-image', analysisModel: '' },
-      { prompt: 'a dog', aspectRatio: '9:16' },
+      { prompt: 'a dog', aspectRatio: '9:16', imageSize: '2K' },
     )
     expect(out.mime).toBe('image/png')
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
@@ -354,7 +391,7 @@ describe('generateImageWithProvider', () => {
     const body = JSON.parse(init.body as string)
     expect(body.generationConfig).toEqual({
       responseModalities: ['TEXT', 'IMAGE'],
-      imageConfig: { aspectRatio: '9:16' },
+      imageConfig: { aspectRatio: '9:16', imageSize: '2K' },
     })
   })
 

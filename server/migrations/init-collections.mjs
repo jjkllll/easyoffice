@@ -97,6 +97,10 @@ const TABLES = {
   orders: [
     { name: 'userId_createdAt', expr: "(data->>'userId'), (data->>'createdAt')" },
     { name: 'status', expr: "(data->>'status')" },
+    { name: 'transactionId_unique', expr: "(data->>'transactionId')", unique: true },
+  ],
+  adjustments: [
+    { name: 'accountId_createdAt', expr: "(data->>'accountId'), (data->>'createdAt')" },
   ],
   ledger: [
     {
@@ -111,12 +115,31 @@ const TABLES = {
     { name: 'userId_ts', expr: "(data->>'userId'), (data->>'ts')" },
     { name: 'deviceId_ts', expr: "(data->>'deviceId'), (data->>'ts')" },
     { name: 'status', expr: "(data->>'status')" },
+    {
+      name: 'billingStatus_holdExpiresAt',
+      expr: "(data->>'billingStatus'), (data->>'holdExpiresAt')",
+    },
+  ],
+  image_jobs: [
+    { name: 'userId', expr: "(data->>'userId')" },
+    { name: 'createdAt', expr: "(data->>'createdAt')" },
+    { name: 'status', expr: "(data->>'status')" },
   ],
   prices: [{ name: 'active', expr: "(data->>'active')" }],
   quota_daily: [],
   files: [
     { name: 'userId', expr: "(data->>'userId')" },
     { name: 'createdAt', expr: "(data->>'createdAt')" },
+  ],
+  // workgroups: scanned in memory (small count); no indexed lookup needed yet
+  groups: [],
+  contacts: [{ name: 'userId', expr: "(data->>'userId')" }],
+  contact_requests: [{ name: 'toUserId', expr: "(data->>'toUserId')" }],
+  llm_shares: [{ name: 'ownerId', expr: "(data->>'ownerId')" }],
+  feedback: [
+    { name: 'createdAt', expr: "(data->>'createdAt')" },
+    { name: 'status', expr: "(data->>'status')" },
+    { name: 'deviceId', expr: "(data->>'deviceId')" },
   ],
 }
 

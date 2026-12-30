@@ -1,7 +1,7 @@
 import type { AgentSkill } from '@easyoffice/agent-core'
 import { ATTACHMENTS_GUIDE } from '@easyoffice/agent-core'
 import type { AttachmentMeta } from '../../shared/desktop-api'
-import { ATTACHMENT_IMAGE_EXTS } from '../../shared/desktop-api'
+import { ATTACHMENT_AUDIO_EXTS, ATTACHMENT_IMAGE_EXTS } from '../../shared/desktop-api'
 import { t } from '../i18n/locale'
 
 /**
@@ -19,7 +19,10 @@ function formatSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)}MB`
 }
 
-export function createFilesSkill(getAttachments: () => readonly AttachmentMeta[]): AgentSkill {
+export function createFilesSkill(
+  getAttachments: () => readonly AttachmentMeta[],
+  mediaAvailable: () => boolean = () => true,
+): AgentSkill {
   return {
     id: 'files',
     // Attachment guidance travels with the per-turn list when files exist, not in system.
@@ -46,7 +49,27 @@ export function createFilesSkill(getAttachments: () => readonly AttachmentMeta[]
       const list = getAttachments()
       if (list.length === 0) return ''
       const lines = list.map((a, i) => `${i} | ${a.name} | .${a.ext} | ${formatSize(a.sizeBytes)}`)
-      return `${ATTACHMENTS_GUIDE}\n\nAttachment list (index | file name | type | size):\n${lines.join('\n')}`
+      const audioIndexes = list.flatMap((a, i) => (ATTACHMENT_AUDIO_EXTS.has(a.ext) ? [i] : []))
+      const imageIndexes = list.flatMap((a, i) => (ATTACHMENT_IMAGE_EXTS.has(a.ext) ? [i] : []))
+      const notes: string[] = []
+      if (audioIndexes.length > 0) {
+        notes.push(
+          mediaAvailable()
+            ? `- Audio attachments (indexes ${audioIndexes.join(', ')}) are not sent inline. For meeting recordings, tell the user to use the 会议纪要 button: it transcribes locally into a transcript text attachment, avoiding extra media-API cost. Use analyze_media only when the user explicitly asks to analyze the audio with the media provider; never guess what a recording says.`
+            : `- Audio attachments (indexes ${audioIndexes.join(', ')}) are not sent inline. Tell the user to use the 会议纪要 button so the recording is transcribed locally into a transcript attachment (configure the local voice model or transcription endpoint in Settings if needed); never guess what a recording says.`,
+        )
+      }
+      if (imageIndexes.length > 0) {
+        notes.push(
+          mediaAvailable()
+            ? `- Image attachments (indexes ${imageIndexes.join(', ')}) are already visible in the message. Read them directly — do not call analyze_media for the same attached image (that would pay for the image twice). Use analyze_media only for an image that is not inline here or when the user explicitly asks for a separate media model. For table/chart/handwriting/drawing extraction, read the image, then write rows with propose_operations; never invent values and flag uncertain cells.`
+            : `- Image attachments (indexes ${imageIndexes.join(', ')}) are already visible in the message. Read them directly for table/chart/handwriting/drawing extraction, then write rows with propose_operations; never invent values and flag uncertain cells.`,
+        )
+      }
+      notes.push(
+        '- For extracting, cleaning or organising data from an image, OCR result, attachment or meeting transcript, call load_guide(["recognition"]) first, then write with propose_operations and verify by reading the range back.',
+      )
+      return [ATTACHMENTS_GUIDE, ...notes, `Attachment list (index | file name | type | size):\n${lines.join('\n')}`].join('\n\n')
     },
     executeTool: async (call) => {
       if (call.name !== 'read_attachment') {
@@ -69,6 +92,13 @@ export function createFilesSkill(getAttachments: () => readonly AttachmentMeta[]
           output: `${att.name} is an image attachment, already sent as an image with the user message — just look at the image in the message; no text to read.`,
           mutated: false,
           summary: t('aiToolImageAttachment', { name: att.name }),
+        }
+      }
+      if (ATTACHMENT_AUDIO_EXTS.has(att.ext)) {
+        return {
+          output: `${att.name} is an audio attachment and is not sent inline. Tell the user to use the 会议纪要 button (local transcription into a transcript attachment) or configure a local voice model; never guess what the recording says.`,
+          mutated: false,
+          summary: att.name,
         }
       }
       const offset = Math.max(0, Number(call.input.offset) || 0)

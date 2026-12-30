@@ -23,7 +23,13 @@ body {
   padding: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
   font-size: 15px;
   line-height: 1.65;
 }
@@ -135,7 +141,10 @@ code {
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, transform 0.15s;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    transform 0.15s;
 }
 
 .btn.small {
@@ -415,8 +424,7 @@ code {
   padding: 32px 20px;
   text-align: center;
   background:
-    radial-gradient(420px 220px at 50% 30%, rgba(37, 99, 235, 0.1), transparent 70%),
-    #f8fafd;
+    radial-gradient(420px 220px at 50% 30%, rgba(37, 99, 235, 0.1), transparent 70%), #f8fafd;
 }
 
 .video-placeholder p {
@@ -452,6 +460,53 @@ code {
   border: 0;
 }
 
+.video-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.video-item + .video-item {
+  border-top: 1px solid var(--border);
+}
+
+.video-name {
+  margin: 0;
+  padding: 14px 18px;
+  font-size: 15px;
+}
+
+.download-list {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.download-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #f8fafd;
+  font-size: 13px;
+}
+
+.download-name {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.download-list a {
+  color: var(--primary);
+  word-break: break-all;
+  text-decoration: underline;
+}
+
 /* ---------- 页脚 ---------- */
 
 .footer {
@@ -479,8 +534,28 @@ code {
   text-align: right;
 }
 
+.footer-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px !important;
+  font-size: 13px;
+}
+
+.footer-links a {
+  color: var(--primary);
+}
+
+.footer-links a:hover {
+  text-decoration: underline;
+}
+
 @media (max-width: 760px) {
   .nav-links {
+    display: none;
+  }
+
+  .nav-actions .nav-github {
     display: none;
   }
 

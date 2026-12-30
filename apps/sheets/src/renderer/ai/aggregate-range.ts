@@ -13,7 +13,8 @@ import {
 import type { CellScalar } from '@easyoffice/xlsx-gateway/domain/workbook.types'
 import { isSheetRemoved, journalEntriesInRange } from '../edit-journal'
 import { createRangeAggregator, type RangeAggregate } from './aggregate'
-import { redactionsOf, type WorkbookReadContext } from './workbook-readers'
+import { readCells, redactionsOf, type WorkbookReadContext } from './workbook-readers'
+import { modelCellValue } from '../univer-sync'
 import { countWithheldIn } from './redact'
 
 interface ConstantFill {
@@ -243,6 +244,8 @@ export interface AggregateRangeOptions {
    * read from the per-batch row properties so never-loaded windows count too.
    */
   skipFileHiddenRows?: boolean
+  /** sheet-level visibility (manual hide or the live AutoFilter) */
+  isRowVisible?: (row: number) => boolean
 }
 
 export async function aggregateWorkbookRange(
@@ -271,6 +274,12 @@ export async function aggregateWorkbookRange(
     }
     const worksheet = workbook?.getSheetBySheetId(sheet.id)
     const redactions = redactionsOf(ctx)
+    const hiddenRows = new Set<number>()
+    if (options.isRowVisible) {
+      for (let row = bounds.startRow; row <= bounds.endRow; row += 1) {
+        if (!options.isRowVisible(row)) hiddenRows.add(row)
+      }
+    }
     let counted = 0
     for (const [address, cell] of Object.entries(sheet.cells)) {
       const position = parseAddress(address)
@@ -282,6 +291,7 @@ export async function aggregateWorkbookRange(
       ) {
         continue
       }
+      if (hiddenRows.has(position.row)) continue
       if (redactions.labelAt(sheet.id, position.row, position.column) !== null) {
         // Counted, never summed: see addWithheld in ./aggregate.
         aggregator.addWithheld(1)
@@ -301,7 +311,11 @@ export async function aggregateWorkbookRange(
       aggregator.add(value)
       counted += 1
     }
-    aggregator.addEmpty(rangeCellCount(bounds) - counted)
+    aggregator.addEmpty(
+      rangeCellCount(bounds) -
+        hiddenRows.size * (bounds.endColumn - bounds.startColumn + 1) -
+        counted,
+    )
     return { ok: true, aggregate: aggregator.finish(50) }
   }
   const sheetId = sheetIdArg ?? activeSheetId
@@ -312,11 +326,24 @@ export async function aggregateWorkbookRange(
   }
   const sheetMeta = state.file.sheets.find((candidate) => candidate.id === sheetId)
   if (!sheetMeta) {
-    return {
-      ok: false,
-      error:
-        'aggregate_range only works on sheets that came with the file — read sheets added this session with read_range.',
-    }
+    // Session-added sheets live fully in Univer: scan them through the same
+    // row reader the query tool uses instead of refusing to aggregate.
+    const aggregate = createRangeAggregator()
+    const scanned = await scanWorkbookRange(
+      ctx,
+      sheetId,
+      bounds,
+      { ...(options.isRowVisible ? { isRowVisible: options.isRowVisible } : {}) },
+      (row) => {
+        if (row.hidden && (options.skipFileHiddenRows || options.isRowVisible)) return
+        for (const value of row.values) {
+          if (value === undefined) aggregate.addWithheld(1)
+          else aggregate.add(value)
+        }
+      },
+    )
+    if (!scanned.ok) return scanned
+    return { ok: true, aggregate: aggregate.finish(50) }
   }
   if ((state.editJournal.structuralOps.get(sheetId) ?? []).length > 0) {
     return {
@@ -396,6 +423,7 @@ export async function aggregateWorkbookRange(
       // rows still needs the batch's row properties, so that mode reads anyway.
       if (
         !options.skipFileHiddenRows &&
+        !options.isRowVisible &&
         filledAreaInRange(fillBands, batchBounds) === rangeCellCount(batchBounds)
       )
         continue
@@ -418,9 +446,17 @@ export async function aggregateWorkbookRange(
           error: 'The range is still being indexed — retry after workbook indexing completes.',
         }
       }
-      if (options.skipFileHiddenRows) {
-        for (const row of result.rows ?? []) {
-          if (row.hidden && row.row >= startRow && row.row <= endRow) hiddenRows.add(row.row)
+      if (options.skipFileHiddenRows || options.isRowVisible) {
+        const fileHidden = new Set<number>()
+        if (options.skipFileHiddenRows) {
+          for (const row of result.rows ?? []) {
+            if (row.hidden && row.row >= startRow && row.row <= endRow) fileHidden.add(row.row)
+          }
+        }
+        for (let row = startRow; row <= endRow; row += 1) {
+          if (fileHidden.has(row) || (options.isRowVisible && !options.isRowVisible(row))) {
+            hiddenRows.add(row)
+          }
         }
       }
       for (const cell of result.cells) {
@@ -496,4 +532,257 @@ export async function aggregateWorkbookRange(
   const hiddenCells = hiddenRows.size * (clamped.endColumn - clamped.startColumn + 1)
   aggregator.addEmpty(rangeCellCount(clamped) - hiddenCells - counted)
   return { ok: true, aggregate: aggregator.finish(50) }
+}
+
+export interface ScannedRangeRow {
+  readonly row: number
+  /** One value per requested column; undefined marks a withheld cell. */
+  readonly values: readonly (CellScalar | undefined)[]
+  readonly hidden: boolean
+}
+
+export interface ScannedRangeStats {
+  readonly hiddenRows: number
+  readonly withheldCells: number
+  readonly clamped: RangeBounds
+}
+
+/**
+ * Row-oriented read of a rectangular range for deterministic table queries.
+ * Mirrors aggregateWorkbookRange's sources (sidecar batches, edit journal,
+ * constant fills, formula read-back, redactions and hidden rows) but streams
+ * rows instead of collapsing them into statistics. Session-added sheets are
+ * read through the live Univer model, so they are analysable before saving.
+ */
+export async function scanWorkbookRange(
+  ctx: WorkbookReadContext,
+  sheetIdArg: string | undefined,
+  bounds: RangeBounds,
+  options: { isRowVisible?: (row: number) => boolean },
+  visit: (row: ScannedRangeRow) => void,
+): Promise<{ ok: true; stats: ScannedRangeStats } | { ok: false; error: string }> {
+  const state = ctx.lazyWorkbookRef.current
+  const workbook = ctx.univerRef.current?.univerAPI.getActiveWorkbook()
+  const activeSheetId = workbook?.getActiveSheet()?.getSheetId()
+  const redactions = redactionsOf(ctx)
+  const width = bounds.endColumn - bounds.startColumn + 1
+  let hiddenRows = 0
+  let withheldCells = 0
+
+  if (!state) {
+    // Demo / in-memory workbook: the snapshot holds every cell.
+    const snapshot = ctx.adapterRef.current.getSnapshot()
+    const sheet = sheetIdArg
+      ? snapshot.sheets.find((candidate) => candidate.id === sheetIdArg)
+      : (snapshot.sheets.find((candidate) => candidate.id === activeSheetId) ?? snapshot.sheets[0])
+    if (!sheet) {
+      return {
+        ok: false,
+        error: sheetIdArg ? `Unknown sheet: ${sheetIdArg}` : 'No workbook is open.',
+      }
+    }
+    const worksheet = workbook?.getSheetBySheetId(sheet.id)
+    for (let row = bounds.startRow; row <= bounds.endRow; row += 1) {
+      const hidden = options.isRowVisible ? !options.isRowVisible(row) : false
+      if (hidden) hiddenRows += 1
+      const values: Array<CellScalar | undefined> = []
+      for (let column = bounds.startColumn; column <= bounds.endColumn; column += 1) {
+        if (redactions.labelAt(sheet.id, row, column) !== null) {
+          values.push(undefined)
+          withheldCells += 1
+          continue
+        }
+        const address = formatAddress(row, column)
+        const cell = sheet.cells[address]
+        let value: CellScalar = cell?.value ?? null
+        if (cell?.formula && value === null && worksheet) {
+          try {
+            value = (worksheet.getRange(address).getValue() as CellScalar) ?? null
+          } catch {
+            /* fail-open */
+          }
+        }
+        values.push(value)
+      }
+      visit({ row, values, hidden })
+    }
+    return { ok: true, stats: { hiddenRows, withheldCells, clamped: bounds } }
+  }
+
+  const sheetId = sheetIdArg ?? activeSheetId
+  if (!sheetId) return { ok: false, error: 'No workbook is open.' }
+  if (isSheetRemoved(state.editJournal, sheetId)) {
+    return { ok: false, error: `Unknown sheet: ${sheetId}` }
+  }
+  const sheetMeta = state.file.sheets.find((candidate) => candidate.id === sheetId)
+  if (!sheetMeta) {
+    // Sheets added this session live fully in Univer.
+    const worksheet = workbook?.getSheetBySheetId(sheetId)
+    if (!worksheet) return { ok: false, error: `Unknown sheet: ${sheetId}` }
+    const maxRows = Math.max(0, worksheet.getMaxRows())
+    const maxColumns = Math.max(0, worksheet.getMaxColumns())
+    const clamped = {
+      startRow: bounds.startRow,
+      endRow: Math.min(bounds.endRow, maxRows - 1),
+      startColumn: bounds.startColumn,
+      endColumn: Math.min(bounds.endColumn, maxColumns - 1),
+    }
+    if (clamped.startRow > clamped.endRow || clamped.startColumn > clamped.endColumn) {
+      return { ok: false, error: 'The range is outside the worksheet grid.' }
+    }
+    const chunkRows = Math.max(1, Math.floor(4_000 / width))
+    for (let start = clamped.startRow; start <= clamped.endRow; start += chunkRows) {
+      const end = Math.min(start + chunkRows - 1, clamped.endRow)
+      const addresses: string[] = []
+      for (let row = start; row <= end; row += 1) {
+        for (let column = clamped.startColumn; column <= clamped.endColumn; column += 1) {
+          addresses.push(formatAddress(row, column))
+        }
+      }
+      const cells = readCells(ctx, addresses, sheetId)
+      for (let row = start; row <= end; row += 1) {
+        const hidden = options.isRowVisible ? !options.isRowVisible(row) : false
+        if (hidden) hiddenRows += 1
+        const values: Array<CellScalar | undefined> = []
+        for (let column = clamped.startColumn; column <= clamped.endColumn; column += 1) {
+          if (redactions.labelAt(sheetId, row, column) !== null) {
+            values.push(undefined)
+            withheldCells += 1
+            continue
+          }
+          const address = formatAddress(row, column)
+          const cell = cells[address]
+          values.push(cell ? modelCellValue(cell) : null)
+        }
+        visit({ row, values, hidden })
+      }
+    }
+    return { ok: true, stats: { hiddenRows, withheldCells, clamped } }
+  }
+  if ((state.editJournal.structuralOps.get(sheetId) ?? []).length > 0) {
+    return {
+      ok: false,
+      error:
+        'This sheet has structural changes pending save; save the file first, then retry the analysis.',
+    }
+  }
+
+  let extentRows = sheetMeta.rowCount
+  let extentColumns = sheetMeta.columnCount
+  for (const entry of state.editJournal.cells.get(sheetId)?.values() ?? []) {
+    if (!entry.hasValue) continue
+    extentRows = Math.max(extentRows, entry.row + 1)
+    extentColumns = Math.max(extentColumns, entry.column + 1)
+  }
+  const bulkFills = state.editJournal.bulkConstantFills.get(sheetId) ?? []
+  for (const fill of bulkFills) {
+    extentRows = Math.max(extentRows, fill.endRow + 1)
+    extentColumns = Math.max(extentColumns, fill.endColumn + 1)
+  }
+  const clamped = {
+    startRow: bounds.startRow,
+    endRow: Math.min(bounds.endRow, extentRows - 1),
+    startColumn: bounds.startColumn,
+    endColumn: Math.min(bounds.endColumn, extentColumns - 1),
+  }
+  if (clamped.startRow > clamped.endRow || clamped.startColumn > clamped.endColumn) {
+    return {
+      ok: false,
+      error: `The range is outside the sheet data extent A1:${columnLabel(extentColumns - 1)}${extentRows}.`,
+    }
+  }
+
+  const worksheet = workbook?.getSheetBySheetId(sheetId)
+  const fillBands = buildFillBands(bulkFills, clamped)
+  const journalValues = new Map<string, CellScalar>()
+  for (const entry of journalEntriesInRange(state.editJournal, sheetId, clamped)) {
+    if (!entry.hasValue) continue
+    let value = entry.value ?? null
+    if (entry.formula && value === null && worksheet) {
+      try {
+        value =
+          (worksheet.getRange(formatAddress(entry.row, entry.column)).getValue() as CellScalar) ??
+          null
+      } catch {
+        /* fail-open: count as empty */
+      }
+    }
+    journalValues.set(`${entry.row}:${entry.column}`, value)
+  }
+
+  const fileCells = new Map<string, CellScalar>()
+  const fileHidden = new Set<number>()
+  const fileEndRow = Math.min(clamped.endRow, sheetMeta.rowCount - 1)
+  const fileEndColumn = Math.min(clamped.endColumn, sheetMeta.columnCount - 1)
+  if (clamped.startRow <= fileEndRow && clamped.startColumn <= fileEndColumn) {
+    const batchRows = Math.max(1, Math.floor(18_000 / width))
+    for (let startRow = clamped.startRow; startRow <= fileEndRow; startRow += batchRows) {
+      const endRow = Math.min(startRow + batchRows - 1, fileEndRow)
+      let result
+      try {
+        result = await window.desktopApi.readWorkbookRange({
+          sessionId: state.file.sessionId,
+          sheetId,
+          range: {
+            startRow,
+            endRow,
+            startColumn: clamped.startColumn,
+            endColumn: fileEndColumn,
+          },
+        })
+      } catch (error: unknown) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : 'Failed to read the range.',
+        }
+      }
+      if (result.indexedThroughRow === null || result.indexedThroughRow < endRow) {
+        return {
+          ok: false,
+          error: 'The range is still being indexed — retry after workbook indexing completes.',
+        }
+      }
+      for (const row of result.rows ?? []) {
+        if (row.hidden && row.row >= startRow && row.row <= endRow) fileHidden.add(row.row)
+      }
+      for (const cell of result.cells) {
+        if (
+          cell.row < startRow ||
+          cell.row > endRow ||
+          cell.column < clamped.startColumn ||
+          cell.column > fileEndColumn
+        ) {
+          continue
+        }
+        fileCells.set(`${cell.row}:${cell.column}`, cell.value)
+      }
+    }
+  }
+
+  for (let row = clamped.startRow; row <= clamped.endRow; row += 1) {
+    const hidden =
+      fileHidden.has(row) || (options.isRowVisible ? !options.isRowVisible(row) : false)
+    if (hidden) hiddenRows += 1
+    const values: Array<CellScalar | undefined> = []
+    for (let column = clamped.startColumn; column <= clamped.endColumn; column += 1) {
+      if (redactions.labelAt(sheetId, row, column) !== null) {
+        values.push(undefined)
+        withheldCells += 1
+        continue
+      }
+      const key = `${row}:${column}`
+      if (journalValues.has(key)) {
+        values.push(journalValues.get(key) ?? null)
+        continue
+      }
+      const segment = fillSegmentAt(fillBands, row, column)
+      if (segment) {
+        values.push(segment.value)
+        continue
+      }
+      values.push(fileCells.get(key) ?? null)
+    }
+    visit({ row, values, hidden })
+  }
+  return { ok: true, stats: { hiddenRows, withheldCells, clamped } }
 }

@@ -5,6 +5,7 @@ import { DECISION_ROUTE_TIMEOUT_MS } from '@easyoffice/agent-core'
 
 export { withDecideTool } from '@easyoffice/agent-core'
 import { resolveDocsSkill, resolveTarget, type DocsSkillId } from './skill-params'
+import { matchDocsQuickIntent, type QuickDocsCommand } from './quick-command'
 import type { AiDocExtras } from '../ai/tools'
 
 /**
@@ -51,6 +52,12 @@ export interface DecideExecution {
   mutated?: boolean
   /** true when the decision model actually handled the request (direct path may skip LLM) */
   handled?: boolean
+}
+
+/** Match + execution for a zero-model Docs quick command. */
+export interface QuickIntentResult {
+  command: QuickDocsCommand
+  execution: DecideExecution
 }
 
 const WIRED_SKILLS = new Set<string>([
@@ -186,6 +193,101 @@ async function routeWithTimeout(
 }
 
 /**
+ * Deterministic execution of one known Docs quick skill. Shared by the local
+ * decision route and the zero-model quick commands; no model ever picks the
+ * parameters or the font size when the intent resolves here.
+ */
+function executeResolvedDocsSkill(
+  deps: DecideDeps,
+  skillId: string,
+  intent: string,
+  label: string,
+): DecideExecution {
+  const editor = deps.editor()
+  const hasSelection = !editor.state.selection.empty
+  if (skillId === 'docs.apply-style') {
+    const extras = deps.extras?.()
+    const style = namedParagraphStyle(extras, intent)
+    if (!style) {
+      return fallback(
+        '本地决策模型选择了套用样式，但文档样式中没有可从原话解析的段落样式名：请向用户确认样式名，或按常规方式完成。',
+      )
+    }
+    const target = hasSelection
+      ? ({ scope: 'selection' } as const)
+      : /全文|所有|全部|整个文档|整个|全部段落/.test(intent)
+        ? ({ scope: 'document' } as const)
+        : undefined
+    if (!target) {
+      return fallback(
+        '套用样式需要明确的选区或“全文/所有段落”范围：请向用户确认目标范围，或按常规方式完成。',
+      )
+    }
+    const outcome = executeOps(editor, [{ op: 'applyStyle', target, styleId: style.styleId }], {
+      source: 'macro',
+      ...(extras?.styles ? { styles: extras.styles } : {}),
+    })
+    if (!outcome.ok) {
+      return fallback(`执行失败：${outcome.error ?? outcome.summary}`)
+    }
+    const changed = outcome.results.reduce((sum, result) => sum + (result.changed ?? 0), 0)
+    if (changed === 0) {
+      return fallback(
+        `没有修改任何内容——文档里没有可套用「${style.name || style.styleId}」的目标。`,
+        'no target',
+      )
+    }
+    return {
+      output: `已执行：把${target.scope === 'selection' ? '选中的段落' : '全文段落'}套用为「${style.name || style.styleId}」样式（改动 ${changed} 处，可一次撤销）。`,
+      summary: label,
+      mutated: true,
+      handled: true,
+    }
+  }
+  if (!WIRED_SKILLS.has(skillId)) {
+    return fallback(
+      `识别为「${label}」，该请求需要主模型按常规工具/生成流程处理：请按常规方式完成，或向用户确认。`,
+    )
+  }
+  const extras = deps.extras?.()
+  const baseSize = targetSize(editor, intent, hasSelection, styleHeadingLevels(extras))
+  const resolved = resolveDocsSkill(skillId as DocsSkillId, intent, {
+    hasSelection,
+    ...(baseSize !== undefined ? { currentSizePt: baseSize } : {}),
+  })
+  if (resolved.needsInput && resolved.needsInput.length > 0) {
+    const asked = resolved.needsInput
+      .map((field) => `${field.label}：${field.options.join(' / ')}`)
+      .join('；')
+    return {
+      output: `还缺参数，请向用户确认——${asked}`,
+      summary: 'needs input',
+      handled: false,
+    }
+  }
+  const outcome = executeOps(editor, resolved.ops, {
+    source: 'macro',
+    ...(extras?.styles ? { styles: extras.styles } : {}),
+  })
+  if (!outcome.ok) {
+    return fallback(`执行失败：${outcome.error ?? outcome.summary}`, 'failed')
+  }
+  const changed = outcome.results.reduce((sum, result) => sum + (result.changed ?? 0), 0)
+  if (changed === 0) {
+    return fallback(
+      `没有修改任何内容——文档里没有找到“${label}”能作用的目标（例如对应级别的标题）。请选中要修改的段落，或说明具体范围。`,
+      'no target',
+    )
+  }
+  return {
+    output: `已执行：${resolved.explanation}（改动 ${changed} 处，可一次撤销）。`,
+    summary: label,
+    mutated: true,
+    handled: true,
+  }
+}
+
+/**
  * Execute an already-routed (or freshly routed) skill. `handled` is true only
  * when the execution itself ran — the pre-route path uses it to decide whether
  * the request can skip the main LLM.
@@ -244,72 +346,7 @@ async function executeIntent(
   if (routed.outcome !== 'skill' || !routed.skill) {
     return fallback(`决策路由未接管（${routed.reason}）：请按常规方式自己选择工具完成这个请求。`)
   }
-  if (routed.skill.id === 'docs.apply-style') {
-    const extras = deps.extras?.()
-    const style = namedParagraphStyle(extras, intent)
-    if (!style) {
-      return fallback(
-        '本地决策模型选择了套用样式，但文档样式中没有可从原话解析的段落样式名：请向用户确认样式名，或按常规方式完成。',
-      )
-    }
-    const target = hasSelection
-      ? ({ scope: 'selection' } as const)
-      : /全文|所有|全部|整个文档|整个|全部段落/.test(intent)
-        ? ({ scope: 'document' } as const)
-        : undefined
-    if (!target) {
-      return fallback(
-        '套用样式需要明确的选区或“全文/所有段落”范围：请向用户确认目标范围，或按常规方式完成。',
-      )
-    }
-    const outcome = executeOps(editor, [{ op: 'applyStyle', target, styleId: style.styleId }], {
-      source: 'macro',
-      ...(extras?.styles ? { styles: extras.styles } : {}),
-    })
-    if (!outcome.ok) {
-      return fallback(`执行失败：${outcome.error ?? outcome.summary}`)
-    }
-    const changed = outcome.results.reduce((sum, result) => sum + (result.changed ?? 0), 0)
-    return {
-      output: `已执行：把${target.scope === 'selection' ? '选中的段落' : '全文段落'}套用为「${style.name || style.styleId}」样式（改动 ${changed} 处，可一次撤销）。`,
-      summary: 'docs.apply-style',
-      mutated: changed > 0,
-      handled: true,
-    }
-  }
-  if (!WIRED_SKILLS.has(routed.skill.id)) {
-    return fallback(
-      `识别为「${routed.skill.label}」，该请求需要主模型按常规工具/生成流程处理：请按常规方式完成，或向用户确认。`,
-    )
-  }
-
-  const extras = deps.extras?.()
-  const baseSize = targetSize(editor, intent, hasSelection, styleHeadingLevels(extras))
-  const resolved = resolveDocsSkill(routed.skill.id as DocsSkillId, intent, {
-    hasSelection,
-    ...(baseSize !== undefined ? { currentSizePt: baseSize } : {}),
-  })
-  if (resolved.needsInput && resolved.needsInput.length > 0) {
-    const asked = resolved.needsInput
-      .map((field) => `${field.label}：${field.options.join(' / ')}`)
-      .join('；')
-    return { output: `还缺参数，请向用户确认——${asked}`, summary: 'needs input' }
-  }
-
-  const outcome = executeOps(editor, resolved.ops, {
-    source: 'macro',
-    ...(extras?.styles ? { styles: extras.styles } : {}),
-  })
-  if (!outcome.ok) {
-    return { output: `执行失败：${outcome.error ?? outcome.summary}`, summary: 'failed' }
-  }
-  const changed = outcome.results.reduce((sum, result) => sum + (result.changed ?? 0), 0)
-  return {
-    output: `已执行：${resolved.explanation}（改动 ${changed} 处，可一次撤销）。`,
-    summary: routed.skill.label,
-    mutated: changed > 0,
-    handled: true,
-  }
+  return executeResolvedDocsSkill(deps, routed.skill.id, intent, routed.skill.label)
 }
 
 export function createDecideSkill(deps: DecideDeps): {
@@ -318,6 +355,7 @@ export function createDecideSkill(deps: DecideDeps): {
   inputSchema: Record<string, unknown>
   executeTool: (call: AgentToolCall) => Promise<DecideExecution & { summary: string }>
   executeIntent: (intent: string, routed?: DecideRouteResult) => Promise<DecideExecution>
+  executeQuickIntent: (intent: string, beforeExecute?: () => void) => QuickIntentResult | null
 } {
   return {
     name: 'decide',
@@ -331,6 +369,16 @@ export function createDecideSkill(deps: DecideDeps): {
       },
       required: ['intent'],
     },
+    executeQuickIntent: (intent, beforeExecute) => {
+      const text = intent.trim()
+      const command = matchDocsQuickIntent(text)
+      if (!command) return null
+      beforeExecute?.()
+      return {
+        command,
+        execution: executeResolvedDocsSkill(deps, command.skillId, text, command.label),
+      }
+    },
     executeIntent: (intent, routed) => executeIntent(deps, intent, routed),
     executeTool: async (call: AgentToolCall) => {
       const result = await executeIntent(
@@ -343,4 +391,3 @@ export function createDecideSkill(deps: DecideDeps): {
     },
   }
 }
-

@@ -128,10 +128,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'print_document',
     description:
-      'Print the document, one sentence, no dialog: the job is spooled to the printer and this reports what happened. ' +
-      'pages "all" (default) or "1-3"; copies 1..99; duplex "simplex" | "longEdge" | "shortEdge"; printer by name ' +
-      '(omit = system default). When the machine has no printer (or the named one is not installed) the print dialog ' +
-      'opens so the person chooses a printer, exports a PDF, or cancels — say that, do not claim it printed.',
+      'Print the document without a dialog; reports what happened. pages "all" (default) or "1-3"; copies 1..99; duplex simplex|longEdge|shortEdge; printer name (omit = system default). If no printer is available the OS print dialog opens — say so; never claim it printed.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -146,8 +143,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'list_commands',
     description:
-      'List the editor’s own command ids (the same ones the ribbon and menus use), optionally filtered by a substring. ' +
-      'Use it to find the id for run_command instead of guessing.',
+      'List editor command ids (same as ribbon/menus), optionally filtered by substring; use before run_command instead of guessing.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -159,9 +155,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'run_command',
     description:
-      'Run one of the editor’s own commands by id — the same dispatch the ribbon uses, so undo, autosave and the ' +
-      'result are identical. Commands that need a value take it as payload (e.g. a size, a colour, a style name). ' +
-      'Use list_commands when you do not know the id. Returns what ran; a command that opens a dialog says so.',
+      'Run an editor command by id (same dispatch as the ribbon: undo, autosave and result identical). Pass a value the command needs as payload. Use list_commands when the id is unknown; a command that opens a dialog says so.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -177,9 +171,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'find_replace',
     description:
-      'Find and replace across the whole document in one step, and report how many replacements were made. ' +
-      'mode "literal" (default) matches plain text; "regex" supports $1 captures; "wildcard" is Word’s ^? syntax. ' +
-      'Returns 0 when nothing matched — say so instead of claiming an edit.',
+      'Find and replace across the whole document; reports the count. mode literal (default) plain text, regex ($1 captures), wildcard (Word ^? syntax). 0 matches means no edit — say so.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -195,14 +187,13 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'get_document_context',
     description:
-      'Get the latest state of the current document: block list (index|type|content preview), full-text stats (word/character counts) and the current selection. Block indexes change after modifications; call this when you need up-to-date indexes.',
+      'Get the current document state: block list (index|type|preview), counts and selection. Block indexes change after edits; call when you need current indexes.',
     inputSchema: { type: 'object', properties: {}, required: [] },
   },
   {
     name: 'read_blocks',
     description:
-      'Read the full content of a block range (restricted HTML). Previews in the block list are truncated; you must read the full original text with this tool before rewriting. ' +
-      'Long ranges are paged: a truncated result says which offset to continue from; concatenate the slices in order to get the full HTML.',
+      'Read a block range as full restricted HTML (list previews are truncated — read before rewriting). Long ranges are paged: a truncated result gives the next offset; concatenate slices in order.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -220,7 +211,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'insert_content',
     description:
-      'Insert new content at a given position (restricted HTML, may contain multiple blocks). For writing/continuing/generating new content; to rewrite existing content use replace_blocks.',
+      'Insert new restricted HTML content (may contain several blocks) at a position. For rewriting existing content use replace_blocks.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -241,7 +232,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'write_document',
     description:
-      '[For long new content: a whole document, a chapter, a full report, article or translation] Hands the writing to the system writer, which streams restricted HTML straight into the document while the user watches; you never write the text yourself. Give a concrete plan (title, section outline with the key points of each, tone, target length) and put every fact, figure, name and quote the text must use into context — the writer sees only the plan and context, not the conversation. Omit afterBlockIndex on a blank document; on a document with content, pass afterBlockIndex to insert after that block, or replaceDocument=true when the user asked to rewrite everything. Short additions (a paragraph or two) use insert_content instead.',
+      'Long new content (whole document, chapter, report, article, translation): the system writer streams restricted HTML into the document while the user watches; never write the text yourself. Give a concrete plan (title, section outline with key points, tone, target length) and put every fact, figure, name and quote into context — the writer sees only plan and context. Omit afterBlockIndex on a blank document; on a document with content pass afterBlockIndex, or replaceDocument=true when asked to rewrite everything. Short additions use insert_content.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -272,7 +263,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'replace_blocks',
     description:
-      "Replace a block range with new content (restricted HTML). For rewriting/translating/condensing/expanding existing content; the new block count may differ from the old. New blocks inherit the replaced blocks' paragraph and text formatting (font, size, color, indent, spacing, alignment) automatically, and a rewritten <table> keeps the old table's column widths, borders, shading and cell formatting (unchanged cells keep their content); never try to restore formatting afterwards.",
+      "Replace a block range with new restricted HTML (rewrite/translate/condense/expand; block count may differ). New blocks inherit the replaced blocks' formatting, and a rewritten <table> keeps column widths, borders, shading and unchanged cells — never restore formatting afterwards.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -290,7 +281,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'replace_selection',
     description:
-      "Replace exactly the user's selected text (the <sel>…</sel> span in the context) with new inline content, leaving the rest of the block untouched. For rewording/translating/correcting a selected phrase or sentence inside a paragraph. The new text inherits the selection's formatting unless the fragment styles it. Requires a range selection inside one paragraph/heading/list item; for whole blocks or several blocks use replace_blocks.",
+      "Replace exactly the selected text (the <sel>…</sel> span) with inline content, leaving the rest of the block untouched. New text inherits the selection's formatting unless styled. Requires a range selection inside one paragraph/heading/list item; for blocks use replace_blocks.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -306,7 +297,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'apply_ops',
     description:
-      `Run a list of formatting/structure ops as one atomic transaction: ${opNames().join(', ')}. Before the first call, load the relevant ops guide via load_guide(["ops-format"|"ops-structure"|"ops-table"|"ops-fields"]) unless its rules are already in context. ` +
+      `Run formatting/structure ops as one atomic transaction: ${opNames().join(', ')}. Before the first call load the relevant ops guide via load_guide(["ops-format"|"ops-structure"|"ops-table"|"ops-fields"]) unless already in context. ` +
       'Each op is a flat { op, target?, ...fields } object; fields are patches (present = set, null = clear, absent = untouched). Any invalid op rejects the whole batch with its usage line.',
     inputSchema: {
       type: 'object',
@@ -613,7 +604,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'crop_image',
     description:
-      'Crop a rectangular region of an image attachment and insert the cropped picture into the document (at the cursor, or after a block when afterBlockIndex is given). Use this to keep a photo, chart, signature or screenshot area from a scanned page. Coordinates are 0-1 fractions of the image: x/y is the top-left corner, width/height the region size.',
+      'Crop a 0-1 fractional region of an image attachment (x/y top-left, width/height size) and insert it into the document at the cursor or after a block. For keeping a chart, signature or screenshot area from a scan.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -649,7 +640,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'image_to_document',
     description:
-      'Convert an image attachment (a scanned page, printed document or document screenshot) into an editable Word (.docx) using the local platform OCR + layout analysis (no network). By default (target "new") it creates a new file and opens it in a new tab; set target "current" to insert the converted content into the open document instead (afterBlockIndex -1 = start; omit = after the cursor block). Photos, charts and other graphics are preserved behind the text as a page underlay and the OCR text is machine-read — proofread it.',
+      'Convert an image attachment (scan, printed page, screenshot) into an editable Word (.docx) with local OCR + layout analysis (no network). target "new" (default) creates a file in a new tab; "current" inserts into the open document (afterBlockIndex -1 = start; omit = after cursor). Graphics stay as a page underlay; OCR text is machine-read — proofread it.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -708,8 +699,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
         },
         series: {
           type: 'array',
-          description:
-            'data series; values has the same length as categories, use null for missing data. Pie charts use only the first series',
+          description: 'data series; values match categories length, null for missing; pie uses only the first series',
           items: {
             type: 'object',
             properties: {
@@ -731,8 +721,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'edit_chart',
     description:
-      'Edit the data of an existing chart in the document (title/category labels/series names/values). Chart blocks in the block list can be edited; ' +
-      'the category count and the number of values per series must match the original chart (data points cannot be added or removed).',
+      'Edit an existing chart block (title, categories, series names/values). Category count and values per series must match the original — points cannot be added or removed.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -807,8 +796,8 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'create_document',
     description:
-      'Create a NEW standalone file in the default save folder and open it in a new tab; the current document is not modified. Use when the user asks to put content into a new/separate document instead of this one. ' +
-      "type 'docx' (default) and 'pdf' take the same restricted HTML as insert_content in content; type 'md' takes Markdown source; type 'html' takes a complete standalone HTML page (opens in the HTML editor). For docx, optional images (attachmentIndex references from the attachment list) and charts (same shape as insert_chart) can be added after the content blocks; afterBlockIndex is 0-based in the supplied content and omitted appends at the end.",
+      'Create a new standalone file in the default save folder and open it in a new tab; the current document is not modified. ' +
+      "type docx (default) and pdf take the same restricted HTML as insert_content; md takes Markdown; html takes a complete standalone page. For docx, optional images (attachmentIndex) and charts (insert_chart shape) are added after the content; afterBlockIndex is 0-based in the supplied content and omitted appends at the end.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -825,32 +814,25 @@ export const AGENT_TOOLS: AgentToolDef[] = [
         },
         images: {
           type: 'array',
-          description: 'docx only: pictures from image attachments to add after the content',
+          description: 'docx only: image attachments to add after the content',
           items: {
             type: 'object',
             properties: {
-              attachmentIndex: {
-                type: 'integer',
-                description: '0-based index of an image attachment from the attachment list',
-              },
-              afterBlockIndex: {
-                type: 'integer',
-                description: 'insert after this block of the new content; omit appends at the end',
-              },
-              maxWidthPx: { type: 'integer', description: 'maximum width (px), default 480' },
+              attachmentIndex: { type: 'integer', description: '0-based image attachment index' },
+              afterBlockIndex: { type: 'integer', description: 'insert after this content block; omit = append' },
+              maxWidthPx: { type: 'integer', description: 'max width px (default 480)' },
             },
             required: ['attachmentIndex'],
           },
         },
         charts: {
           type: 'array',
-          description:
-            'docx only: native Word charts to add after the content (same fields as insert_chart)',
+          description: 'docx only: native Word charts to add after the content (same fields as insert_chart)',
           items: {
             type: 'object',
             properties: {
-              kind: { type: 'string', enum: ['bar', 'line', 'pie'], description: 'chart type' },
-              title: { type: 'string', description: 'chart title' },
+              kind: { type: 'string', enum: ['bar', 'line', 'pie'] },
+              title: { type: 'string' },
               categories: { type: 'array', items: { type: 'string' } },
               series: {
                 type: 'array',
@@ -863,10 +845,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
                   required: ['values'],
                 },
               },
-              afterBlockIndex: {
-                type: 'integer',
-                description: 'insert after this block of the new content; omit appends at the end',
-              },
+              afterBlockIndex: { type: 'integer', description: 'insert after this content block; omit = append' },
             },
             required: ['kind', 'categories', 'series'],
           },

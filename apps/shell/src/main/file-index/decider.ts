@@ -154,7 +154,12 @@ const MAX_TITLE_CHARS = 128
 const MAX_TEXT_CHARS = 1200
 const MAX_BODY_BYTES = 24 * 1024
 const MAX_RESPONSE_BYTES = 1024 * 1024
-const TIMEOUT_MS = 4000
+/**
+ * Same one-second budget as the interface pre-route, for every decision
+ * endpoint: if the decision model is slower, the search keeps its local
+ * order and the turn is left to the main LLM instead.
+ */
+const TIMEOUT_MS = 1000
 /** rounding slack on the returned distribution, not a semantic tolerance */
 const PROB_TOLERANCE = 0.02
 /** OpenRouter may resolve to a dated snapshot of the pinned version */
@@ -444,7 +449,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   })
 }
 
-/** one call with a hard 4 s budget and a single retry on rate limiting */
+/** one call with a hard 1 s budget and a single retry on rate limiting */
 export async function evaluate(
   query: string,
   docs: readonly JevDocument[],

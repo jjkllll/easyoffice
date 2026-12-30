@@ -1,6 +1,6 @@
 # EasyOffice Privacy
 
-Last updated: December 17, 2026
+Last updated: December 22, 2026
 
 EasyOffice runs locally. Documents open, edit, save and convert on your machine; EasyOffice does not operate a hosted AI proxy or upload your files to a server of ours. Network requests happen only for features you use, and go to providers or sources you configure.
 
@@ -30,6 +30,17 @@ Source builds and ordinary forks contain no analytics credentials and send no us
 - Optional: two-letter OS locale country code. No city or region is sent.
 - Analytics never sends document content, file names, file paths, account identity or email addresses.
 - As with any HTTPS request, the recipient sees the connection's IP address and transport metadata.
+
+## Problem reports
+
+EasyOffice lets you report a problem from **Help → Report a Problem…** or **Settings → About**. A report is sent only when you press Submit.
+
+- A report contains what you type (problem description, optional contact details) and the information previewed in the dialog: app version, platform, architecture, OS version, UI language, the module you were in, and your random install/device ID. If you are signed in, the request carries your session token so the report is linked to your account.
+- Crash records are kept **locally** when a document renderer ends unexpectedly or the app did not quit cleanly (time, reason/exit code, module, version — no document titles, paths or content). On a later launch EasyOffice may ask once whether to report the recorded crashes. Nothing is sent until you confirm in the report dialog.
+- Reports never include document content, file names, file paths, search or AI prompts, API keys, screenshots or full logs.
+- Reports are used only to diagnose and fix problems. They are stored in the operator's feedback list and can be removed by the operator on request.
+- Problem reports are user-initiated and are not disabled by the **Send anonymous usage statistics** setting.
+- Please report security vulnerabilities privately as described in SECURITY.md, not through the feedback form.
 
 ## Updates
 

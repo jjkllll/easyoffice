@@ -53,7 +53,7 @@ describe('the local endpoint reaches every model picker', () => {
     // pickable rather than disappearing from the list
     const withCloud = {
       ...defaultAiSettings(),
-      provider: 'genspark' as const,
+      provider: 'easyoffice' as const,
     }
     const next = upsertCustomEndpoint(withCloud, LOCAL, false)
     const groups = aiModelPickerGroups(sanitizeAiSettings(next)!, true)

@@ -2,47 +2,41 @@ import { describe, expect, it } from 'vitest'
 import {
   createKnowledgeBaseSkill,
   kbCiteHref,
+  type KbSummary,
   type KnowledgeBaseDeps,
 } from '../src/knowledge-base-skill'
 
-const CORPUS = [
-  {
-    path: '/Users/me/\u5408\u540c/\u79df\u8d41\u5408\u540c.docx',
-    folder: '\u5408\u540c',
-    name: '\u79df\u8d41\u5408\u540c.docx',
-    ext: 'docx',
-    sizeBytes: 2048,
-  },
-  {
-    path: '/Users/me/\u5de5\u4f5c/employee handbook.pdf',
-    folder: '\u5de5\u4f5c',
-    name: 'employee handbook.pdf',
-    ext: 'pdf',
-    sizeBytes: 734_003_200,
-  },
-]
+const SUMMARY: KbSummary = {
+  sources: 2,
+  documents: 2,
+  chunks: 8,
+  embedded: 8,
+  pending: 0,
+  failed: 0,
+  embeddingState: 'ready',
+  embeddingModel: 'qwen3-embedding-0.6b-q8',
+  embeddingDims: 1024,
+}
 
-function makeDeps(overrides: Partial<KnowledgeBaseDeps> = {}): KnowledgeBaseDeps & {
-  searches: Array<[string, number]>
-  reads: Array<[string, number]>
-} {
-  const searches: Array<[string, number]> = []
+const DOC_PATH = '/Users/me/合同/租赁合同.docx'
+
+function makeDeps(overrides: Partial<KnowledgeBaseDeps> = {}) {
+  const searches: Array<[string, number, string | undefined]> = []
   const reads: Array<[string, number]> = []
-  return {
-    searches,
-    reads,
-    listFiles: () => CORPUS,
-    search: async (query, limit) => {
-      searches.push([query, limit])
+  const deps: KnowledgeBaseDeps = {
+    summary: () => SUMMARY,
+    search: async (query, limit, options) => {
+      searches.push([query, limit, options?.scope])
       return overrides.search
-        ? overrides.search(query, limit)
+        ? overrides.search(query, limit, options)
         : [
             {
-              path: CORPUS[0]!.path,
-              name: CORPUS[0]!.name,
+              path: DOC_PATH,
+              name: '租赁合同.docx',
               ext: 'docx',
-              folder: '\u5408\u540c',
-              snippet: '\u8bd5\u7528\u671f\u8003\u6838\u529e\u6cd5',
+              folder: '合同',
+              snippet: '试用期考核办法',
+              mode: 'hybrid',
             },
           ]
     },
@@ -50,172 +44,194 @@ function makeDeps(overrides: Partial<KnowledgeBaseDeps> = {}): KnowledgeBaseDeps
       reads.push([path, offset])
       return overrides.read
         ? overrides.read(path, offset)
-        : { text: '\u6b63\u6587', totalChars: 100, offset }
+        : { text: '正文', totalChars: 100, offset }
     },
+    ...overrides,
   }
+  return { deps, searches, reads }
 }
 
 describe('createKnowledgeBaseSkill', () => {
-  it('builds the corpus listing with folder, name and the absolute paths for citations', async () => {
-    const skill = createKnowledgeBaseSkill(makeDeps())
+  it('injects a compact summary and the guide, not a corpus file list', () => {
+    const { deps } = makeDeps()
+    const skill = createKnowledgeBaseSkill(deps)
     const context = skill.buildContext!()
-    expect(context).toContain('0 | \u5408\u540c | \u79df\u8d41\u5408\u540c.docx | .docx | 2KB')
-    expect(context).toContain('/Users/me/\u5408\u540c/\u79df\u8d41\u5408\u540c.docx')
-    expect(context).toContain('/Users/me/\u5de5\u4f5c/employee handbook.pdf')
-    expect(context).toContain(
-      'cite: filenav:///Users/me/%E5%B7%A5%E4%BD%9C/employee%20handbook.pdf',
-    )
+    expect(context).toContain('## Knowledge base')
+    expect(context).toContain('2 sources, 2 documents, 8 chunks')
+    expect(context).toContain('Semantic search is ready')
+    expect(context).toContain('qwen3-embedding-0.6b-q8, 1024 dims')
+    expect(context).not.toContain(DOC_PATH)
+    expect(context).not.toContain('index | folder | file')
   })
 
-  it('hands the model ready-made cite links that survive spaces, parens and Windows paths', () => {
-    expect(kbCiteHref('/Users/me/q (2).xlsx')).toBe('filenav:///Users/me/q%20%282%29.xlsx')
-    expect(kbCiteHref('C:\\Users\\me\\report.docx')).toBe(
-      'filenav://C%3A%5CUsers%5Cme%5Creport.docx',
-    )
-    expect(
-      decodeURIComponent(kbCiteHref('C:\\Users\\me\\a b.docx').slice('filenav://'.length)),
-    ).toBe('C:\\Users\\me\\a b.docx')
+  it('delivers the guide once per summary signature and resets on demand', () => {
+    const { deps } = makeDeps()
+    const skill = createKnowledgeBaseSkill(deps)
+    expect(skill.buildContext!()).toContain('## Knowledge base')
+    const second = skill.buildContext!()
+    expect(second).not.toContain('## Knowledge base')
+    expect(second).toContain('<loaded-guides>knowledge-base')
+    skill.resetLoadedGuides()
+    expect(skill.buildContext!()).toContain('## Knowledge base')
   })
 
-  it('an empty corpus contributes no context', () => {
-    const deps = makeDeps()
-    deps.listFiles = () => []
+  it('mentions keyword-only fallback when embeddings are not ready', () => {
+    const { deps } = makeDeps({
+      summary: () => ({ ...SUMMARY, embeddingState: 'lexical-only', pending: 3, embedded: 5 }),
+    })
+    const context = createKnowledgeBaseSkill(deps).buildContext!()
+    expect(context).toContain('keyword-only')
+    expect(context).toContain('3 chunks pending')
+  })
+
+  it('an empty knowledge base contributes no context and no tools until documents exist', () => {
+    let summary: KbSummary = { ...SUMMARY, documents: 0, sources: 0, chunks: 0, embedded: 0 }
+    const { deps } = makeDeps({ summary: () => summary })
     const skill = createKnowledgeBaseSkill(deps)
     expect(skill.buildContext!()).toBe('')
+    expect(skill.tools).toEqual([])
+    summary = SUMMARY
+    expect(skill.tools.map((tool) => tool.name)).toEqual([
+      'read_knowledge_file',
+      'search_knowledge_base',
+    ])
+    expect(skill.buildContext!()).toContain('## Knowledge base')
   })
 
-  it('a large corpus degrades to the name listing without the path block', () => {
-    const deps = makeDeps()
-    const big = Array.from({ length: 200 }, (_, i) => ({
-      path: `/Users/me/folder-${i}/a-very-long-file-name-that-keeps-going-${i}.docx`,
-      folder: `folder-${i}`,
-      name: `a-very-long-file-name-that-keeps-going-${i}.docx`,
-      ext: 'docx',
-      sizeBytes: 1024,
-    }))
-    deps.listFiles = () => big
-    const context = createKnowledgeBaseSkill(deps).buildContext!()
-    // degraded: names only — no absolute-path block (search results carry paths)
-    expect(context).not.toContain('Absolute paths')
-    expect(context).not.toContain('/Users/me/')
-    expect(context).toContain('0 | folder-0')
-    expect(context.length).toBeLessThan(20_000)
-  })
-
-  it('search forwards the query and formats hits with folder, path and snippet', async () => {
-    const deps = makeDeps()
+  it('search forwards query/limit/scope and returns folder, path, cite and snippet', async () => {
+    const { deps, searches } = makeDeps()
     const skill = createKnowledgeBaseSkill(deps)
     const result = await skill.executeTool!({
       id: 't1',
       name: 'search_knowledge_base',
-      input: { query: '\u8bd5\u7528\u671f', limit: 5 },
+      input: { query: '试用期', limit: 5, scope: 'lan' },
     })
-    expect(deps.searches).toEqual([['\u8bd5\u7528\u671f', 5]])
+    expect(searches).toEqual([['试用期', 5, 'lan']])
     expect(result.isError).toBeFalsy()
-    expect(result.output).toContain('\u5408\u540c/\u79df\u8d41\u5408\u540c.docx')
-    expect(result.output).toContain('path: /Users/me/\u5408\u540c/\u79df\u8d41\u5408\u540c.docx')
-    expect(result.output).toContain('\u8bd5\u7528\u671f\u8003\u6838\u529e\u6cd5')
+    expect(result.output).toContain('合同/租赁合同.docx')
+    expect(result.output).toContain('path: ' + DOC_PATH)
+    expect(result.output).toContain('cite: ' + kbCiteHref(DOC_PATH))
+    expect(result.output).toContain('试用期考核办法')
   })
 
-  it('search teaches the synonym retry instead of dead-ending', async () => {
-    const deps = makeDeps({ search: async () => [] })
-    const skill = createKnowledgeBaseSkill(deps)
-    const result = await skill.executeTool!({
+  it('search teaches the semantic retry wording when nothing matches', async () => {
+    const { deps } = makeDeps({ search: async () => [] })
+    const result = await createKnowledgeBaseSkill(deps).executeTool!({
       id: 't2',
       name: 'search_knowledge_base',
-      input: { query: '\u5dee\u65c5\u62a5\u9500' },
+      input: { query: '差旅报销' },
     })
     expect(result.isError).toBeFalsy()
-    expect(result.output).toContain('Retry with synonyms')
+    expect(result.output).toContain('synonyms')
+    expect(result.output).toContain('rephrasing')
   })
 
-  it('read resolves the index against the corpus and pages with offsets', async () => {
-    const deps = makeDeps()
-    const skill = createKnowledgeBaseSkill(deps)
-    const result = await skill.executeTool!({
+  it('rejects an empty query without calling the backend', async () => {
+    const { deps, searches } = makeDeps()
+    const result = await createKnowledgeBaseSkill(deps).executeTool!({
       id: 't3',
-      name: 'read_knowledge_file',
-      input: { index: 0, offset: 40 },
-    })
-    expect(deps.reads).toEqual([['/Users/me/\u5408\u540c/\u79df\u8d41\u5408\u540c.docx', 40]])
-    expect(result.output).toContain('characters 40..42 of 100')
-    expect(result.output).toContain('(continue with offset)')
-  })
-
-  it('read rejects an out-of-range index as a tool error', async () => {
-    const skill = createKnowledgeBaseSkill(makeDeps())
-    const result = await skill.executeTool!({
-      id: 't4',
-      name: 'read_knowledge_file',
-      input: { index: 9 },
-    })
-    expect(result.isError).toBe(true)
-  })
-
-  it('an empty search query is a tool error, not a corpus sweep', async () => {
-    const deps = makeDeps()
-    const skill = createKnowledgeBaseSkill(deps)
-    const result = await skill.executeTool!({
-      id: 't5',
       name: 'search_knowledge_base',
       input: { query: '   ' },
     })
     expect(result.isError).toBe(true)
-    expect(deps.searches).toHaveLength(0)
+    expect(searches).toHaveLength(0)
   })
 
-  it('verifyResponse accepts corpus citations and rejects invented ones', () => {
-    const skill = createKnowledgeBaseSkill(makeDeps())
+  it('read takes a search-result path and pages with offsets', async () => {
+    const { deps, reads } = makeDeps()
+    const skill = createKnowledgeBaseSkill(deps)
+    const result = await skill.executeTool!({
+      id: 't4',
+      name: 'read_knowledge_file',
+      input: { path: DOC_PATH, offset: 40 },
+    })
+    expect(reads).toEqual([[DOC_PATH, 40]])
+    expect(result.output).toContain('characters 40..42 of 100')
+    expect(result.output).toContain('(continue with offset)')
+  })
+
+  it('read rejects a missing path and surfaces backend errors as tool errors', async () => {
+    const { deps } = makeDeps({
+      read: async () => {
+        throw new Error('path is not in the knowledge base')
+      },
+    })
+    const skill = createKnowledgeBaseSkill(deps)
+    expect(
+      (
+        await skill.executeTool!({
+          id: 't5',
+          name: 'read_knowledge_file',
+          input: { path: '' },
+        })
+      ).isError,
+    ).toBe(true)
+    const bad = await skill.executeTool!({
+      id: 't6',
+      name: 'read_knowledge_file',
+      input: { path: '/tmp/not-in-kb.md' },
+    })
+    expect(bad.isError).toBe(true)
+    expect(bad.output).toContain('not in the knowledge base')
+  })
+
+  it('verifyResponse accepts citations handed out by search/read and rejects invented paths', async () => {
+    const { deps } = makeDeps()
+    const skill = createKnowledgeBaseSkill(deps)
     const good =
-      '\u6765\u6e90\u89c1 [\u79df\u8d41\u5408\u540c.docx](filenav:///Users/me/%E5%90%88%E5%90%8C/%E7%A7%9F%E8%B5%81%E5%90%88%E5%90%8C.docx)'
+      '来源见 [租赁合同.docx](' + kbCiteHref(DOC_PATH) + ')'
+    // before any search/read result, even a real KB path is not yet handed out
+    expect(skill.verifyResponse!(good, [])).toContain('not knowledge-base paths')
+    await skill.executeTool!({
+      id: 't7',
+      name: 'search_knowledge_base',
+      input: { query: '试用期' },
+    })
     expect(skill.verifyResponse!(good, [])).toBeNull()
-    // an English path: the english-comments gate reads a CJK '//' URL as a comment
     const bad = 'cited [fake.docx](filenav:///tmp/fake.docx)'
     const correction = skill.verifyResponse!(bad, [])
     expect(correction).toContain('not knowledge-base paths')
     expect(correction).toContain('filenav:///tmp/fake.docx')
+    expect(skill.verifyResponse!('知识库里没有相关内容。', [])).toBeNull()
   })
 
-  it('verifyResponse lets answers without citations through', () => {
-    const skill = createKnowledgeBaseSkill(makeDeps())
+  it('verifyResponse allows alsoCitable paths produced by sibling skills', () => {
+    const { deps } = makeDeps({ alsoCitable: () => ['/tmp/created.md'] })
+    const skill = createKnowledgeBaseSkill(deps)
     expect(
-      skill.verifyResponse!(
-        '\u77e5\u8bc6\u5e93\u91cc\u6ca1\u6709\u76f8\u5173\u5185\u5bb9\u3002',
-        [],
-      ),
+      skill.verifyResponse!('见 [created.md](filenav:///tmp/created.md)', []),
     ).toBeNull()
   })
-})
 
-describe('createKnowledgeBaseSkill with no starred files', () => {
-  it('an empty corpus mounts no tools and no prompt section; starring brings them back', () => {
-    let files = [] as typeof CORPUS
-    const skill = createKnowledgeBaseSkill({ ...makeDeps(), listFiles: () => files })
-    expect(skill.tools).toEqual([])
-    expect(skill.systemPrompt).toBe('')
-    files = CORPUS
-    expect(skill.tools.map((t) => t.name)).toEqual(['read_knowledge_file', 'search_knowledge_base'])
-    expect(skill.systemPrompt).toBe('')
-    expect(skill.buildContext?.()).toContain('## Knowledge base')
-  })
-
-  it('answers both tools without calling the backend', async () => {
-    const deps = makeDeps()
-    const skill = createKnowledgeBaseSkill({ ...deps, listFiles: () => [] })
+  it('answers both tools as errors when the base is empty without calling backends', async () => {
+    const { deps, searches, reads } = makeDeps({
+      summary: () => ({ ...SUMMARY, documents: 0 }),
+    })
+    const skill = createKnowledgeBaseSkill(deps)
     const searched = await skill.executeTool!({
       id: '1',
       name: 'search_knowledge_base',
       input: { query: 'x' },
     })
-    expect(searched).toMatchObject({ isError: true })
-    expect(searched.output).toContain('empty')
+    expect(searched.isError).toBe(true)
+    expect(searched.output).toContain('no indexed documents')
     const read = await skill.executeTool!({
       id: '2',
       name: 'read_knowledge_file',
-      input: { index: 0 },
+      input: { path: '/tmp/a.md' },
     })
-    expect(read.output).toContain('empty')
-    expect(deps.searches).toEqual([])
-    expect(deps.reads).toEqual([])
+    expect(read.isError).toBe(true)
+    expect(searches).toEqual([])
+    expect(reads).toEqual([])
+  })
+
+  it('keeps cite links percent-encoded for spaces, parens and Windows paths', () => {
+    expect(kbCiteHref('/Users/me/q (2).xlsx')).toBe('filenav:///Users/me/q%20%282%29.xlsx')
+    expect(kbCiteHref('C:\\Users\\me\\report.docx')).toBe(
+      'filenav://C%3A%5CUsers%5Cme%5Creport.docx',
+    )
+    expect(decodeURIComponent(kbCiteHref('C:\\Users\\me\\a b.docx').slice('filenav://'.length))).toBe(
+      'C:\\Users\\me\\a b.docx',
+    )
   })
 })

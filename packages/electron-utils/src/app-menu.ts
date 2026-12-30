@@ -23,6 +23,7 @@ export interface AppMenuLabels extends ContextMenuLabels {
   help: string
   about: string
   checkUpdates: string
+  reportProblem: string
   version: string
   settings: string
   nameWithAi: string
@@ -49,6 +50,7 @@ const EN: Labels = {
   help: 'Help',
   about: 'About EasyOffice',
   checkUpdates: 'Check for Updates…',
+  reportProblem: 'Report a Problem…',
   version: 'Version',
   settings: 'Settings…',
   nameWithAi: 'Name with AI…',
@@ -76,6 +78,7 @@ const LABELS: Record<string, Labels> = {
     help: '帮助',
     about: '关于 EasyOffice',
     checkUpdates: '检查更新…',
+    reportProblem: '问题反馈…',
     version: '版本',
     nameWithAi: '用 AI 命名…',
     settings: '设置…',
@@ -100,6 +103,7 @@ const LABELS: Record<string, Labels> = {
     help: 'ヘルプ',
     about: 'EasyOffice について',
     checkUpdates: '更新を確認…',
+    reportProblem: '問題を報告…',
     version: 'バージョン',
     nameWithAi: 'AI で名前を変更…',
     settings: '設定…',
@@ -123,6 +127,7 @@ const LABELS: Record<string, Labels> = {
     help: '도움말',
     about: 'EasyOffice 정보',
     checkUpdates: '업데이트 확인…',
+    reportProblem: '문제 신고…',
     version: '버전',
     nameWithAi: 'AI로 이름 지정…',
     settings: '설정…',
@@ -146,6 +151,7 @@ const LABELS: Record<string, Labels> = {
     help: 'Aide',
     about: 'À propos de EasyOffice',
     checkUpdates: 'Rechercher les mises à jour…',
+    reportProblem: 'Signaler un problème…',
     version: 'Version',
     nameWithAi: "Nommer avec l'IA…",
     settings: 'Réglages…',
@@ -169,6 +175,7 @@ const LABELS: Record<string, Labels> = {
     help: 'Hilfe',
     about: 'Über EasyOffice',
     checkUpdates: 'Nach Updates suchen…',
+    reportProblem: 'Problem melden…',
     version: 'Version',
     nameWithAi: 'Mit KI benennen…',
     settings: 'Einstellungen…',
@@ -192,6 +199,7 @@ const LABELS: Record<string, Labels> = {
     help: 'Ayuda',
     about: 'Acerca de EasyOffice',
     checkUpdates: 'Buscar actualizaciones…',
+    reportProblem: 'Informar de un problema…',
     version: 'Versión',
     nameWithAi: 'Nombrar con IA…',
     settings: 'Ajustes…',
@@ -215,6 +223,7 @@ const LABELS: Record<string, Labels> = {
     help: 'วิธีใช้',
     about: 'เกี่ยวกับ EasyOffice',
     checkUpdates: 'ตรวจหาการอัปเดต…',
+    reportProblem: 'รายงานปัญหา…',
     version: 'เวอร์ชัน',
     nameWithAi: 'ตั้งชื่อด้วย AI…',
     settings: 'การตั้งค่า…',
@@ -238,6 +247,7 @@ const LABELS: Record<string, Labels> = {
     help: 'Bantuan',
     about: 'Tentang EasyOffice',
     checkUpdates: 'Periksa Pembaruan…',
+    reportProblem: 'Laporkan masalah…',
     version: 'Versi',
     nameWithAi: 'Beri nama dengan AI…',
     settings: 'Pengaturan…',
@@ -261,6 +271,7 @@ const LABELS: Record<string, Labels> = {
     help: 'Справка',
     about: 'О EasyOffice',
     checkUpdates: 'Проверить обновления…',
+    reportProblem: 'Сообщить о проблеме…',
     version: 'Версия',
     nameWithAi: 'Назвать с помощью ИИ…',
     settings: 'Настройки…',
@@ -284,6 +295,7 @@ const LABELS: Record<string, Labels> = {
     help: 'تعليمات',
     about: 'حول EasyOffice',
     checkUpdates: 'التحقق من التحديثات…',
+    reportProblem: 'الإبلاغ عن مشكلة…',
     version: 'الإصدار',
     nameWithAi: 'التسمية بالذكاء الاصطناعي…',
     settings: 'الإعدادات…',
@@ -307,6 +319,7 @@ const LABELS: Record<string, Labels> = {
     help: 'Ajuda',
     about: 'Sobre o EasyOffice',
     checkUpdates: 'Procurar atualizações…',
+    reportProblem: 'Relatar um problema…',
     version: 'Versão',
     nameWithAi: 'Nomear com IA…',
     settings: 'Configurações…',
@@ -330,6 +343,7 @@ const LABELS: Record<string, Labels> = {
     help: 'Aiuto',
     about: 'Informazioni su EasyOffice',
     checkUpdates: 'Controlla aggiornamenti…',
+    reportProblem: 'Segnala un problema…',
     version: 'Versione',
     nameWithAi: 'Assegna un nome con IA…',
     settings: 'Impostazioni…',
@@ -353,6 +367,7 @@ const LABELS: Record<string, Labels> = {
     help: 'Pomoc',
     about: 'O programie EasyOffice',
     checkUpdates: 'Sprawdź aktualizacje…',
+    reportProblem: 'Zgłoś problem…',
     version: 'Wersja',
     nameWithAi: 'Nazwij za pomocą AI…',
     settings: 'Ustawienia…',
@@ -376,6 +391,7 @@ const LABELS: Record<string, Labels> = {
     help: 'Nápověda',
     about: 'O aplikaci EasyOffice',
     checkUpdates: 'Zkontrolovat aktualizace…',
+    reportProblem: 'Nahlásit problém…',
     version: 'Verze',
     nameWithAi: 'Pojmenovat pomocí AI…',
     settings: 'Nastavení…',
@@ -399,6 +415,7 @@ const LABELS: Record<string, Labels> = {
     help: 'Help',
     about: 'Over EasyOffice',
     checkUpdates: 'Controleren op updates…',
+    reportProblem: 'Probleem melden…',
     version: 'Versie',
     nameWithAi: 'Naam geven met AI…',
     settings: 'Instellingen…',
@@ -422,6 +439,7 @@ const LABELS: Record<string, Labels> = {
     help: 'Bantuan',
     about: 'Perihal EasyOffice',
     checkUpdates: 'Semak Kemas Kini…',
+    reportProblem: 'Laporkan masalah…',
     version: 'Versi',
     nameWithAi: 'Namakan dengan AI…',
     settings: 'Tetapan…',
@@ -445,6 +463,7 @@ const LABELS: Record<string, Labels> = {
     help: 'עזרה',
     about: 'אודות EasyOffice',
     checkUpdates: 'בדוק עדכונים…',
+    reportProblem: 'דיווח על בעיה…',
     version: 'גרסה',
     nameWithAi: 'מתן שם באמצעות AI…',
     settings: 'הגדרות…',
@@ -468,6 +487,7 @@ const LABELS: Record<string, Labels> = {
     help: 'सहायता',
     about: 'EasyOffice के बारे में',
     checkUpdates: 'अपडेट जांचें…',
+    reportProblem: 'समस्या की रिपोर्ट करें…',
     version: 'संस्करण',
     nameWithAi: 'AI से नाम दें…',
     settings: 'सेटिंग्स…',
@@ -491,6 +511,7 @@ const LABELS: Record<string, Labels> = {
     help: 'Trợ giúp',
     about: 'Giới thiệu EasyOffice',
     checkUpdates: 'Kiểm tra bản cập nhật…',
+    reportProblem: 'Báo cáo sự cố…',
     version: 'Phiên bản',
     nameWithAi: 'Đặt tên bằng AI…',
     settings: 'Cài đặt…',
@@ -514,6 +535,7 @@ const LABELS: Record<string, Labels> = {
     help: 'Yardım',
     about: 'EasyOffice Hakkında',
     checkUpdates: 'Güncellemeleri Denetle…',
+    reportProblem: 'Sorun bildir…',
     version: 'Sürüm',
     nameWithAi: 'AI ile adlandır…',
     settings: 'Ayarlar…',
@@ -537,6 +559,7 @@ const LABELS: Record<string, Labels> = {
     help: 'Súgó',
     about: 'A EasyOffice névjegye',
     checkUpdates: 'Frissítések keresése…',
+    reportProblem: 'Probléma jelentése…',
     version: 'Verzió',
     nameWithAi: 'Elnevezés AI-jal…',
     settings: 'Beállítások…',
@@ -560,6 +583,7 @@ const LABELS: Record<string, Labels> = {
     help: '說明',
     about: '關於 EasyOffice',
     checkUpdates: '檢查更新…',
+    reportProblem: '問題回報…',
     version: '版本',
     nameWithAi: '用 AI 命名…',
     settings: '設定…',
@@ -725,6 +749,20 @@ export function aboutMenuItem(labels: AppMenuLabels): MenuItemConstructorOptions
   }
 }
 
+let reportProblemInvoker: (() => void) | null = null
+
+export function setReportProblemInvoker(invoke: (() => void) | null): void {
+  reportProblemInvoker = invoke
+}
+
+/** Help > Report a Problem…: opens the shell's in-app feedback dialog. */
+export function reportProblemMenuItem(labels: AppMenuLabels): MenuItemConstructorOptions {
+  return {
+    label: labels.reportProblem,
+    click: () => reportProblemInvoker?.(),
+  }
+}
+
 /** The Settings entry, shared by every app: one label, one accelerator
  * (⌘, on macOS and Ctrl+, elsewhere), one action. The shell owns the
  * Settings view, so it registers the action; an app running on its own
@@ -793,6 +831,7 @@ export function helpMenuTemplate(
     submenu: [
       ...extraItems,
       ...(extraItems.length > 0 ? [{ type: 'separator' } as const] : []),
+      reportProblemMenuItem(labels),
       checkUpdatesMenuItem(labels),
       aboutMenuItem(labels),
     ],

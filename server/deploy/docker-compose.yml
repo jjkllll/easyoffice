@@ -9,7 +9,7 @@ services:
       dockerfile: Dockerfile
     container_name: easyoffice-server
     restart: unless-stopped
-    # 只监听本机，由 Nginx/Caddy 反代 api.jjkllll.top → api.easyoffice.top
+    # 只监听本机，由 Nginx/Caddy 反代 https://api.easyoffice.top
     ports:
       - "127.0.0.1:${EO_HOST_PORT:-3000}:3000"
     env_file:

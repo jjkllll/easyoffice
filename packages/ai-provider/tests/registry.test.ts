@@ -7,7 +7,7 @@ import {
   modelLacksVision,
 } from '../src/registry'
 import { endpointUrl } from '../src/protocols/shared'
-import { AI_PROVIDERS, GENSPARK_LLM_BASE_URLS } from '../src/providers'
+import { AI_PROVIDERS, EASEOFFICE_LLM_BASE_URLS } from '../src/providers'
 import type { AiProviderConfig, AiProviderId } from '../src/types'
 
 function config(model: string, baseUrl?: string): AiProviderConfig {
@@ -19,23 +19,23 @@ describe('provider registry', () => {
     for (const meta of AI_PROVIDERS) {
       expect(AI_PROVIDER_ADAPTERS[meta.id].meta).toBe(meta)
     }
-    // The catalog is BYOK-only, so the retired genspark adapter has no meta and
+    // The catalog is BYOK-only, so the retired easyoffice adapter has no meta and
     // is unreachable; every listed provider still needs its adapter.
     expect(Object.keys(AI_PROVIDER_ADAPTERS).sort()).toEqual(
-      [...AI_PROVIDERS.map((m) => m.id), 'genspark'].sort(),
+      [...AI_PROVIDERS.map((m) => m.id), 'easyoffice'].sort(),
     )
   })
 
-  it('routes genspark by model id prefix onto the two proxy endpoints', () => {
-    const resolve = (model: string) => AI_PROVIDER_ADAPTERS.genspark.resolveEndpoint(config(model))
+  it('routes easyoffice by model id prefix onto the two proxy endpoints', () => {
+    const resolve = (model: string) => AI_PROVIDER_ADAPTERS.easyoffice.resolveEndpoint(config(model))
     expect(resolve('claude-opus-4-7')).toEqual({
       protocol: 'anthropic',
-      baseUrl: GENSPARK_LLM_BASE_URLS.anthropic,
+      baseUrl: EASEOFFICE_LLM_BASE_URLS.anthropic,
     })
     // gpt-5.x fixes sampling, so the proxy's OpenAI route also drops temperature
     expect(resolve('gpt-5.2')).toEqual({
       protocol: 'openai-compatible',
-      baseUrl: GENSPARK_LLM_BASE_URLS.openai,
+      baseUrl: EASEOFFICE_LLM_BASE_URLS.openai,
       omitTemperature: true,
     })
   })
@@ -63,7 +63,7 @@ describe('provider registry', () => {
       protocol: 'openai-compatible',
       baseUrl: 'https://api.deepseek.com/v1',
     })
-    // a config still carrying the Genspark pool spelling goes out as the vendor id
+    // a config still carrying the EasyOffice pool spelling goes out as the vendor id
     expect(AI_PROVIDER_ADAPTERS.deepseek.resolveEndpoint(config('deep-seek-v4.1-flash'))).toEqual({
       protocol: 'openai-compatible',
       baseUrl: 'https://api.deepseek.com/v1',
@@ -396,10 +396,10 @@ describe('provider registry', () => {
     ).toBe('https://mirror/v1')
   })
 
-  it('only genspark authenticates through the gsk login', () => {
+  it('only easyoffice authenticates through the gsk login', () => {
     for (const [id, adapter] of Object.entries(AI_PROVIDER_ADAPTERS)) {
       expect(adapter.capabilities.auth).toBe(
-        id === 'genspark' ? 'gsk-login' : id === 'codex' ? 'codex-chatgpt' : 'api-key',
+        id === 'easyoffice' ? 'gsk-login' : id === 'codex' ? 'codex-chatgpt' : 'api-key',
       )
     }
   })

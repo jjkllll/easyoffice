@@ -31,8 +31,8 @@ export class LocalStreamingSession {
     private readonly stream: OnlineStreamLike,
   ) {}
 
-  static start(settings: AiSettings, modelsRoot: string): LocalStreamingSession {
-    const { setup, threads } = resolveLocalModel(settings, modelsRoot)
+  static start(settings: AiSettings, modelsRoot: string, bundledRoot = ''): LocalStreamingSession {
+    const { setup, threads } = resolveLocalModel(settings, modelsRoot, bundledRoot)
     if (!setup.online) {
       throw new VoiceEngineError(
         'not-configured',

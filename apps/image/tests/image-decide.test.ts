@@ -1,17 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentSkill, AgentToolCall } from '@easyoffice/agent-core'
 import { withDecideTool } from '@easyoffice/agent-core'
+import {
+  createImageDecideSkill,
+  matchImageQuickIntent,
+  type ImageRouteResult,
+} from '../src/renderer/src/ai/decide-skill'
 
 const hostMocks = vi.hoisted(() => ({
-  run: vi.fn(async () => ({ ok: true, changed: 1 })),
-  validate: vi.fn(() => [] as string[]),
+  rotate: vi.fn(async () => '旋转 90°'),
+  autoEnhance: vi.fn(async () => '自动增强'),
 }))
-vi.mock('../src/renderer/src/macros/host', () => ({
-  runImageMacro: hostMocks.run,
-  validateImageMacro: hostMocks.validate,
-}))
-
-import { createImageDecideSkill, type ImageRouteResult } from '../src/renderer/src/macros/decide-skill'
 
 const skillResult = (id: string): ImageRouteResult => ({
   outcome: 'skill',
@@ -26,14 +25,14 @@ const deps = (route: (i: unknown) => Promise<ImageRouteResult>, over: Record<str
   enabled: () => true,
   decisionShadow: () => false,
   route: route as never,
-  host: {} as never,
+  host: { rotate: hostMocks.rotate, autoEnhance: hostMocks.autoEnhance } as never,
   ...over,
 })
 
 describe('Image decide skill', () => {
   beforeEach(() => {
-    hostMocks.run.mockClear()
-    hostMocks.validate.mockClear()
+    hostMocks.rotate.mockClear()
+    hostMocks.autoEnhance.mockClear()
   })
 
   it('shadow records the route with shadow:true and never executes', async () => {
@@ -43,7 +42,8 @@ describe('Image decide skill', () => {
     expect(out.handled).toBeFalsy()
     expect(out.summary).toBe('shadow')
     expect(route).toHaveBeenCalledWith({ app: 'image', intent: '顺时针旋转90度', context: { hasImage: true }, shadow: true })
-    expect(hostMocks.run).not.toHaveBeenCalled()
+    expect(hostMocks.rotate).not.toHaveBeenCalled()
+    expect(hostMocks.autoEnhance).not.toHaveBeenCalled()
   })
 
   it('falls back after the route timeout and never runs a late route', async () => {
@@ -52,19 +52,18 @@ describe('Image decide skill', () => {
     const out = await tool.executeIntent('顺时针旋转90度')
     expect(out.handled).toBeFalsy()
     expect(out.summary).toBe('fallback')
-    expect(hostMocks.run).not.toHaveBeenCalled()
+    expect(hostMocks.rotate).not.toHaveBeenCalled()
   })
 
-  it('executes rotate + enhance through the macro host', async () => {
+  it('executes rotate + enhance through the image host', async () => {
     const route = vi.fn(async () => skillResult('image.rotate-enhance'))
     const tool = createImageDecideSkill(deps(route))
     const out = await tool.executeIntent('顺时针旋转90度并自动增强')
     expect(out.handled).toBe(true)
     expect(out.mutated).toBe(true)
-    const macro = (hostMocks.run.mock.calls[0] as unknown[] | undefined)?.[0] as {
-      steps: Array<{ ops: Array<Record<string, unknown>> }>
-    }
-    expect(macro.steps[0]?.ops).toEqual([{ op: 'rotate', degrees: 90 }, { op: 'autoEnhance' }])
+    expect(hostMocks.rotate).toHaveBeenCalledWith(90)
+    expect(hostMocks.autoEnhance).toHaveBeenCalledTimes(1)
+    expect(out.output).toContain('已执行')
   })
 
   it('withDecideTool exposes a serializable definition and dispatches locally via call.input.intent', async () => {
@@ -98,5 +97,39 @@ describe('Image decide skill', () => {
     expect(baseCalls).toEqual([])
     enabled = false
     expect(composed.tools.map((t) => t.name)).toEqual(['photo_adjust'])
+  })
+})
+
+describe('Image zero-model quick command', () => {
+  beforeEach(() => {
+    hostMocks.rotate.mockClear()
+    hostMocks.autoEnhance.mockClear()
+  })
+
+  it('matches a whole-sentence rotation command and leaves questions/compounds to the model', () => {
+    expect(matchImageQuickIntent('顺时针旋转90度')).toEqual({
+      skillId: 'image.rotate-enhance',
+      label: '旋转图片',
+    })
+    expect(matchImageQuickIntent('顺时针旋转90度并自动增强')).toEqual({
+      skillId: 'image.rotate-enhance',
+      label: '旋转并自动增强',
+    })
+    expect(matchImageQuickIntent('顺时针旋转90度并告诉我效果')).toBeNull()
+    expect(matchImageQuickIntent('如何旋转图片90度？')).toBeNull()
+    expect(matchImageQuickIntent('旋转图片')).toBeNull()
+  })
+
+  it('runs the real image host in shadow/disabled mode without asking either route', async () => {
+    const route = vi.fn(async () => skillResult('image.rotate-enhance'))
+    const tool = createImageDecideSkill(
+      deps(route, { enabled: () => false, decisionShadow: () => true }),
+    )
+    const quick = await tool.executeQuickIntent('顺时针旋转90度并自动增强')
+    expect(quick?.command.skillId).toBe('image.rotate-enhance')
+    expect(quick?.execution.handled).toBe(true)
+    expect(route).not.toHaveBeenCalled()
+    expect(hostMocks.rotate).toHaveBeenCalledWith(90)
+    expect(hostMocks.autoEnhance).toHaveBeenCalledTimes(1)
   })
 })

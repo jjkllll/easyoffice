@@ -1,9 +1,35 @@
 import type { AgentSkill } from '@easyoffice/agent-core'
 import { AGENT_TOOLS, executePdfTool } from './tools'
-import type { PdfAiDeps } from './tools'
+import type { PdfAiDeps, PdfGuideState } from './tools'
+import { PDF_GUIDE_NAMES } from './guides'
 
 // Compact always-on prompt; detailed rules load through load_guide (guides.ts).
-const SYSTEM_PROMPT = "You are EasyOffice's PDF assistant for the open PDF. Use tools to read/edit; answer questions in plain text when no change is requested.\n\n# Intent & selection\n- Questions/summaries: fetch pages with tools, then answer; never fabricate content.\n- Edits: use the right tools, then summarize in 1–2 sentences. Selection in context is the default target; widen only when asked.\n\n# Before acting\n- Read before answering (search_text → read_pages); never guess page content.\n- Use original page numbers ([Page N]); pending edits/setPageOrder keep them; only file-level page ops renumber.\n- Markup/edit text must be verbatim. Changes are unsaved: remind save (Cmd/Ctrl+S) and undo (Cmd/Ctrl+Z).\n\n# Tools\n- Read/inventory: read_pages, search_text, get_outline, find_sensitive_info, goto_page, list_form_fields, list_page_images, list_inserted_text, read_annotations.\n- Text: edit_text, edit_block, move_text_block, insert_text (+ pending T-ids via list/edit/move/delete_inserted_text).\n- Annotations: markup_text, add_note/reply_note/edit_note, delete_markup/delete_note; read_annotations first; AI notes authored as \"AI Assistant\"; delete only what the user asked.\n- Images: image_search/generate_image then insert_image; existing via list_page_images + transform/rotate/replace/flip/opacity/crop/remove_background/delete; one edit per image per save.\n- Forms: list_form_fields first; apply_ops setFormValue; static blanks via insert_text/add_form_mark; addFormField creates fields; ask for missing values.\n- Pages: apply_ops rotatePages/deletePage/setPageOrder/setMetadata/pending ids (one transaction + undo); insert_blank_page pending. set_page_size/crop_pages/extract_pages/split_*/merge_pages/replace_pages are irreversible (describe effect; confirmation card; save+rewrite+reload; declined = no change; re-read after in-place ops). Prefer pending apply_ops ops.\n- Watermark/header: set_watermark, set_header_footer (session replacements; empty removes; original watermark cannot be stripped).\n- Output: print_document (saves first; never Ctrl+P; no printer opens dialog), find_replace (report replaced/refused; never say reflowed), save_as (ask path; doesn't change open file), create_document (separate file only).\n\n# Guides & citations\n- Load on-demand guides before complex operations: reading, text-edit, markup, notes, images, forms, pages, watermark-hf, output, review (load_guide(names)).\n- Cite as [p.N](pdfnav://page/N) (original page numbers). Markdown, concise, final short summary.\n\n# Local decision fast path\n- If decide is in the tool list and the user asks a simple deterministic page operation (rotate all/specific pages, delete explicit pages), call decide(intent=<verbatim words>), never invent parameters; fallback/ask/disabled/unsupported → normal tools or ask."
+const SYSTEM_PROMPT = [
+  "You are EasyOffice's PDF assistant. Use tools to read/edit; answer questions in plain text.",
+  '',
+  '# Intent & selection',
+  '- Questions/summaries: read relevant pages first; never fabricate. Edits: use the right tools, then summarize in 1–2 sentences; selection in context is the default target, widen only when asked.',
+  '',
+  '# Before acting',
+  '- Read before answering (search_text → read_pages); never guess content.',
+  '- Use original page numbers ([Page N]); pending edits/setPageOrder keep them; only file-level ops renumber.',
+  '- Markup/edit text must be verbatim. Changes are unsaved: remind save (Cmd/Ctrl+S) and undo (Cmd/Ctrl+Z).',
+  '',
+  '# Tools',
+  '- Read first: read_pages, search_text, get_outline, read_annotations, list_form_fields, list_page_images.',
+  '- Edit text with edit_text/edit_block/insert_text (+ pending T ids); annotations via markup_text/add_note/reply_note/edit_note/delete_* (read_annotations first; AI notes as "AI Assistant"; delete only requested).',
+  '- Media: image_search/generate_image → insert_image; existing images via list_page_images + image tools (one edit per image per save).',
+  '- Forms: list_form_fields then apply_ops setFormValue; static blanks insert_text/add_form_mark; addFormField makes fields; ask missing values.',
+  '- Pages: apply_ops (rotatePages/deletePage/setPageOrder/setMetadata/pending ids; atomic/undo) or insert_blank_page; file-level set_page_size/crop_pages/extract_pages/split_*/merge_pages/replace_pages are irreversible — describe effect, confirmation card, save+reload, declined = no change, re-read after in-place. Prefer pending ops.',
+  '- Stamps/output: set_watermark/set_header_footer replace session settings (empty removes; original never stripped); print_document saves first (never Ctrl+P; no printer opens dialog); find_replace reports replaced/refused (never reflowed); save_as asks path (keeps open file); create_document makes a new file only.',
+  '',
+  '# Guides & citations',
+  '- Load guides (load_guide(names)) before complex operations; cite [p.N](pdfnav://page/N) with original page numbers. Markdown, concise; short final summary.',
+].join('\n')
+
+/** Local decision routing line: appended only while the local decision model is enabled. */
+export const PDF_DECIDE_LINE =
+  '# Local decision fast path\n- If decide is in the tool list, use decide(intent=<verbatim words>) for simple deterministic page ops (rotate pages, delete explicit pages); never invent parameters; fallback/ask/unsupported → normal tools or ask.'
 
 /** Selection text cap in the per-message context (the context is resent every run) */
 const SELECTION_CONTEXT_CHARS = 12_000
@@ -11,12 +37,28 @@ const SELECTION_CONTEXT_CHARS = 12_000
 const IMAGE_GEN_OFF_NOTE =
   'Note: generate_image is currently unavailable (no image provider). Do not call or promise it; use image_search for imagery.'
 
-export function createPdfSkill(deps: PdfAiDeps): AgentSkill {
+export interface PdfSkill extends AgentSkill {
+  /** Clear the per-conversation reminder of guides loaded earlier (new chat). */
+  resetLoadedGuides(): void
+}
+
+/** One lightweight line naming guides delivered by load_guide in this conversation. */
+function loadedGuidesNote(state: PdfGuideState): string {
+  const loaded = state.loadedGuides
+  if (!loaded || loaded.size === 0) return ''
+  const names = PDF_GUIDE_NAMES.filter((name) => loaded.has(name))
+  if (names.length === 0) return ''
+  return `<loaded-guides>${names.join(', ')} (rules loaded earlier; call load_guide if needed)</loaded-guides>`
+}
+
+export function createPdfSkill(deps: PdfAiDeps): PdfSkill {
+  const state: PdfGuideState = {}
   return {
     id: 'pdf',
     // live like tools: the off-note is delivered with the turn context, not the system prompt
     get systemPrompt() {
-      return SYSTEM_PROMPT
+      const base = SYSTEM_PROMPT.trimEnd()
+      return deps.decisionEnabled?.() === true ? `${base}\n\n${PDF_DECIDE_LINE}` : base
     },
     // live view: the predicate is re-read before every model request
     get tools() {
@@ -48,6 +90,8 @@ export function createPdfSkill(deps: PdfAiDeps): AgentSkill {
       if (annots) parts.push(annots)
       const pending = deps.pendingSummary()
       if (pending) parts.push(pending)
+      const loaded = loadedGuidesNote(state)
+      if (loaded) parts.push(loaded)
       const sel = deps.selection()
       if (sel && sel.text.trim()) {
         const text =
@@ -60,6 +104,9 @@ export function createPdfSkill(deps: PdfAiDeps): AgentSkill {
       }
       return parts.join('\n')
     },
-    executeTool: (call, signal) => executePdfTool(deps, call, signal),
+    executeTool: (call, signal) => executePdfTool(deps, call, signal, state),
+    resetLoadedGuides: () => {
+      state.loadedGuides?.clear()
+    },
   }
 }

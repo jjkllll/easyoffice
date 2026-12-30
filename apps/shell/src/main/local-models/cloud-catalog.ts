@@ -11,8 +11,12 @@ import { app } from 'electron'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { updateServiceBaseUrl } from '../update-policy'
-import { DECISION_CATALOG, LLM_CATALOG } from '../../../../../packages/local-models/src'
-import type { ModelSources, ModelSpec } from '../../../../../packages/local-models/src'
+import {
+  DECISION_CATALOG,
+  EMBEDDING_CATALOG,
+  LLM_CATALOG,
+} from '@easyoffice/local-models'
+import type { ModelSources, ModelSpec } from '@easyoffice/local-models'
 import { VOICE_MODEL_CATALOG } from '@easyoffice/ai-provider'
 import type { VoiceModelMeta } from '@easyoffice/ai-provider'
 import type { ImageFileRole, ImageModelDef, ImageModelFile } from '../local-image/models'
@@ -48,12 +52,34 @@ export interface RawImageModel {
   files: RawImageFile[]
 }
 
+export interface RawRuntimePackage {
+  label?: string
+  url: string
+  sha256: string
+  archive: string
+  binary?: string
+  sizeBytes?: number
+  minSm?: number
+  maxSm?: number
+  version?: string
+  minCuda?: string
+}
+
+export interface RawRuntimePackages {
+  cuda?: {
+    libs?: Record<string, RawRuntimePackage & { minCuda: string }>
+    llama?: Record<string, RawRuntimePackage[]>
+    sd?: Record<string, RawRuntimePackage>
+  }
+}
+
 export interface RawCatalog {
   updatedAt: string
   llm?: RawFlatModel[]
   decision?: RawFlatModel[]
   voice?: RawFlatModel[]
   image?: RawImageModel[]
+  runtimes?: RawRuntimePackages
 }
 
 interface CacheFile {
@@ -181,6 +207,67 @@ function parseImage(raw: unknown): RawImageModel[] | null {
   return out
 }
 
+function parseRuntimePackage(raw: unknown, requireCuda: boolean): RawRuntimePackage | null {
+  if (!raw || typeof raw !== 'object') return null
+  const entry = raw as Record<string, unknown>
+  if (typeof entry.url !== 'string' || !URL_RE.test(entry.url.trim())) return null
+  if (typeof entry.sha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(entry.sha256.trim())) return null
+  if (typeof entry.archive !== 'string' || !entry.archive.trim()) return null
+  if (requireCuda && (typeof entry.minCuda !== 'string' || !entry.minCuda.trim())) return null
+  const optionalString = (key: string): string | undefined =>
+    typeof entry[key] === 'string' && String(entry[key]).trim()
+      ? String(entry[key]).trim()
+      : undefined
+  const optionalNumber = (key: string): number | undefined =>
+    typeof entry[key] === 'number' && Number.isFinite(entry[key]) ? Number(entry[key]) : undefined
+  return {
+    url: entry.url.trim(),
+    sha256: entry.sha256.trim(),
+    archive: entry.archive.trim(),
+    ...(optionalString('label') ? { label: optionalString('label') } : {}),
+    ...(optionalString('binary') ? { binary: optionalString('binary') } : {}),
+    ...(optionalString('version') ? { version: optionalString('version') } : {}),
+    ...(optionalString('minCuda') ? { minCuda: optionalString('minCuda') } : {}),
+    ...(optionalNumber('sizeBytes') !== undefined
+      ? { sizeBytes: optionalNumber('sizeBytes') }
+      : {}),
+    ...(optionalNumber('minSm') !== undefined ? { minSm: optionalNumber('minSm') } : {}),
+    ...(optionalNumber('maxSm') !== undefined ? { maxSm: optionalNumber('maxSm') } : {}),
+  }
+}
+
+function parseRuntimePackages(raw: unknown): RawRuntimePackages | null {
+  if (!raw || typeof raw !== 'object') return null
+  const cudaRaw = (raw as Record<string, unknown>).cuda
+  if (!cudaRaw || typeof cudaRaw !== 'object') return null
+  const cuda = cudaRaw as Record<string, unknown>
+  const libs: Record<string, RawRuntimePackage & { minCuda: string }> = {}
+  if (cuda.libs && typeof cuda.libs === 'object') {
+    for (const [platform, value] of Object.entries(cuda.libs as Record<string, unknown>)) {
+      const parsed = parseRuntimePackage(value, true)
+      if (parsed?.minCuda) libs[platform] = parsed as RawRuntimePackage & { minCuda: string }
+    }
+  }
+  const llama: Record<string, RawRuntimePackage[]> = {}
+  if (cuda.llama && typeof cuda.llama === 'object') {
+    for (const [platform, value] of Object.entries(cuda.llama as Record<string, unknown>)) {
+      if (!Array.isArray(value)) continue
+      const parsed = value
+        .map((item) => parseRuntimePackage(item, false))
+        .filter((item): item is RawRuntimePackage => item !== null)
+      if (parsed.length > 0) llama[platform] = parsed
+    }
+  }
+  const sd: Record<string, RawRuntimePackage> = {}
+  if (cuda.sd && typeof cuda.sd === 'object') {
+    for (const [platform, value] of Object.entries(cuda.sd as Record<string, unknown>)) {
+      const parsed = parseRuntimePackage(value, false)
+      if (parsed) sd[platform] = parsed
+    }
+  }
+  return { cuda: { libs, llama, sd } }
+}
+
 function validate(raw: Record<string, unknown>): RawCatalog {
   const catalog: RawCatalog = {
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
@@ -189,10 +276,12 @@ function validate(raw: Record<string, unknown>): RawCatalog {
   const decision = parseFlatList(raw.decision)
   const voice = parseFlatList(raw.voice)
   const image = parseImage(raw.image)
+  const runtimes = parseRuntimePackages(raw.runtimes)
   if (llm) catalog.llm = llm
   if (decision) catalog.decision = decision
   if (voice) catalog.voice = voice
   if (image) catalog.image = image
+  if (runtimes) catalog.runtimes = runtimes
   return catalog
 }
 
@@ -204,7 +293,8 @@ function readCache(): CacheFile | null {
       unknown
     >
     const catalog = validate(source)
-    if (!catalog.llm && !catalog.decision && !catalog.voice && !catalog.image) return null
+    if (!catalog.llm && !catalog.decision && !catalog.voice && !catalog.image && !catalog.runtimes)
+      return null
     return {
       fetchedAt: typeof raw.fetchedAt === 'string' ? raw.fetchedAt : '',
       catalog,
@@ -216,6 +306,11 @@ function readCache(): CacheFile | null {
 
 export function cachedCloudLocalCatalog(): RawCatalog | null {
   return readCache()?.catalog ?? null
+}
+
+/** Optional CUDA runtime package settings sent with the cloud model catalogue. */
+export function cachedRuntimePackages(): RawRuntimePackages | null {
+  return readCache()?.catalog.runtimes ?? null
 }
 
 function buildSpec(
@@ -270,6 +365,11 @@ export function activeLlmCatalog(): ModelSpec[] {
       'llm',
     ),
   )
+}
+
+/** Embedding models are built-in only for now; the cloud catalogue has no embedding list. */
+export function activeEmbeddingCatalog(): ModelSpec[] {
+  return [...EMBEDDING_CATALOG]
 }
 
 export function activeDecisionCatalog(): ModelSpec[] {
@@ -404,7 +504,7 @@ export async function fetchCloudLocalCatalog(): Promise<{
   const body = (await response.json()) as Record<string, unknown>
   const catalog = validate({ ...body, updatedAt: body.updatedAt ?? new Date().toISOString() })
   if (!catalog.updatedAt) catalog.updatedAt = new Date().toISOString()
-  if (!catalog.llm && !catalog.decision && !catalog.voice && !catalog.image) {
+  if (!catalog.llm && !catalog.decision && !catalog.voice && !catalog.image && !catalog.runtimes) {
     throw new Error('云端返回的模型列表格式不正确')
   }
   mkdirSync(dirname(cachePath()), { recursive: true })

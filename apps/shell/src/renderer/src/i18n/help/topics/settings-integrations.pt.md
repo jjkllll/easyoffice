@@ -47,11 +47,11 @@ As Configurações podem registrar o EasyOffice como o aplicativo que abre arqui
 - Ajuda ▸ Avisos de software de terceiros: o inventário completo das licenças de código aberto que acompanha o aplicativo.
 - Ajuda ▸ Procurar atualizações…: inicia uma verificação manual; e se houver uma versão mais recente, o EasyOffice propõe a instalação.
 
-## Entrar na Genspark
+## Entrar na EasyOffice
 
 - O acesso (nas Configurações ou na lista de projetos na nuvem) usa um fluxo de **código de dispositivo**: o EasyOffice mostra um código e abre o início de sessão no navegador; e a partir daí o processo prossegue sozinho.
-- O início de sessão serve apenas para: a lista de projetos na nuvem e os modelos hospedados da Genspark. Sem ele, todas as funcionalidades locais e os modelos personalizados continuam a funcionar.
-- Sair da conta pede confirmação primeiro e depois desconecta todas as funções de IA ligadas à conta Genspark (projetos na nuvem e modelos hospedados); as funções locais continuam funcionando.
+- O início de sessão serve apenas para: a lista de projetos na nuvem e os modelos hospedados da EasyOffice. Sem ele, todas as funcionalidades locais e os modelos personalizados continuam a funcionar.
+- Sair da conta pede confirmação primeiro e depois desconecta todas as funções de IA ligadas à conta EasyOffice (projetos na nuvem e modelos hospedados); as funções locais continuam funcionando.
 
 ## Integração MCP (para usuários avançados / clientes de IA)
 

@@ -124,7 +124,7 @@ export const ru = {
   aiNetworkError:
     'Проблема с сетью: не удалось подключиться к сервису ИИ. Проверьте подключение и повторите попытку',
   aiCreditsExhausted:
-    'Кредиты EasyOffice исчерпаны. Пополните баланс на genspark.ai/pricing и повторите попытку',
+    'Кредиты EasyOffice исчерпаны. Пополните баланс на easyoffice.top/pricing и повторите попытку',
   aiSumReadAttachment: 'Чтение вложения',
   aiSumImageAttachment: 'Вложенное изображение {name}',
   aiSumRead: 'Чтение {name}',
@@ -213,4 +213,16 @@ export const ru = {
   aiMindMapToggleLayout: 'Сменить макет',
   aiMindMapLayoutTopDown: 'Переключиться на макет сверху вниз',
   aiMindMapLayoutLeftRight: 'Переключиться на макет слева направо',
+  aiMeetingBtn: 'Meeting minutes',
+  aiMeetingTranscribing: 'Transcribing the recording locally…',
+  aiMeetingTranscribeFailed: 'Audio transcription failed; check the voice input model/settings',
+  aiMeetingOrganizing: 'Organising the minutes in chunks…',
+  aiMeetingDone: 'Minutes inserted into the current document',
+  aiMeetingDateLabel: 'Date',
+  aiMeetingAttendeesLabel: 'Attendees',
+  aiMeetingSpeakersLabel: 'Speakers',
+  aiMeetingTopics: 'Topics and discussion',
+  aiMeetingDecisions: 'Decisions',
+  aiMeetingActions: 'Action items',
+  aiMeetingUncertainties: 'Open items',
 } satisfies Record<keyof typeof zh, string>

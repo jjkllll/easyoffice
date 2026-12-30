@@ -5,17 +5,17 @@ import type { DocumentTabKind } from '../shared/tabs-api'
 // variants (.docm/.dotx/.dotm), WPS Writer (.wps/.wpt), RTF, Word 2003 XML,
 // MHTML archives, PowerPoint .ppt and .hwp/.hwpx open through the
 // docs/slides/sheets import filters (converted copies)
-const DOCX_RE =
-  /\.(docx|docm|dotx|dotm|doc|dot|wps|wpt|rtf|xml|mht|mhtml|odt|ott|hwpx|hwp)$/i
+const DOCX_RE = /\.(docx|docm|dotx|dotm|doc|dot|wps|wpt|rtf|xml|mht|mhtml|odt|ott|hwpx|hwp)$/i
 const XLSX_RE = /\.(xlsx|xlsm|xls|csv|tsv|ods|ots)$/i
 const PPTX_RE = /\.(pptx|ppt|odp|otp)$/i
 const PDF_RE = /\.pdf$/i
 const HTML_RE = /\.html?$/i
 const IMAGE_RE = /\.(png|jpe?g|webp|bmp|gif|avif)$/i
+const VIDEO_RE = /\.(mp4|webm|avi|mov|mkv)$/i
 
 const TEXT_RE = /\.(md|markdown|txt|json)$/i
 
-export { DOCX_RE, XLSX_RE, PPTX_RE, PDF_RE, HTML_RE, IMAGE_RE, TEXT_RE }
+export { DOCX_RE, XLSX_RE, PPTX_RE, PDF_RE, HTML_RE, IMAGE_RE, VIDEO_RE, TEXT_RE }
 
 export function appForPath(path: string): DocumentTabKind | undefined {
   if (DOCX_RE.test(path)) return 'docs'

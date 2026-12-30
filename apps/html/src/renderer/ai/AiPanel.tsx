@@ -18,8 +18,9 @@ import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from 
 import {
   AgentLoop,
   composeSkills,
-  preRouteWithDecision,
   preRouteAllowed,
+  preRouteEditorTurn,
+  preRouteQuickAllowed,
   withAttachedSkills,
   withDecideTool,
   resetDecisionRouteState,
@@ -28,6 +29,7 @@ import type { AgentImage } from '@easyoffice/agent-core'
 import type { AiSettings } from '@easyoffice/ai-provider'
 import { imageGenerationAvailable } from '@easyoffice/ai-provider/browser'
 import { ATTACHMENT_IMAGE_EXTS } from '../../shared/ipc'
+import { candidateSkills } from '@easyoffice/local-models'
 import type { AttachmentAddResult, AttachmentMeta } from '../../shared/ipc'
 import {
   AI_VOICE_LABELS,
@@ -329,7 +331,7 @@ export function AiPanel({
     busy,
     submit: (text, atts) => {
       const loop = loopRef.current
-      if (!loop || loop.busy) return false
+      if (!loop || loop.busy || runStartingRef.current) return false
       send(text, text, false, atts, undefined)
       return true
     },
@@ -734,8 +736,12 @@ export function AiPanel({
   runBriefWriterRef.current = runBriefWriter
 
   const loopRef = useRef<AgentLoop<DocSnapshot> | null>(null)
+  const htmlSkillRef = useRef<ReturnType<typeof createDocumentSkill> | null>(null)
+  const runStartingRef = useRef(0)
   const decideToolRef = useRef<ReturnType<typeof createHtmlDecideSkill> | null>(null)
   const preRouteAllowedRef = useRef(false)
+  const decisionUnavailableRef = useRef(false)
+  const quickAllowedRef = useRef(false)
   if (!decideToolRef.current) {
     decideToolRef.current = createHtmlDecideSkill({
       enabled: () => settingsRef.current?.localLlm?.decision?.enabled === true,
@@ -765,39 +771,44 @@ export function AiPanel({
     })
   }
   if (!loopRef.current) {
+    const htmlSkill = createDocumentSkill(
+      {
+        getText: () => depsRef.current.access.getText(),
+        getVersion: () => depsRef.current.access.getVersion(),
+        getMap: () => depsRef.current.access.getMap(),
+        getLastManualVersion: () => depsRef.current.access.getLastManualVersion(),
+        getFilePath: () => depsRef.current.access.getFilePath(),
+        getSelectedSid: () =>
+          queueRunRef.current ? null : depsRef.current.access.getSelectedSid(),
+        applyOps: (ops, label) => depsRef.current.access.applyOps(ops, label),
+        replaceAll: (html, label) => depsRef.current.access.replaceAll(html, label),
+        askClarification: (questions) =>
+          new Promise((resolve) => {
+            clarifyResolverRef.current = resolve
+            setActiveClarify(questions)
+          }),
+        confirmBrief: (brief) =>
+          new Promise((resolve) => {
+            briefResolverRef.current = resolve
+            setActiveBrief(brief)
+          }),
+        writePage: (spec, signal) => runPageWriterRef.current(spec, signal),
+        planBrief: (spec, signal) => runBriefWriterRef.current(spec, signal),
+        getInstruction: () => runInstructionRef.current,
+        resolveAttachmentSrc: (ref) => resolveAttachmentSrc(ref),
+        listAttachmentNames: () => availableAttachments().map((a) => a.name),
+      },
+      () => imageGenerationAvailable(settingsRef.current, gskLoggedInRef.current),
+      () =>
+        settingsRef.current?.localLlm?.decision?.enabled === true &&
+        !decisionUnavailableRef.current,
+    )
+    htmlSkillRef.current = htmlSkill
     loopRef.current = new AgentLoop<DocSnapshot>({
       transport: transportRef.current,
       skill: withDecideTool(
         composeSkills('html+search', '', [
-          createDocumentSkill(
-            {
-              getText: () => depsRef.current.access.getText(),
-              getVersion: () => depsRef.current.access.getVersion(),
-              getMap: () => depsRef.current.access.getMap(),
-              getLastManualVersion: () => depsRef.current.access.getLastManualVersion(),
-              getFilePath: () => depsRef.current.access.getFilePath(),
-              getSelectedSid: () =>
-                queueRunRef.current ? null : depsRef.current.access.getSelectedSid(),
-              applyOps: (ops, label) => depsRef.current.access.applyOps(ops, label),
-              replaceAll: (html, label) => depsRef.current.access.replaceAll(html, label),
-              askClarification: (questions) =>
-                new Promise((resolve) => {
-                  clarifyResolverRef.current = resolve
-                  setActiveClarify(questions)
-                }),
-              confirmBrief: (brief) =>
-                new Promise((resolve) => {
-                  briefResolverRef.current = resolve
-                  setActiveBrief(brief)
-                }),
-              writePage: (spec, signal) => runPageWriterRef.current(spec, signal),
-              planBrief: (spec, signal) => runBriefWriterRef.current(spec, signal),
-              getInstruction: () => runInstructionRef.current,
-              resolveAttachmentSrc: (ref) => resolveAttachmentSrc(ref),
-              listAttachmentNames: () => availableAttachments().map((a) => a.name),
-            },
-            () => imageGenerationAvailable(settingsRef.current, gskLoggedInRef.current),
-          ),
+          htmlSkill,
           createSearchSkill(),
           createFilesSkill(availableAttachments),
           createIntentSkill(
@@ -805,22 +816,32 @@ export function AiPanel({
             () => isDocEmpty(depsRef.current.access.getText()),
           ),
         ]),
+        () => decideToolRef.current,
         () =>
-          decideToolRef.current,
-        () => settingsRef.current?.localLlm?.decision?.enabled === true,
+          settingsRef.current?.localLlm?.decision?.enabled === true &&
+          !decisionUnavailableRef.current,
       ),
       captureSnapshot: () => depsRef.current.getSnapshot(),
-      preRoute: (instruction, _signal, captureSnapshot) =>
-        preRouteAllowedRef.current
-          ? preRouteWithDecision({
-              app: 'html',
-              intent: instruction,
-              context: {},
-              tool: decideToolRef.current,
-              shadow: settingsRef.current?.localLlm?.decision?.shadow === true,
-              ...(captureSnapshot ? { captureSnapshot } : {}),
-            })
-          : null,
+      preRoute: async (instruction, signal, captureSnapshot) => {
+        decisionUnavailableRef.current = false
+        const decision = settingsRef.current?.localLlm?.decision
+        const outcome = await preRouteEditorTurn({
+          app: 'html',
+          intent: instruction,
+          context: {},
+          tool: decideToolRef.current,
+          quickAllowed: quickAllowedRef.current,
+          routeAllowed: preRouteAllowedRef.current,
+          shadow: decision?.enabled === true && decision?.shadow === true,
+          enabled: decision?.enabled === true,
+          transport: transportRef.current,
+          candidates: candidateSkills('html', {}),
+          ...(signal ? { signal } : {}),
+          ...(captureSnapshot ? { captureSnapshot } : {}),
+        })
+        decisionUnavailableRef.current = outcome.decisionUnavailable
+        return outcome.result
+      },
       systemSuffix: () => aiLangDirective(langRef.current),
       events: {
         onText: (text) => patchLast({ text }),
@@ -1033,7 +1054,9 @@ export function AiPanel({
   ): boolean => {
     const instruction = text.trim()
     const loop = loopRef.current
-    if (!instruction || !loop || loop.busy) return false
+    if (!instruction || !loop || loop.busy || runStartingRef.current) return false
+    const seq = ++sendSeqRef.current
+    runStartingRef.current = seq
     // the message consumes the composer attachments: echoed on the bubble, images multimodal, files via the skill
     const sentAtts = attachmentsOverride ?? attachmentsRef.current
     if (sentAtts.length > 0) {
@@ -1076,25 +1099,39 @@ export function AiPanel({
     // internal batch protocol text behind a queue submission
     persistMessage('user', displayText ?? instruction, undefined, sentAtts, scope)
     // Stop / New chat during the pre-run reads (settings, image bytes) bump the sequence; a stale send never starts the loop
-    const seq = ++sendSeqRef.current
     void (async () => {
       try {
         settingsRef.current = await window.htmlApi.getAiSettings()
         const images = sentAtts.length > 0 ? await collectImages(sentAtts) : []
-        if (!mountedRef.current || seq !== sendSeqRef.current) return
+        if (!mountedRef.current || seq !== sendSeqRef.current) {
+          if (runStartingRef.current === seq) runStartingRef.current = 0
+          return
+        }
         const withSkills = await withSkillBodies(instruction, sentSkills)
-        if (!mountedRef.current || seq !== sendSeqRef.current) return
-        preRouteAllowedRef.current =
-          preRouteAllowed({
-            enabled: settingsRef.current?.localLlm?.decision?.enabled === true,
-            images: images.length,
-            attachments: sentAtts.length,
-            skills: sentSkills.length,
-            internal: queueRun,
-            displayMatches: displayText === undefined,
-          })
+        if (!mountedRef.current || seq !== sendSeqRef.current) {
+          if (runStartingRef.current === seq) runStartingRef.current = 0
+          return
+        }
+        preRouteAllowedRef.current = preRouteAllowed({
+          enabled: settingsRef.current?.localLlm?.decision?.enabled === true,
+          images: images.length,
+          attachments: sentAtts.length,
+          skills: sentSkills.length,
+          internal: queueRun,
+          displayMatches: displayText === undefined,
+        })
+        quickAllowedRef.current = preRouteQuickAllowed({
+          shadow: settingsRef.current?.localLlm?.decision?.enabled === true && settingsRef.current?.localLlm?.decision?.shadow === true,
+          images: images.length,
+          attachments: sentAtts.length,
+          skills: sentSkills.length,
+          internal: queueRun,
+          displayMatches: displayText === undefined,
+        })
+        if (runStartingRef.current === seq) runStartingRef.current = 0
         await loop.run(withSkills, images.length > 0 ? images : undefined)
       } catch (err) {
+        if (runStartingRef.current === seq) runStartingRef.current = 0
         // a send cancelled during its pre-run reads must not paint its error onto a later turn's bubble
         if (!mountedRef.current || seq !== sendSeqRef.current) return
         patchLast({
@@ -1148,6 +1185,7 @@ export function AiPanel({
   /** pre-run send in flight (reads before loop.run): cancelling it drops the empty reply and marks the message undelivered */
   const cancelPendingSend = (): void => {
     sendSeqRef.current++
+    runStartingRef.current = 0
     setChat((prev) => {
       const last = prev.at(-1)
       if (!last || last.role !== 'assistant' || !last.streaming || last.text) return prev
@@ -1322,6 +1360,7 @@ export function AiPanel({
                 msgQueue.clear()
                 stop()
                 loopRef.current?.reset()
+                htmlSkillRef.current?.resetLoadedGuides()
                 setBusy(false)
                 setChat([])
                 setReceipts([])

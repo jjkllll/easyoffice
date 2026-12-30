@@ -36,7 +36,7 @@ import type {
   AiSettings,
   AiStreamChunk,
   AiStreamRequest,
-  GenSparkAccountStatus,
+  EasyOfficeAccountStatus,
 } from '@easyoffice/ai-provider'
 
 import type {
@@ -88,7 +88,7 @@ export type {
   AiSettings,
   AiStreamChunk,
   AiStreamRequest,
-  GenSparkAccountStatus,
+  EasyOfficeAccountStatus,
 } from '@easyoffice/ai-provider'
 export { AI_PROVIDERS } from '@easyoffice/ai-provider/browser'
 export type { AgentToolCall, AgentToolDef } from '@easyoffice/agent-core'
@@ -2417,6 +2417,7 @@ export interface SlidesApi {
     mode?: 'replace' | 'append' | 'replace_at' | 'insert_at',
     atIndex?: number,
     deckName?: string,
+    landingKey?: string,
   ) => Promise<
     | (OpenResult & {
         appendedFrom?: number
@@ -2424,6 +2425,7 @@ export interface SlidesApi {
         insertedIndex?: number
         fallbackReason?: string
         imageFailures?: { page: number; url: string }[]
+        alreadyLanded?: boolean
       })
     | { error: string }
   >
@@ -3028,11 +3030,11 @@ export interface SlidesApi {
   skillText: (name: string) => Promise<string>
   aiStream: (request: AiStreamRequest) => Promise<void>
   aiStreamCancel: (requestId: string) => Promise<void>
-  /** Genspark account status (gsk login state); with withEmail also fetches the email (needs a network request, slower) */
-  aiGskStatus: (withEmail?: boolean) => Promise<GenSparkAccountStatus>
-  /** Open the browser to log into Genspark (fire-and-forget; aiGskStatus turns logged-in once done) */
+  /** EasyOffice account status (gsk login state); with withEmail also fetches the email (needs a network request, slower) */
+  aiGskStatus: (withEmail?: boolean) => Promise<EasyOfficeAccountStatus>
+  /** Open the browser to log into EasyOffice (fire-and-forget; aiGskStatus turns logged-in once done) */
   aiGskLogin: () => Promise<void>
-  /** A browser-approved Genspark login landed (whichever surface started it) */
+  /** A browser-approved EasyOffice login landed (whichever surface started it) */
   onGskLoginLanded: (handler: () => void) => () => void
   /** Record a run that ended without a usable reply, for post-mortem (fire-and-forget, never throws) */
   aiLogRunFailure: (entry: AiRunFailure) => Promise<void>
@@ -3084,7 +3086,7 @@ export interface SlidesApi {
     ext?: string
     keepSrcRect?: boolean
   }) => Promise<RenderSlide | null>
-  /** gsk (Genspark) AI image generation/editing, returns the image URL (error prompts login when logged out) */
+  /** gsk (EasyOffice) AI image generation/editing, returns the image URL (error prompts login when logged out) */
   generateImage: (op: {
     prompt: string
     model?: string
@@ -3093,7 +3095,7 @@ export interface SlidesApi {
     imageSize?: string
     transparentBackground?: boolean
   }) => Promise<{ url?: string; error?: string }>
-  /** gsk (Genspark) media analysis: image/audio/video content understanding, returns analysis text */
+  /** gsk (EasyOffice) media analysis: image/audio/video content understanding, returns analysis text */
   analyzeMedia: (op: {
     mediaUrls: string[]
     requirements: string

@@ -73,6 +73,8 @@ export interface AiVoiceInputSettings {
 }
 
 export interface AiVoiceSettings {
+  /** bumped when shipping defaults change, so old defaults are migrated once */
+  version: number
   enabled: boolean
   engine: AiVoiceEngine
   cloud: AiVoiceCloudSettings
@@ -279,8 +281,9 @@ const MAX_PROMPT = 2000
 
 export function defaultAiVoiceSettings(): AiVoiceSettings {
   return {
-    enabled: false,
-    engine: 'cloud',
+    version: 2,
+    enabled: true,
+    engine: 'local',
     cloud: {
       provider: 'follow',
       baseUrl: '',
@@ -292,18 +295,17 @@ export function defaultAiVoiceSettings(): AiVoiceSettings {
     },
     local: {
       runtime: 'builtin',
-      modelId: '',
+      modelId: DEFAULT_VOICE_MODEL_ID,
       threads: 2,
       downloadSource: 'auto',
       preloadModel: false,
     },
     input: {
-      mode: 'whole',
-      autoStart: false,
-      continuous: false,
+      mode: 'streaming',
+      autoStart: true,
+      continuous: true,
       idleSleepMin: 3,
-      // off = the transcript lands in the composer and the user sends it
-      autoCommit: false,
+      autoCommit: true,
       endpointSilenceMs: 1200,
       maxSentenceSec: 20,
       punctuate: true,
@@ -358,10 +360,25 @@ export function normalizeAiVoiceSettings(raw: unknown): AiVoiceSettings {
   const cloud = asRecord(source.cloud)
   const local = asRecord(source.local)
   const input = asRecord(source.input)
+  const version = typeof source.version === 'number' ? source.version : 0
+  const legacy = version < base.version
   const modelId = shortText(local.modelId, MAX_SHORT)
+  const rawModelId = findVoiceModel(modelId) ? modelId : ''
+  const rawEnabled = typeof source.enabled === 'boolean' ? source.enabled : base.enabled
+  const rawEngine = pickEnum(source.engine, VOICE_ENGINES, base.engine)
+  const rawMode =
+    input.mode === 'sentence' ? 'streaming' : pickEnum(input.mode, VOICE_MODES, base.input.mode)
+  const rawAutoStart = typeof input.autoStart === 'boolean' ? input.autoStart : base.input.autoStart
+  const rawContinuous =
+    typeof input.continuous === 'boolean' ? input.continuous : base.input.continuous
+  const rawAutoCommit =
+    typeof input.autoCommit === 'boolean' ? input.autoCommit : base.input.autoCommit
   return {
-    enabled: typeof source.enabled === 'boolean' ? source.enabled : base.enabled,
-    engine: pickEnum(source.engine, VOICE_ENGINES, base.engine),
+    version: base.version,
+    // v1 defaults (off / cloud / whole / no auto-start) migrate once to the
+    // bundled-local defaults; non-default choices survive.
+    enabled: legacy && rawEnabled === false ? base.enabled : rawEnabled,
+    engine: legacy && rawEngine === 'cloud' ? base.engine : rawEngine,
     cloud: {
       provider: pickEnum(cloud.provider, ['follow', 'custom'] as const, base.cloud.provider),
       baseUrl: httpUrl(cloud.baseUrl),
@@ -381,7 +398,7 @@ export function normalizeAiVoiceSettings(raw: unknown): AiVoiceSettings {
       // external-service choice from an older file is migrated to builtin
       runtime: 'builtin',
       // a hand-edited id that is not in the catalog is dropped, not kept
-      modelId: findVoiceModel(modelId) ? modelId : '',
+      modelId: legacy && rawModelId === '' ? base.local.modelId : rawModelId,
       threads: clampInt(local.threads, VOICE_THREADS_MIN, VOICE_THREADS_MAX, base.local.threads),
       downloadSource: pickEnum(
         local.downloadSource,
@@ -393,14 +410,11 @@ export function normalizeAiVoiceSettings(raw: unknown): AiVoiceSettings {
     },
     input: {
       // 'sentence' was the pre-auto-start name for live dictation
-      mode:
-        input.mode === 'sentence'
-          ? 'streaming'
-          : pickEnum(input.mode, VOICE_MODES, base.input.mode),
-      autoStart: typeof input.autoStart === 'boolean' ? input.autoStart : base.input.autoStart,
-      continuous: typeof input.continuous === 'boolean' ? input.continuous : base.input.continuous,
+      mode: legacy && rawMode === 'whole' ? base.input.mode : rawMode,
+      autoStart: legacy && rawAutoStart === false ? base.input.autoStart : rawAutoStart,
+      continuous: legacy && rawContinuous === false ? base.input.continuous : rawContinuous,
       idleSleepMin: clampInt(input.idleSleepMin, 0, 60, base.input.idleSleepMin),
-      autoCommit: typeof input.autoCommit === 'boolean' ? input.autoCommit : base.input.autoCommit,
+      autoCommit: legacy && rawAutoCommit === false ? base.input.autoCommit : rawAutoCommit,
       endpointSilenceMs: clampInt(
         input.endpointSilenceMs,
         VOICE_ENDPOINT_SILENCE_MIN_MS,

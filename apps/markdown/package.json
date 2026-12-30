@@ -23,6 +23,7 @@
     "@codemirror/view": "^6.43.11",
     "@easyoffice/agent-core": "*",
     "@easyoffice/ai-provider": "*",
+    "@easyoffice/local-models": "*",
     "@easyoffice/ai-search": "*",
     "@easyoffice/docx-engine": "*",
     "@easyoffice/electron-utils": "*",

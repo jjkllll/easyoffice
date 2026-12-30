@@ -23,6 +23,8 @@ export {
   editMenuTemplate,
   helpMenuTemplate,
   hasSettingsInvoker,
+  reportProblemMenuItem,
+  setReportProblemInvoker,
   setSettingsInvoker,
   setUpdateCheckInvoker,
   settingsMenuItem,

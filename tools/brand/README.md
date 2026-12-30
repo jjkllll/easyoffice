@@ -7,7 +7,7 @@ regenerated rather than hand-edited in six places.
 |---|---|
 | `make-icon.py` | draws the placeholder mark (blue rounded square, white E) at 1024 px and writes `icon.png`, `icon-512.png`, `icon-256.png`, `icon.ico` |
 | `make-icon-set.py` | re-cuts `apps/shell/build/icons/*.png` from that master |
-| `rebrand-strings.mjs` | one-shot wording sweep (Genspark -> EasyOffice) over the UI string tables |
+| `rebrand-strings.mjs` | one-shot wording sweep (EasyOffice -> EasyOffice) over the UI string tables |
 
 ## Where the outputs live
 

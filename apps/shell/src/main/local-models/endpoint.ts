@@ -11,7 +11,7 @@ import {
   type AiSettings,
 } from '@easyoffice/ai-provider'
 import { restrictFileToOwner, writeJsonAtomic } from '@easyoffice/electron-utils'
-import { LOCAL_ENDPOINT_ID } from '../../../../../packages/local-models/src'
+import { LOCAL_ENDPOINT_ID } from '@easyoffice/local-models'
 
 /**
  * Keeps the local endpoint visible in every model picker.
@@ -128,7 +128,7 @@ export function syncLocalRoleEndpoint(info: LocalEndpointInfo, role: LocalRole):
     return
   }
   const settings = readSettings()
-  const unconfigured = activeProvider(settings) === 'genspark' || settings.provider === 'genspark'
+  const unconfigured = activeProvider(settings) === 'easyoffice' || settings.provider === 'easyoffice'
   const next = upsertCustomEndpoint(settings, localEndpointEntry(info, role), unconfigured)
   const sanitized = sanitizeAiSettings(next)
   if (!sanitized) throw new Error('invalid settings payload for the local endpoint')

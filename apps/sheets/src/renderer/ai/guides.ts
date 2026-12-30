@@ -13,6 +13,7 @@ import workflowGuide from './prompts/guides/workflow.md?raw'
 import operationsGuide from './prompts/guides/operations.md?raw'
 import outputGuide from './prompts/guides/output.md?raw'
 import disciplineGuide from './prompts/guides/discipline.md?raw'
+import recognitionGuide from './prompts/guides/recognition.md?raw'
 
 /**
  * On-demand prompt guides: the base system prompt stays small, the load_guide
@@ -47,7 +48,7 @@ export const GUIDE_CATALOG: Readonly<Record<string, GuideEntry>> = {
     content: chartsGuide,
   },
   data: {
-    description: 'hyperlinks, filters, conditional formats, validation, names, notes',
+    description: 'filters, validation, conditional formats, names, notes, table queries/SQL/scripts',
     content: dataGuide,
   },
   'financial-formatting': {
@@ -85,6 +86,10 @@ export const GUIDE_CATALOG: Readonly<Record<string, GuideEntry>> = {
   discipline: {
     description: 'general discipline: sources, claims, formulas, bulk jobs',
     content: disciplineGuide,
+  },
+  recognition: {
+    description: 'OCR/image/chart/transcript extraction: clean, structure, verify',
+    content: recognitionGuide,
   },
 }
 

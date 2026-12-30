@@ -48,9 +48,10 @@ async function launchWithDecision(shadow: boolean) {
 
 async function stubDecision(
   app: Awaited<ReturnType<typeof launchShell>>['app'],
-  opts: { shadow?: boolean },
+  opts: { shadow?: boolean; firstFallback?: boolean; routerReply?: string },
 ) {
-  await app.evaluate(({ ipcMain }, opts: { shadow?: boolean }) => {
+  await app.evaluate(
+    ({ ipcMain }, opts: { shadow?: boolean; firstFallback?: boolean; routerReply?: string }) => {
     const g = globalThis as unknown as { __routeCalls?: unknown[]; __aiCalls?: number }
     g.__routeCalls = []
     g.__aiCalls = 0
@@ -60,6 +61,16 @@ async function stubDecision(
     ipcMain.handle('local-models:route', (_event, raw: unknown) => {
       const input = raw as { app?: string; intent?: string; shadow?: boolean }
       g.__routeCalls!.push(input)
+      if (!opts.shadow && opts.firstFallback && g.__routeCalls!.length === 1) {
+        return {
+          outcome: 'fallback',
+          reason: 'try main',
+          skill: null,
+          confidence: 0,
+          alternatives: [],
+          latencyMs: 0,
+        }
+      }
       return {
         outcome: 'skill',
         reason: 'ok',
@@ -78,11 +89,16 @@ async function stubDecision(
           event.sender.send('ai:stream-chunk', { requestId: request.requestId, ...chunk })
       }
       setTimeout(() => {
-        send({ type: 'delta', text: 'LLM_OK' })
+        send({
+          type: 'delta',
+          text: opts.routerReply && g2.__aiCalls === 1 ? opts.routerReply : 'LLM_OK',
+        })
         send({ type: 'done' })
       }, 20)
     })
-  }, opts)
+    },
+    opts,
+  )
 }
 
 test('Sheets pre-route executes freeze-header without the main LLM', async () => {
@@ -90,7 +106,7 @@ test('Sheets pre-route executes freeze-header without the main LLM', async () =>
   const { launched, sheets, composer } = await launchWithDecision(false)
   try {
     await stubDecision(launched.app, {})
-    await composer.fill('冻结首行')
+    await composer.fill('让表头一直可见')
     await composer.press('Enter')
     await expect(sheets.locator('.ai-chat')).toContainText('已执行', { timeout: 20_000 })
     const result = await launched.app.evaluate(() => {
@@ -109,7 +125,7 @@ test('Sheets pre-route shadow records the route and leaves the request to the ma
   const { launched, sheets, composer } = await launchWithDecision(true)
   try {
     await stubDecision(launched.app, { shadow: true })
-    await composer.fill('冻结首行')
+    await composer.fill('让表头一直可见')
     await composer.press('Enter')
     await expect(sheets.locator('.ai-chat')).toContainText('LLM_OK', { timeout: 30_000 })
     await expect(sheets.locator('.ai-chat')).not.toContainText('已执行')
@@ -121,5 +137,46 @@ test('Sheets pre-route shadow records the route and leaves the request to the ma
     expect(result.shadow).toEqual([true])
   } finally {
     await closeAndSaveVideo(launched, 'sheets-ai-shadow')
+  }
+})
+
+test('Sheets one-shot LLM route takes over a simple command after the local route fails', async () => {
+  test.setTimeout(120_000)
+  const { launched, sheets, composer } = await launchWithDecision(false)
+  try {
+    await stubDecision(launched.app, {
+      firstFallback: true,
+      routerReply: '{"skill":"sheets.freeze-header"}',
+    })
+    await composer.fill('让表头一直可见')
+    await composer.press('Enter')
+    await expect(sheets.locator('.ai-chat')).toContainText('已执行', { timeout: 30_000 })
+    const result = await launched.app.evaluate(() => {
+      const g = globalThis as unknown as { __aiCalls: number; __routeCalls: unknown[] }
+      return { ai: g.__aiCalls, routes: g.__routeCalls }
+    })
+    expect(result.ai).toBe(1)
+    expect(result.routes.length).toBe(1)
+  } finally {
+    await closeAndSaveVideo(launched, 'sheets-quick-llm-route')
+  }
+})
+
+test('Sheets quick command freezes the header without decision or main LLM', async () => {
+  test.setTimeout(120_000)
+  const { launched, sheets, composer } = await launchWithDecision(false)
+  try {
+    await stubDecision(launched.app, {})
+    await composer.fill('冻结首行')
+    await composer.press('Enter')
+    await expect(sheets.locator('.ai-chat')).toContainText('已执行', { timeout: 20_000 })
+    const result = await launched.app.evaluate(() => {
+      const g = globalThis as unknown as { __aiCalls: number; __routeCalls: unknown[] }
+      return { ai: g.__aiCalls, routes: g.__routeCalls }
+    })
+    expect(result.ai).toBe(0)
+    expect(result.routes.length).toBe(0)
+  } finally {
+    await closeAndSaveVideo(launched, 'sheets-ai-quick')
   }
 })

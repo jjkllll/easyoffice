@@ -15,12 +15,17 @@ const cache = new WeakMap<Database, { config: FeatureConfig; expiresAt: number }
 const featureConfigSchema = z.object({
   freeStorageBytes: z.number().int().min(0).max(MAX_BYTES),
   uploadMaxBytes: z.number().int().min(1).max(MAX_BYTES),
+  cloudFilesEnabled: z.boolean().default(true),
 })
 
 export type FeatureConfigInput = z.infer<typeof featureConfigSchema>
 
 export function defaultFeatureConfig(): FeatureConfig {
-  return { freeStorageBytes: DEFAULT_FREE_STORAGE_BYTES, uploadMaxBytes: DEFAULT_UPLOAD_MAX_BYTES }
+  return {
+    freeStorageBytes: DEFAULT_FREE_STORAGE_BYTES,
+    uploadMaxBytes: DEFAULT_UPLOAD_MAX_BYTES,
+    cloudFilesEnabled: true,
+  }
 }
 
 function normalize(raw: unknown): FeatureConfig {
@@ -34,6 +39,7 @@ function normalize(raw: unknown): FeatureConfig {
       Number.isFinite(free) && free >= 0 ? Math.min(free, MAX_BYTES) : base.freeStorageBytes,
     uploadMaxBytes:
       Number.isFinite(upload) && upload > 0 ? Math.min(upload, MAX_BYTES) : base.uploadMaxBytes,
+    cloudFilesEnabled: r.cloudFilesEnabled !== false,
   }
 }
 
@@ -61,6 +67,7 @@ export async function saveFeatureConfig(
   const config: FeatureConfig = {
     freeStorageBytes: input.freeStorageBytes,
     uploadMaxBytes: input.uploadMaxBytes,
+    cloudFilesEnabled: input.cloudFilesEnabled !== false,
   }
   await db.upsert(COLLECTIONS.settings, {
     _id: FEATURE_CONFIG_ID,

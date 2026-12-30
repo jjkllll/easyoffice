@@ -227,6 +227,17 @@ html.easyoffice-popover-open .ribbon-tabs {
   flex: 1;
 }
 
+/* group caption (开始 / 图像 / 视图 tabs): centered under its buttons */
+.ribbon-group-label {
+  align-self: stretch;
+  padding-top: 2px;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
 /* muted verb leading a button row ("Insert  Heading Paragraph Image 鈥?): the ribbon has no tabs to say it */
 .rb-group-lead {
   flex-shrink: 0;
@@ -554,8 +565,12 @@ html.easyoffice-popover-open .ribbon-tabs {
 }
 
 .image-dialog {
-  min-width: 360px;
-  max-width: 780px;
+  width: 720px;
+  max-width: calc(100vw - 32px);
+  height: min(680px, calc(100vh - 32px));
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
   padding: 18px 20px 14px;
   border-radius: 10px;
   background: var(--surface);
@@ -563,10 +578,49 @@ html.easyoffice-popover-open .ribbon-tabs {
   box-shadow: var(--ribbon-card-shadow);
 }
 
+.image-gen-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
 .image-dialog h2 {
   margin: 0 0 14px;
   font-size: 14px;
   font-weight: 600;
+}
+
+.image-gen-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 14px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.image-gen-tab {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.image-gen-tab.on {
+  border-color: var(--border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.image-gen-tab:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .image-dialog-row {
@@ -616,7 +670,8 @@ html.easyoffice-popover-open .ribbon-tabs {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 16px;
+  margin-top: 12px;
+  flex: none;
 }
 
 .image-dialog-btn {
@@ -639,6 +694,30 @@ html.easyoffice-popover-open .ribbon-tabs {
 .image-dialog-btn:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+/* 选区生图: compact dialog and the matte toggle inside it */
+.image-dialog.image-region-dialog {
+  height: auto;
+  max-height: calc(100vh - 32px);
+}
+.image-region-size {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.image-region-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  cursor: pointer;
+}
+.image-region-toggle input[type='checkbox'] {
+  accent-color: var(--accent);
+}
+.image-region-toggle span {
+  color: var(--text-primary);
+  font-size: 12px;
 }
 
 /* ---- crop ------------------------------------------------------------ */
@@ -2545,17 +2624,16 @@ html.easyoffice-popover-open .ribbon-tabs {
   display: flex;
   align-items: center;
   gap: 2px;
-  margin: 10px 12px 8px;
+  margin: 12px 12px 8px;
   padding: 3px;
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
-  background: var(--surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--text-primary) 5%, transparent);
+  background: var(--surface-subtle);
 }
 .image-side .image-side-tab {
   flex: 1;
   min-width: 0;
-  min-height: 26px;
+  min-height: 28px;
   padding: 3px 2px;
   border: 0;
   border-radius: 7px;
@@ -2579,10 +2657,10 @@ html.easyoffice-popover-open .ribbon-tabs {
 }
 .image-side .image-side-tab.on,
 .image-side .image-side-tab.on:hover {
-  background: var(--accent);
-  color: var(--surface);
+  background: var(--surface);
+  color: var(--text-primary);
   font-weight: 600;
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--text-primary) 18%, transparent);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--text-primary) 10%, transparent);
 }
 .image-side button:focus-visible,
 .image-side select:focus-visible,
@@ -2605,7 +2683,7 @@ html.easyoffice-popover-open .ribbon-tabs {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   border: 1px solid var(--border-subtle);
   border-radius: 12px;
   background: var(--surface);
@@ -2619,7 +2697,7 @@ html.easyoffice-popover-open .ribbon-tabs {
 }
 .image-side .image-history {
   margin-bottom: 12px;
-  padding: 4px 0;
+  padding: 0;
   gap: 0;
 }
 .image-side .image-side-empty {
@@ -2644,7 +2722,7 @@ html.easyoffice-popover-open .ribbon-tabs {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 26px;
+  height: 28px;
   padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -2785,7 +2863,7 @@ html.easyoffice-popover-open .ribbon-tabs {
   justify-content: space-between;
   gap: 8px;
   min-height: 28px;
-  padding: 0 0 10px;
+  padding: 0 0 8px;
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-primary);
   font-size: 13px;
@@ -2796,22 +2874,22 @@ html.easyoffice-popover-open .ribbon-tabs {
 }
 .image-side .image-image-size {
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 .image-side .image-adjust-head-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 .image-side .image-adjust-row {
   display: grid;
-  grid-template-columns: 68px minmax(0, 1fr) 38px;
+  grid-template-columns: 64px minmax(0, 1fr) 40px;
   align-items: center;
   gap: 8px;
   min-height: 28px;
-  padding: 2px 0;
+  padding: 0;
   font-size: 12px;
 }
 .image-side .image-adjust-label {
@@ -2820,10 +2898,10 @@ html.easyoffice-popover-open .ribbon-tabs {
   white-space: nowrap;
 }
 .image-side .image-adjust-row em {
-  color: var(--accent);
-  font-size: 11px;
+  color: var(--text-primary);
+  font-size: 12px;
   font-style: normal;
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   text-align: right;
   cursor: pointer;
@@ -2835,13 +2913,13 @@ html.easyoffice-popover-open .ribbon-tabs {
 .image-side .image-mark-hint {
   margin: 0;
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
 }
 
 /* layers page */
 .image-side .image-layers {
-  gap: 10px;
+  gap: 12px;
 }
 .image-side .image-layers-head {
   display: flex;
@@ -2858,7 +2936,7 @@ html.easyoffice-popover-open .ribbon-tabs {
   font-size: 12px;
 }
 .image-side .image-layers-head label > span {
-  flex: 0 0 48px;
+  flex: 0 0 64px;
   white-space: nowrap;
 }
 .image-side .image-layers-head input[type='range'] {
@@ -2866,11 +2944,11 @@ html.easyoffice-popover-open .ribbon-tabs {
   min-width: 0;
 }
 .image-side .image-layers-head em {
-  flex: 0 0 34px;
-  color: var(--accent);
-  font-size: 11px;
+  flex: 0 0 40px;
+  color: var(--text-primary);
+  font-size: 12px;
   font-style: normal;
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -2909,7 +2987,7 @@ html.easyoffice-popover-open .ribbon-tabs {
 .image-side .image-layer-row.on,
 .image-side .image-layer-row.on:hover {
   background: var(--accent-soft);
-  border-color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .image-side .image-layer-eye,
 .image-side .image-layer-lock {
@@ -2984,11 +3062,11 @@ html.easyoffice-popover-open .ribbon-tabs {
 .image-side .image-layer-tag {
   flex: none;
   padding: 1px 6px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-subtle);
   border-radius: 6px;
   background: var(--surface-subtle);
   color: var(--text-secondary);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.4;
 }
 .image-side .image-layer-rename {
@@ -3000,11 +3078,11 @@ html.easyoffice-popover-open .ribbon-tabs {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
-  padding-top: 10px;
+  padding-top: 12px;
   border-top: 1px solid var(--border-subtle);
 }
 .image-side .image-layers-foot button {
-  height: 26px;
+  height: 28px;
   min-width: 0;
   padding: 0 4px;
   border: 1px solid var(--border);
@@ -3012,7 +3090,7 @@ html.easyoffice-popover-open .ribbon-tabs {
   background: var(--surface);
   color: var(--text-primary);
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
@@ -3036,12 +3114,12 @@ html.easyoffice-popover-open .ribbon-tabs {
   gap: 8px;
 }
 .image-side .image-adjust-head + .image-adjust-row {
-  margin-top: 2px;
+  margin-top: 0;
 }
 
 /* filters page */
 .image-side .image-filters {
-  gap: 10px;
+  gap: 8px;
 }
 .image-side .image-filter-grid {
   display: grid;
@@ -3052,14 +3130,14 @@ html.easyoffice-popover-open .ribbon-tabs {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 6px;
+  gap: 4px;
+  padding: 4px;
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
   background: var(--surface-subtle);
   color: var(--text-secondary);
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   transition:
@@ -3077,7 +3155,6 @@ html.easyoffice-popover-open .ribbon-tabs {
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 600;
-  box-shadow: 0 0 0 1px var(--accent);
 }
 .image-side .image-filter-thumb {
   width: 100%;
@@ -3093,7 +3170,7 @@ html.easyoffice-popover-open .ribbon-tabs {
   gap: 12px;
 }
 .image-side .image-image-section {
-  gap: 10px;
+  gap: 8px;
   padding-bottom: 0;
   border-bottom: 0;
 }
@@ -3111,16 +3188,21 @@ html.easyoffice-popover-open .ribbon-tabs {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 2px 0;
+  min-height: 28px;
+  padding: 0;
 }
 .image-side .image-image-panel .image-adjust-label {
-  flex: 0 0 56px;
-  width: 56px;
+  flex: 0 0 64px;
+  width: 64px;
 }
 .image-side .image-image-panel .image-adjust-row input[type='range'] {
   flex: 1;
   min-width: 0;
   width: auto;
+}
+.image-side .image-image-panel .image-adjust-row em {
+  flex: 0 0 40px;
+  cursor: default;
 }
 .image-side .image-image-num {
   flex: 1;
@@ -3145,19 +3227,19 @@ html.easyoffice-popover-open .ribbon-tabs {
 }
 .image-side .image-panel-section-head {
   gap: 8px;
-  min-height: 36px;
+  min-height: 40px;
   padding: 0;
 }
 .image-side .image-panel-section-toggle {
   gap: 8px;
-  padding: 8px 0;
+  padding: 10px 0;
   border-radius: 8px;
   color: var(--text-primary);
   font-size: 13px;
   font-weight: 600;
 }
-.image-side .image-panel-section-toggle:hover {
-  color: var(--accent);
+.image-side .image-panel-section-toggle:hover .image-panel-section-chevron {
+  color: var(--text-primary);
 }
 .image-side .image-panel-section-chevron {
   width: 12px;
@@ -3172,7 +3254,7 @@ html.easyoffice-popover-open .ribbon-tabs {
   color: inherit;
 }
 .image-side .image-panel-section-action {
-  gap: 6px;
+  gap: 8px;
 }
 .image-side .image-panel-section-body {
   gap: 8px;
@@ -3188,17 +3270,18 @@ html.easyoffice-popover-open .ribbon-tabs {
   opacity: 1;
 }
 .image-side .image-panel-section.active .image-panel-section-title {
-  color: var(--accent);
+  color: var(--text-primary);
 }
 .image-side .image-panel-section-active {
   margin-left: 6px;
-  padding: 0 8px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
 }
 .image-side .image-crop-controls {
   gap: 10px;
@@ -3223,8 +3306,8 @@ html.easyoffice-popover-open .ribbon-tabs {
 }
 .image-side .image-mark-group-label {
   color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
 }
 .image-side .image-mark-group .image-adjust-head,
 .image-side .image-ai-cutout .image-adjust-head {
@@ -3236,11 +3319,27 @@ html.easyoffice-popover-open .ribbon-tabs {
   font-weight: 500;
 }
 .image-side .image-mark-tools {
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
   padding-bottom: 0;
 }
+.image-side .image-mark-group[aria-label='内容'] .image-mark-tools {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.image-side .image-mark-group .image-mark-tool {
+  min-width: 0;
+  margin-left: 0;
+  padding: 0;
+}
 .image-side .image-mark-stickers {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
+  padding: 0;
+}
+.image-side .image-mark-sticker {
+  min-width: 0;
   padding: 0;
 }
 .image-side .image-mark-colour-box {
@@ -3252,6 +3351,13 @@ html.easyoffice-popover-open .ribbon-tabs {
   box-shadow: inset 0 0 0 1px var(--surface);
   vertical-align: -3px;
   cursor: pointer;
+}
+.image-side .image-mark-group .image-mark-colour-box {
+  width: 12px;
+  height: 12px;
+  margin-right: 4px;
+  border-radius: 3px;
+  vertical-align: 0;
 }
 .image-side .image-mark-palette {
   gap: 6px;
@@ -3280,8 +3386,15 @@ html.easyoffice-popover-open .ribbon-tabs {
   color: var(--text-secondary);
   font-size: 13px;
 }
+.image-side .image-adjust-row > .image-mark-text {
+  grid-column: 2 / -1;
+  width: 100%;
+  min-width: 0;
+}
 .image-side .image-mark-actions {
-  padding-top: 4px;
+  margin-top: 0;
+  padding: 12px 0 8px;
+  border-top: 1px solid var(--border-subtle);
 }
 .image-side .image-mark-actions .image-dialog-btn {
   flex: 1;
@@ -3311,27 +3424,29 @@ html.easyoffice-popover-open .ribbon-tabs {
 }
 .image-side .image-size-dims em {
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
 }
 .image-side .image-size-section .image-size-percent {
-  grid-template-columns: 56px minmax(0, 1fr) 40px;
+  grid-template-columns: 64px minmax(0, 1fr) 40px;
   gap: 8px;
 }
 .image-side .image-size-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
 }
 .image-side .image-size-presets .image-crop-ratio {
-  flex: 1;
   min-width: 0;
-  padding: 0 8px;
+  padding: 0;
 }
 .image-side .image-size-lock-row {
   gap: 8px;
-  padding: 2px 0;
+  min-height: 28px;
+  padding: 0;
   font-size: 12px;
 }
 .image-side .image-size-lock-row .image-adjust-label {
-  width: 56px;
+  width: 64px;
 }
 .image-side .image-size-lock {
   gap: 8px;
@@ -3340,19 +3455,30 @@ html.easyoffice-popover-open .ribbon-tabs {
 }
 .image-side .image-size-turn {
   gap: 6px;
-  padding: 2px 0;
+  padding: 0;
   font-size: 12px;
 }
+.image-side .image-size-turn > .image-adjust-label {
+  color: var(--text-secondary);
+}
 .image-side .image-size-turn-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
+}
+.image-side .image-size-turn-options .image-zoom-btn {
+  min-width: 0;
+  padding: 0 4px;
+  font-size: 11px;
 }
 .image-side .image-size-format {
   gap: 8px;
-  padding: 2px 0;
+  min-height: 28px;
+  padding: 0;
   font-size: 12px;
 }
 .image-side .image-size-format .image-adjust-label {
-  width: 56px;
+  width: 64px;
 }
 .image-side .image-size-format select {
   flex: 1;
@@ -3360,14 +3486,14 @@ html.easyoffice-popover-open .ribbon-tabs {
 }
 .image-side .image-size-format em {
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   font-style: normal;
 }
 
 /* 去背景 section */
 .image-side .image-ai-cutout {
-  gap: 10px;
-  margin-top: 10px;
+  gap: 8px;
+  margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--border-subtle);
 }
@@ -3375,10 +3501,10 @@ html.easyoffice-popover-open .ribbon-tabs {
   gap: 8px;
 }
 .image-side .image-ai-model {
-  gap: 2px;
+  gap: 4px;
   padding: 8px 10px;
   border: 1px solid var(--border-subtle);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface-subtle);
   color: var(--text-primary);
   font: inherit;
@@ -3395,7 +3521,6 @@ html.easyoffice-popover-open .ribbon-tabs {
 .image-side .image-ai-model.on {
   border-color: var(--accent);
   background: var(--accent-soft);
-  box-shadow: 0 0 0 1px var(--accent);
 }
 .image-side .image-ai-model:disabled {
   opacity: 0.55;
@@ -3407,23 +3532,42 @@ html.easyoffice-popover-open .ribbon-tabs {
 }
 .image-side .image-ai-model small {
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 1.4;
 }
 .image-side .image-cutout-colour-row {
+  display: flex;
   align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0;
+}
+.image-side .image-cutout-colour-row .image-adjust-label {
+  flex: 0 0 64px;
+  width: auto;
 }
 .image-side .image-cutout-colour {
-  width: 30px;
-  height: 26px;
+  flex: none;
+  width: 28px;
+  height: 28px;
   border-radius: 6px;
 }
+.image-side .image-cutout-colour-row .image-dialog-btn {
+  flex: 1;
+  min-width: 0;
+}
 .image-side .image-cutout-methods {
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 .image-side .image-cutout-methods .image-dialog-btn {
-  flex: 1 1 calc(50% - 3px);
-  min-width: 96px;
+  min-width: 0;
   padding: 0 8px;
+}
+.image-side .image-cutout-methods .image-dialog-btn.primary,
+.image-side .image-cutout-methods .image-dialog-btn:only-child {
+  grid-column: 1 / -1;
 }
 .image-side .image-model-progress {
   height: 20px;
@@ -3433,16 +3577,17 @@ html.easyoffice-popover-open .ribbon-tabs {
 }
 .image-side .image-model-progress em {
   color: var(--text-primary);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 /* history page */
 .image-side .image-history li {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 9px 14px;
+  min-height: 36px;
+  padding: 10px 12px;
   border-top: 1px solid var(--border-subtle);
   color: var(--text-primary);
   font-size: 12px;
@@ -3454,7 +3599,7 @@ html.easyoffice-popover-open .ribbon-tabs {
 .image-side .image-history li em {
   flex: none;
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   font-style: normal;
   font-variant-numeric: tabular-nums;
 }
@@ -3493,4 +3638,110 @@ html.easyoffice-popover-open .ribbon-tabs {
 .image-side .image-layer-lock:hover,
 .image-side .image-layer-lock.on {
   opacity: 1;
+}
+
+.image-gen-ref {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.image-gen-ref-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.image-gen-ref-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.image-gen-ref-list .image-gen-ref-pick {
+  width: auto;
+  min-width: 150px;
+  height: 48px;
+}
+
+.image-gen-ref-item .image-gen-ref-name {
+  max-width: 120px;
+}
+
+.image-gen-ref-thumb {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.image-gen-ref-pick {
+  width: 100%;
+  height: 72px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.image-gen-ref-pick:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.image-gen-ref-pick:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.image-gen-ref-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.image-gen-lora-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.image-gen-lora-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.image-gen-video-preview {
+  width: 100%;
+  max-height: 240px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.image-gen-ref-name {
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
 }

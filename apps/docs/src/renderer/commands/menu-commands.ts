@@ -267,6 +267,8 @@ export interface CommandHost {
   applyHeadingLevel(level: 0 | 1 | 2 | 3): void
   /** opens the AI panel and runs the instruction at once */
   aiPreset(instruction: string): void
+  /** transcribe a meeting recording locally and insert structured minutes into the current document */
+  aiMeetingMinutes?(): void
   /** Word's Spelling and Grammar dialog; with a grammar finding's id it opens at that finding and checks nothing anew */
   checkSpelling(grammarAt?: string): void
   /** asks the AI for synonyms of the selected word or short phrase */
@@ -2000,6 +2002,9 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   },
   'ai-preset': (host, payload) => {
     if (payload && host.hasDoc) host.aiPreset(payload)
+  },
+  'ai-meeting-minutes': (host) => {
+    if (host.hasDoc) host.aiMeetingMinutes?.()
   },
   'synonym-replace': (host, payload) => {
     const target = formatTarget(host)

@@ -47,11 +47,11 @@ A Beállításokban a EasyOffice beállítható alapértelmezett kezelőként a 
 - Súgó ▸ Harmadik felek közleményei: az alkalmazással szállított nyílt forráskódú összetevők teljes licenclistája.
 - Súgó ▸ Frissítések keresése: kézi ellenőrzést indít; ha van újabb verzió, felajánlja a telepítést.
 
-## Bejelentkezés a Gensparkba
+## Bejelentkezés a EasyOfficeba
 
 - A bejelentkezési pont (a Beállításokban vagy a felhőbeli projektlistában) **eszközkódos** folyamatot használ: a EasyOffice megjelenít egy kódot, és megnyitja a bejelentkezési oldalt a böngészőben; ha végeztél, a folyamat automatikusan folytatódik.
-- A bejelentkezésre kizárólag ezekhez van szükség: a felhőbeli projektlistához és a Genspark által üzemeltetett modellekhez. Enélkül is működik minden helyi funkció és az egyéni modellek.
-- A kijelentkezés előbb megerősítést kér, majd kijelentkeztet minden Genspark-fiókhoz kötött AI-funkcióból (felhőprojektek és tárolt modellek); a helyi funkciók tovább működnek.
+- A bejelentkezésre kizárólag ezekhez van szükség: a felhőbeli projektlistához és a EasyOffice által üzemeltetett modellekhez. Enélkül is működik minden helyi funkció és az egyéni modellek.
+- A kijelentkezés előbb megerősítést kér, majd kijelentkeztet minden EasyOffice-fiókhoz kötött AI-funkcióból (felhőprojektek és tárolt modellek); a helyi funkciók tovább működnek.
 
 ## MCP-integráció (haladó felhasználóknak / AI-klienseknek)
 

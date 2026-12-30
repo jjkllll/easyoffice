@@ -11,7 +11,11 @@ vi.mock('../src/renderer/macros/host', () => ({
   validateHtmlMacro: hostMocks.validate,
 }))
 
-import { createHtmlDecideSkill, type HtmlRouteResult } from '../src/renderer/macros/decide-skill'
+import {
+  createHtmlDecideSkill,
+  matchHtmlQuickIntent,
+  type HtmlRouteResult,
+} from '../src/renderer/macros/decide-skill'
 
 const skillResult = (id: string): HtmlRouteResult => ({
   outcome: 'skill',
@@ -99,5 +103,46 @@ describe('HTML decide skill', () => {
     expect(baseCalls).toEqual([])
     enabled = false
     expect(composed.tools.map((t) => t.name)).toEqual(['apply_ops'])
+  })
+})
+
+describe('HTML zero-model quick command', () => {
+  beforeEach(() => {
+    hostMocks.run.mockClear()
+    hostMocks.validate.mockClear()
+  })
+
+  it('matches a whole-sentence replace command and leaves questions/explanations to the model', () => {
+    expect(matchHtmlQuickIntent('把 alpha 替换成 gamma')).toEqual({
+      skillId: 'html.replace-text',
+      label: '批量替换文案',
+    })
+    expect(matchHtmlQuickIntent('如何把 alpha 替换成 gamma？')).toBeNull()
+    expect(matchHtmlQuickIntent('请解释后把 alpha 替换成 gamma')).toBeNull()
+    expect(matchHtmlQuickIntent('整理网页文案')).toBeNull()
+    expect(matchHtmlQuickIntent('把 alpha 替换成什么')).toBeNull()
+    expect(matchHtmlQuickIntent('把 alpha 替换成 gamma 并保存')).toBeNull()
+    expect(matchHtmlQuickIntent('把 alpha 替换成 gamma 后保存')).toBeNull()
+    expect(matchHtmlQuickIntent('把 alpha 换成 beta，把 gamma 换成 delta')).toBeNull()
+  })
+
+  it('runs the real html macro in shadow/disabled mode without asking either route', async () => {
+    const route = vi.fn(async () => skillResult('html.replace-text'))
+    const tool = createHtmlDecideSkill(
+      deps(route, { enabled: () => false, decisionShadow: () => true }),
+    )
+    const quick = await tool.executeQuickIntent('把 alpha 替换成 gamma')
+    expect(quick?.command.skillId).toBe('html.replace-text')
+    expect(quick?.execution.handled).toBe(true)
+    expect(route).not.toHaveBeenCalled()
+    const macro = (hostMocks.run.mock.calls[0] as unknown[] | undefined)?.[0] as {
+      steps: Array<{ ops: Array<Record<string, unknown>> }>
+    }
+    expect(macro.steps[0]?.ops[0]).toEqual({
+      op: 'str_replace',
+      old: 'alpha',
+      new: 'gamma',
+      replace_all: true,
+    })
   })
 })

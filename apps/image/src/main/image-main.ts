@@ -28,6 +28,7 @@ import {
   modelUrl,
   type ModelSpec,
 } from '../shared/ai-model'
+import { bundledMattingModelPath } from './bundled-model'
 
 /** Where the shell's renderer output lives; set once by the shell (or standalone). */
 export interface ImageRuntimePaths {
@@ -47,7 +48,7 @@ export function isImageView(webContentsId: number): boolean {
   return allowedByWc.has(webContentsId)
 }
 
-const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'avif']
+const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'avif', 'svg']
 /** Accepts anything Chromium can decode; the editor re-encodes to the chosen format. */
 const MAX_INPUT_BYTES = 128 * 1024 * 1024
 
@@ -136,7 +137,8 @@ export function registerImageIpc(): void {
         ? request.name.trim()
         : `image.${ext === 'jpeg' ? 'jpg' : ext}`
     const target = await dialog.showSaveDialog(win ?? undefined!, {
-      title: ext === 'pdf' ? '保存 PDF' : '保存图片',
+      title:
+        ext === 'pdf' ? '保存 PDF' : ['webm', 'mp4', 'avi'].includes(ext) ? '保存视频' : '保存图片',
       defaultPath: suggested,
       filters: [{ name: ext.toUpperCase(), extensions: [ext === 'jpeg' ? 'jpg' : ext] }],
     })
@@ -199,7 +201,7 @@ export function registerImageIpc(): void {
     broadcastAiModelChanged(typeof id === 'string' ? id : '')
     const model = modelById(typeof id === 'string' ? id : '')
     try {
-      const path = aiModelPath(model)
+      const path = userAiModelPath(model)
       if (existsSync(path)) rmSync(path, { force: true })
     } catch {
       // a locked file is not a reason to fail the whole call
@@ -223,7 +225,7 @@ export function registerImageIpc(): void {
   ipcMain.handle('image:ai-model-download', async (event, id: unknown) => {
     const model = modelById(typeof id === 'string' ? id : '')
     if (aiModelStatus(model).downloaded) return { ok: true, ...aiModelStatus(model) }
-    const target = aiModelPath(model)
+    const target = userAiModelPath(model)
     const partial = `${target}.part`
     const failures: string[] = []
     // ordered fastest-first: the domestic npm copy, then the domestic HF mirror,
@@ -484,9 +486,16 @@ function readTarMember(tgz: Buffer, member: string): Buffer | null {
   return null
 }
 
-/** Where a downloaded weight lives (per user profile, not per install). */
-function aiModelPath(model: ModelSpec): string {
+/** Where a user-downloaded/imported weight lives (per profile, writable). */
+function userAiModelPath(model: ModelSpec): string {
   return join(app.getPath('userData'), 'models', `${model.id}.onnx`)
+}
+
+/** The weight the app reads: a user copy wins over the read-only bundled one. */
+function aiModelPath(model: ModelSpec): string {
+  const user = userAiModelPath(model)
+  if (existsSync(user)) return user
+  return bundledMattingModelPath(model.id, process.resourcesPath, app.getAppPath()) ?? user
 }
 
 export interface AiModelStatus {
@@ -495,21 +504,42 @@ export interface AiModelStatus {
   bytes: number
   size: string
   path: string
+  /** true when the working weight is the copy shipped with the installer */
+  bundled?: boolean
 }
 
 function aiModelStatus(model: ModelSpec = modelById('u2netp')): AiModelStatus {
-  const path = aiModelPath(model)
+  const userPath = userAiModelPath(model)
+  const bundledPath = bundledMattingModelPath(model.id, process.resourcesPath, app.getAppPath())
+  let chosen = { path: userPath, bundled: false }
   try {
-    const bytes = statSync(path).size
+    if (existsSync(userPath) && statSync(userPath).size >= model.minBytes) {
+      chosen = { path: userPath, bundled: false }
+    } else if (bundledPath && statSync(bundledPath).size >= model.minBytes) {
+      chosen = { path: bundledPath, bundled: true }
+    }
+  } catch {
+    // unreadable copy: fall through to the user path reported as not downloaded
+  }
+  try {
+    const bytes = statSync(chosen.path).size
     return {
       id: model.id,
       downloaded: bytes >= model.minBytes,
       bytes,
       size: formatModelSize(bytes),
-      path,
+      path: chosen.path,
+      bundled: chosen.bundled,
     }
   } catch {
-    return { id: model.id, downloaded: false, bytes: 0, size: formatModelSize(0), path }
+    return {
+      id: model.id,
+      downloaded: false,
+      bytes: 0,
+      size: formatModelSize(0),
+      path: chosen.path,
+      bundled: false,
+    }
   }
 }
 
@@ -540,7 +570,9 @@ function readImage(
               ? 'image/bmp'
               : ext === 'avif'
                 ? 'image/avif'
-                : 'image/png'
+                : ext === 'svg'
+                  ? 'image/svg+xml'
+                  : 'image/png'
     allowedByWc.set(sender.id, path)
     return {
       path,

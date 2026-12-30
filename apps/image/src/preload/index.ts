@@ -1,4 +1,11 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type {
+  LocalVideoGenerateRequest,
+  LocalVideoGenerateResult,
+  LocalVideoJobProgress,
+  LocalVideoState,
+} from '../../../shell/src/shared/local-video-api'
+import type { ImageTextDecoderState } from '../../../shell/src/shared/image-text-decoder-api'
 
 export interface AiModelStatus {
   id: string
@@ -6,6 +13,7 @@ export interface AiModelStatus {
   bytes: number
   size: string
   path: string
+  bundled?: boolean
 }
 
 export interface AiModelProgress {
@@ -25,6 +33,7 @@ export interface LocalImageModelState {
   filesDone: number
   filesTotal: number
   imported?: boolean
+  hasTextDecoder?: boolean
 }
 
 export interface LocalImageRuntimeStatus {
@@ -54,12 +63,41 @@ export interface LocalImageGenerateRequest {
   steps?: number
   seed?: number
   modelId?: string
+  /** optional reference image as a data URL; switches generation to img2img */
+  referenceImage?: string
+  /** 0..1 img2img denoising strength; lower keeps the reference closer */
+  referenceStrength?: number
+  /** optional standalone text decoder model id */
+  textDecoderId?: string
 }
 
 export interface LocalImageGenerateResult {
   dataUrl: string
   width: number
   height: number
+  modelId: string
+}
+
+export interface ApiImageModelOption {
+  id: string
+  label: string
+  source: 'byok' | 'server'
+  provider: string
+  model: string
+}
+
+export interface ApiImageGenerateRequest {
+  prompt: string
+  modelId: string
+  referenceImage?: string
+  /** multiple reference images (data URLs) */
+  referenceImages?: string[]
+  aspectRatio?: string
+  resolution?: number
+}
+
+export interface ApiImageGenerateResult {
+  dataUrl: string
   modelId: string
 }
 
@@ -166,6 +204,8 @@ contextBridge.exposeInMainWorld('imageApi', {
     ipcRenderer.invoke('ai:open-model-settings') as Promise<void>,
   openSkillsSettings: (): Promise<void> =>
     ipcRenderer.invoke('ai:open-skills-settings') as Promise<void>,
+  openVideoModelSettings: (): Promise<void> =>
+    ipcRenderer.invoke('ai:open-video-settings') as Promise<void>,
   skillsList: (): Promise<Array<{ name: string; description: string }>> =>
     ipcRenderer.invoke('ai:skills-list'),
   skillText: (name: string): Promise<string> => ipcRenderer.invoke('ai:skill-text', name),
@@ -193,7 +233,34 @@ contextBridge.exposeInMainWorld('imageApi', {
   },
   localImageGenerate: (request: LocalImageGenerateRequest): Promise<LocalImageGenerateResult> =>
     ipcRenderer.invoke('local-image:generate', request),
+  localImageTextDecoders: (): Promise<ImageTextDecoderState[]> =>
+    ipcRenderer.invoke('local-image:text-decoders'),
   localImageCancelGenerate: (): Promise<void> => ipcRenderer.invoke('local-image:generate-cancel'),
+  localVideoState: (): Promise<LocalVideoState> => ipcRenderer.invoke('local-video:state'),
+  localVideoGenerate: (request: LocalVideoGenerateRequest): Promise<LocalVideoGenerateResult> =>
+    ipcRenderer.invoke('local-video:generate', request),
+  localVideoCancelGenerate: (): Promise<void> => ipcRenderer.invoke('local-video:generate-cancel'),
+  onLocalVideoProgress: (handler: (progress: LocalVideoJobProgress) => void): (() => void) => {
+    const listener = (_event: unknown, progress: LocalVideoJobProgress): void => handler(progress)
+    ipcRenderer.on('local-video:progress', listener)
+    return () => ipcRenderer.removeListener('local-video:progress', listener)
+  },
+  onLocalVideoChanged: (handler: () => void): (() => void) => {
+    const listener = (): void => handler()
+    ipcRenderer.on('local-video:changed', listener)
+    return () => ipcRenderer.removeListener('local-video:changed', listener)
+  },
+  onLocalImageChanged: (handler: () => void): (() => void) => {
+    const listener = (): void => handler()
+    ipcRenderer.on('local-image:changed', listener)
+    return () => ipcRenderer.removeListener('local-image:changed', listener)
+  },
+  apiImageModels: (): Promise<ApiImageModelOption[]> =>
+    ipcRenderer.invoke('local-image:api-models'),
+  apiImageGenerate: (request: ApiImageGenerateRequest): Promise<ApiImageGenerateResult> =>
+    ipcRenderer.invoke('local-image:api-generate', request),
+  apiImageCancelGenerate: (): Promise<void> =>
+    ipcRenderer.invoke('local-image:api-generate-cancel'),
   voiceTranscribe: (audio: unknown): Promise<unknown> =>
     ipcRenderer.invoke('home:voice-transcribe', audio),
   voiceStreamStart: (settings?: unknown): Promise<unknown> =>

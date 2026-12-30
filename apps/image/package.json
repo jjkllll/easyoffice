@@ -15,6 +15,7 @@
   "devDependencies": {
     "@easyoffice/agent-core": "*",
     "@easyoffice/ai-provider": "*",
+    "@easyoffice/local-models": "*",
     "@easyoffice/electron-utils": "*",
     "@easyoffice/i18n": "*",
     "@easyoffice/ui": "*",

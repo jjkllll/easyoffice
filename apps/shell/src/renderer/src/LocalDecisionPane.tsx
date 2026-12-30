@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { DECISION_CATALOG, overallBudget } from '../../../../../packages/local-models/src'
-import type { ModelSpec } from '../../../../../packages/local-models/src'
+import { DECISION_CATALOG, overallBudget } from '@easyoffice/local-models'
+import type { ModelSpec } from '@easyoffice/local-models'
 import type { AiLocalDecisionSettings, AiLocalRoute } from '@easyoffice/ai-provider/browser'
 import { DownloadAlert, useDownloadAlert } from './local-models-alert'
 import { localModelsApi } from './local-models-api'
 import { llmFill, llmLabels } from './llm-labels'
 import { useI18n } from './locale'
+import { LocalDecisionTestDialog } from './LocalDecisionTestDialog'
 
 /**
  * 设置 › 大语言模型 › 本地决策模型.
@@ -50,6 +51,7 @@ export function LocalDecisionPane(): React.JSX.Element {
   }>(null)
   const [routing, setRouting] = useState(false)
   const [starting, setStarting] = useState(false)
+  const [testOpen, setTestOpen] = useState(false)
   /** first click asks, second click deletes: a delete that "does nothing" is worse */
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [rowNotice, setRowNotice] = useState<string | null>(null)
@@ -247,24 +249,6 @@ export function LocalDecisionPane(): React.JSX.Element {
     }
   }
 
-  const test = async (): Promise<void> => {
-    const bridge = localModelsApi()
-    if (!bridge || !decision?.modelId) return
-    setBusy(true)
-    setNotice(null)
-    try {
-      const result = await bridge.test({
-        modelId: decision.modelId,
-        context: decision.context,
-        role: 'decision',
-      })
-      setNotice(result.stages.map((stage) => `${stage.ok ? '✓' : '✗'} ${stage.detail}`).join(' · '))
-      await load()
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const chooseFolder = (): void => {
     const bridge = localModelsApi() as unknown as {
       pickModelsDir?: () => Promise<{ ok: boolean; dir?: string }>
@@ -362,7 +346,7 @@ export function LocalDecisionPane(): React.JSX.Element {
             type="button"
             className="set-llm-btn set-llm-nowrap"
             disabled={busy || !decision?.modelId}
-            onClick={() => void test()}
+            onClick={() => setTestOpen(true)}
           >
             {labels.test}
           </button>
@@ -717,6 +701,15 @@ export function LocalDecisionPane(): React.JSX.Element {
         )}
         <p className="set-llm-note">{labels.routeNote}</p>
       </section>
+      {testOpen && decision?.modelId && (
+        <LocalDecisionTestDialog
+          modelId={decision.modelId}
+          onClose={() => {
+            setTestOpen(false)
+            void load()
+          }}
+        />
+      )}
     </div>
   )
 }

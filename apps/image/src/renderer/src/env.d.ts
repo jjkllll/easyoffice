@@ -1,6 +1,9 @@
 import type {
   AiModelProgress,
   AiModelStatus,
+  ApiImageGenerateRequest,
+  ApiImageGenerateResult,
+  ApiImageModelOption,
   LocalImageGenerateRequest,
   LanImagePeer,
   LocalImageGenerateResult,
@@ -8,6 +11,13 @@ import type {
   LocalImageRuntimeStatus,
   OpenedImage,
 } from '../../preload'
+import type {
+  LocalVideoGenerateRequest,
+  LocalVideoGenerateResult,
+  LocalVideoJobProgress,
+  LocalVideoState,
+} from '../../../../shell/src/shared/local-video-api'
+import type { ImageTextDecoderState } from '../../../../shell/src/shared/image-text-decoder-api'
 
 declare global {
   interface Window {
@@ -68,6 +78,7 @@ declare global {
       onAiSettingsChanged: (handler: () => void) => () => void
       openAiModelSettings: () => Promise<void>
       openSkillsSettings: () => Promise<void>
+      openVideoModelSettings: () => Promise<void>
       skillsList: () => Promise<Array<{ name: string; description: string }>>
       skillText: (name: string) => Promise<string>
       gskStatus: () => Promise<{ loggedIn?: boolean } | null>
@@ -80,7 +91,17 @@ declare global {
       localImageLanModels: () => Promise<LanImagePeer[]>
       onLocalImageLanChanged: (handler: (models: LanImagePeer[]) => void) => () => void
       localImageGenerate: (request: LocalImageGenerateRequest) => Promise<LocalImageGenerateResult>
+      localImageTextDecoders: () => Promise<ImageTextDecoderState[]>
       localImageCancelGenerate: () => Promise<void>
+      localVideoState: () => Promise<LocalVideoState>
+      localVideoGenerate: (request: LocalVideoGenerateRequest) => Promise<LocalVideoGenerateResult>
+      localVideoCancelGenerate: () => Promise<void>
+      onLocalVideoProgress: (handler: (progress: LocalVideoJobProgress) => void) => () => void
+      onLocalVideoChanged: (handler: () => void) => () => void
+      onLocalImageChanged: (handler: () => void) => () => void
+      apiImageModels: () => Promise<ApiImageModelOption[]>
+      apiImageGenerate: (request: ApiImageGenerateRequest) => Promise<ApiImageGenerateResult>
+      apiImageCancelGenerate: () => Promise<void>
       /** one recorded take through the configured speech engine */
       voiceTranscribe: (audio: unknown) => Promise<unknown>
       voiceStreamStart: (settings?: unknown) => Promise<unknown>

@@ -58,6 +58,8 @@ export interface FreeTokenPoolProvider {
   addedAt?: string
   updatedAt?: string
   enabled: boolean
+  /** false for a key saved locally but not yet verified/connected to the pool */
+  verified: boolean
 }
 
 export interface FreeTokenPoolStatus {
@@ -90,6 +92,7 @@ export const FREE_TOKEN_CHANNELS = {
   getCatalog: 'free-tokens:get-catalog',
   getStatus: 'free-tokens:get-status',
   saveKey: 'free-tokens:save-key',
+  saveKeyOnly: 'free-tokens:save-key-only',
   removeKey: 'free-tokens:remove-key',
   openLink: 'free-tokens:open-link',
   activate: 'free-tokens:activate',

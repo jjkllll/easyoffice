@@ -1,7 +1,7 @@
 {
   "name": "@easyoffice/shell",
   "productName": "EasyOffice",
-  "version": "0.3.10",
+  "version": "0.3.22",
   "license": "Apache-2.0",
   "homepage": "https://github.com/jjkllll/easyoffice",
   "private": true,
@@ -22,6 +22,7 @@
   "devDependencies": {
     "@easyoffice/agent-core": "*",
     "@easyoffice/ai-provider": "*",
+    "@easyoffice/local-models": "*",
     "@easyoffice/ai-search": "*",
     "@easyoffice/cli": "*",
     "@easyoffice/docs": "*",

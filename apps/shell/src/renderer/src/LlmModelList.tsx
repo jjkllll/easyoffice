@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { ModelSpec } from '../../../../../packages/local-models/src'
+import type { ModelSpec } from '@easyoffice/local-models'
 import { localModelsApi, type DownloadProgressEvent } from './local-models-api'
 import { upsertCustomEndpoint } from '@easyoffice/ai-provider/browser'
 import { DownloadAlert, useDownloadAlert } from './local-models-alert'
@@ -211,7 +211,7 @@ export function ModelRowList({
           }}
         />
       )}
-      <div className="set-voice-actions" style={{ justifyContent: 'flex-end' }}>
+      <div className="set-voice-actions set-list-bar">
         <button className="set-btn" disabled={importing} onClick={() => void importModels()}>
           {importing ? labels.importing : labels.importGguf}
         </button>

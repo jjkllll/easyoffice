@@ -123,4 +123,60 @@ describe('AiPanel teardown', () => {
 
     expect(aiStreamCancel).toHaveBeenCalledTimes(1)
   })
+
+  it('blocks a second run while settings are still pending', async () => {
+    let release!: (value: unknown) => void
+    const pending = new Promise((resolve) => {
+      release = resolve
+    })
+    const aiStream = vi.fn(async () => {})
+    Object.defineProperty(window, 'markdownApi', {
+      configurable: true,
+      value: {
+        getAiSettings: vi.fn(() => pending),
+        aiStream,
+        aiStreamCancel: vi.fn(async () => {}),
+        onAiStream: vi.fn(() => () => {}),
+      },
+    })
+    Object.defineProperty(window, 'projectApi', { configurable: true, value: undefined })
+    const deps: MarkdownAiDeps = {
+      getEditor: () => null,
+      getFrontmatter: () => '',
+      setFrontmatter: () => {},
+      getSnapshot: () => '',
+      restoreSnapshot: () => {},
+      onRunDone: () => {},
+    }
+    const { root } = mount(
+      createElement(AiPanel, {
+        deps,
+        filePath: null,
+        onCollapse: () => {},
+        preset: { text: 'first', nonce: 1 },
+      }),
+    )
+    for (let i = 0; i < 5; i++) {
+      await act(async () => {
+        await Promise.resolve()
+      })
+    }
+    await act(async () => {
+      root.render(
+        createElement(AiPanel, {
+          deps,
+          filePath: null,
+          onCollapse: () => {},
+          preset: { text: 'second', nonce: 2 },
+        }),
+      )
+      await Promise.resolve()
+    })
+    await act(async () => {
+      release({})
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(aiStream).toHaveBeenCalledTimes(1)
+  })
 })

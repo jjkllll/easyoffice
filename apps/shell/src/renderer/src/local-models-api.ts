@@ -2,7 +2,19 @@ import type {
   MachineProfile,
   ModelSpec,
   SourceProbe,
-} from '../../../../../packages/local-models/src'
+} from '@easyoffice/local-models'
+import type {
+  LocalVideoDownloadProgress,
+  LocalVideoGenerateRequest,
+  LocalVideoGenerateResult,
+  LocalVideoJobProgress,
+  LocalVideoSelfCheck,
+  LocalVideoState,
+} from '../../shared/local-video-api'
+import type {
+  ImageTextDecoderProgress,
+  ImageTextDecoderState,
+} from '../../shared/image-text-decoder-api'
 
 /** Structural bridge to the shell main process (`window.localModels`). */
 export interface LocalModelsApi {
@@ -34,6 +46,8 @@ export interface LocalModelsApi {
   setActive(modelId: string): Promise<string>
   autoStart(): Promise<boolean>
   setAutoStart(enabled: boolean): Promise<boolean>
+  decisionAutoStart(): Promise<boolean>
+  setDecisionAutoStart(enabled: boolean): Promise<boolean>
   parallel(): Promise<number>
   setParallel(slots: number): Promise<number>
   onProgress(handler: (event: DownloadProgressEvent) => void): () => void
@@ -65,9 +79,30 @@ export interface LocalModelsApi {
     running: boolean
     context?: number | null
   }>
-  test(input: { modelId: string; context?: number; role?: 'chat' | 'decision' }): Promise<{
+  test(input: {
+    modelId: string
+    context?: number
+    role?: 'chat' | 'decision'
+    message?: string
+  }): Promise<{
     ok: boolean
     stages: Array<{ stage: 'runtime' | 'connect' | 'chat'; ok: boolean; detail: string }>
+    reply?: string
+    decision?: {
+      ok: boolean
+      detail: string
+      elapsedMs: number
+      answers?: Record<
+        string,
+        {
+          choice?: string
+          probabilities?: Record<string, number>
+          confidence?: number
+          noul?: number
+        }
+      >
+      usage?: { input_tokens?: number; output_tokens?: number }
+    }
   }>
   openModels(): Promise<void>
   modelsDir(): Promise<string>
@@ -84,10 +119,16 @@ export interface LocalModelsApi {
   imageRuntimeProbe(): Promise<ImageRuntimeStatus>
   startImageRuntime(modelId?: string): Promise<ImageRuntimeStatus>
   stopImageRuntime(): Promise<ImageRuntimeStatus>
-  fetchImageRuntime(): Promise<ImageRuntimeStatus>
+  fetchImageRuntime(variant?: 'cuda'): Promise<ImageRuntimeStatus>
   onImageRuntimeChanged(handler: () => void): () => void
   onImageRuntimeProgress(handler: (event: RuntimeFetchProgress) => void): () => void
   imageModels(): Promise<ImageModelState[]>
+  imageTextDecoders(): Promise<ImageTextDecoderState[]>
+  downloadImageTextDecoder(modelId: string): Promise<ImageTextDecoderState[]>
+  cancelImageTextDecoder(modelId: string): Promise<void>
+  importImageTextDecoder(): Promise<ImageTextDecoderState[]>
+  removeImageTextDecoder(modelId: string): Promise<ImageTextDecoderState[]>
+  onImageTextDecoderProgress(handler: (progress: ImageTextDecoderProgress) => void): () => void
   imageActiveConfig(): Promise<ImageActiveConfig>
   setImageDefaultModel(modelId: string): Promise<string>
   setImageAutoStart(enabled: boolean): Promise<boolean>
@@ -98,6 +139,29 @@ export interface LocalModelsApi {
   cancelImageModel(modelId: string): Promise<void>
   removeImageModel(modelId: string): Promise<ImageModelState[]>
   importImageModel(): Promise<ImageModelState[]>
+  testGenerateImage(request: ImageTestGenerateRequest): Promise<ImageTestGenerateResult>
+  testCancelImageGenerate(): Promise<void>
+  videoState(): Promise<LocalVideoState>
+  setVideoRecipe(recipe: string): Promise<LocalVideoState>
+  selectVideoComponent(slotId: string, fileId: string): Promise<LocalVideoState>
+  resetRecommendedVideoConfig(): Promise<LocalVideoState>
+  importVideoComponent(slotId: string): Promise<LocalVideoState>
+  removeVideoFile(fileId: string): Promise<LocalVideoState>
+  importVideoLora(): Promise<LocalVideoState>
+  removeVideoLora(id: string): Promise<LocalVideoState>
+  downloadVideoComponent(slotId: string, componentId: string): Promise<LocalVideoState>
+  downloadRecommendedVideo(): Promise<LocalVideoState>
+  cancelVideoDownload(): Promise<void>
+  videoRuntimeStart(): Promise<LocalVideoState>
+  videoRuntimeStop(): Promise<LocalVideoState>
+  videoSelfCheck(): Promise<LocalVideoSelfCheck>
+  testPickVideoImage(): Promise<{ name: string; dataUrl: string } | null>
+  testGenerateVideo(request: LocalVideoGenerateRequest): Promise<LocalVideoGenerateResult>
+  testCancelVideoGenerate(): Promise<void>
+  testSaveVideo(payload: { dataUrl: string; name?: string }): Promise<string | null>
+  onVideoChanged(handler: () => void): () => void
+  onVideoProgress(handler: (progress: LocalVideoJobProgress) => void): () => void
+  onVideoDownloadProgress(handler: (progress: LocalVideoDownloadProgress) => void): () => void
   catalog(): Promise<{
     updatedAt: string
     llm: ModelSpec[]
@@ -228,6 +292,30 @@ export interface ImageModelState {
   filesDone: number
   filesTotal: number
   imported?: boolean
+  hasTextDecoder: boolean
+  /** built-in standalone text decoder paired with this model's llm file */
+  textDecoderId?: string
+  textDecoderLabel?: string
+}
+
+export interface ImageTestGenerateRequest {
+  prompt: string
+  negativePrompt?: string
+  width: number
+  height: number
+  steps?: number
+  seed?: number
+  modelId?: string
+  referenceImage?: string
+  referenceStrength?: number
+  textDecoderId?: string
+}
+
+export interface ImageTestGenerateResult {
+  dataUrl: string
+  width: number
+  height: number
+  modelId: string
 }
 
 export interface ImageModelProgress {
@@ -245,7 +333,7 @@ export interface ImageRuntimeStatus {
   source: 'bundled' | 'user' | 'missing'
   version: string
   /** backend that will be used when starting (or is running) */
-  backend: 'vulkan' | 'cpu'
+  backend: 'cuda' | 'vulkan' | 'cpu'
   devices: Array<{ kind: string; description: string }>
   gpuDevice: string | null
   running: boolean
@@ -255,6 +343,10 @@ export interface ImageRuntimeStatus {
   /** loaded model id, null when started bare */
   modelId: string | null
   canDownload: boolean
+  /** optional CUDA package matches this GPU/driver; hide the button when false */
+  canDownloadCuda: boolean
+  cudaInstalled: boolean
+  cudaSizeBytes: number
 }
 
 export interface RuntimeStatus {

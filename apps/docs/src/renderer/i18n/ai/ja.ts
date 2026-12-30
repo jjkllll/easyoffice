@@ -123,7 +123,7 @@ export const ja = {
   aiNetworkError:
     'ネットワークに問題があり、AI サービスに接続できません。接続を確認して再試行してください',
   aiCreditsExhausted:
-    'EasyOfficeクレジットを使い切りました。genspark.ai/pricing でチャージしてから再試行してください',
+    'EasyOfficeクレジットを使い切りました。easyoffice.top/pricing でチャージしてから再試行してください',
   aiSumReadAttachment: '添付ファイルを読み取り',
   aiSumImageAttachment: '画像添付 {name}',
   aiSumRead: '{name} を読み取り',
@@ -213,4 +213,16 @@ export const ja = {
   aiMindMapToggleLayout: 'レイアウトを切り替え',
   aiMindMapLayoutTopDown: '上から下のレイアウトに切り替える',
   aiMindMapLayoutLeftRight: '左右のレイアウトに切り替える',
+  aiMeetingBtn: 'Meeting minutes',
+  aiMeetingTranscribing: 'Transcribing the recording locally…',
+  aiMeetingTranscribeFailed: 'Audio transcription failed; check the voice input model/settings',
+  aiMeetingOrganizing: 'Organising the minutes in chunks…',
+  aiMeetingDone: 'Minutes inserted into the current document',
+  aiMeetingDateLabel: 'Date',
+  aiMeetingAttendeesLabel: 'Attendees',
+  aiMeetingSpeakersLabel: 'Speakers',
+  aiMeetingTopics: 'Topics and discussion',
+  aiMeetingDecisions: 'Decisions',
+  aiMeetingActions: 'Action items',
+  aiMeetingUncertainties: 'Open items',
 } satisfies Record<keyof typeof zh, string>

@@ -9011,7 +9011,7 @@ const declaredExtensions = [
   NativeTableSupport,
   // after NativeTableSupport on purpose: its border drags (column resize,
   // row height) preventDefault on their mousedown, so the chain stops before
-  // the cross-cell drag can arm over them (genspark-ai/easyoffice#2329)
+  // the cross-cell drag can arm over them (jjkllll/easyoffice#2329)
   CrossCellDrag,
   TableHandle,
   TrackChangesExtension,

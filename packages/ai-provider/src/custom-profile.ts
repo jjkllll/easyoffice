@@ -57,6 +57,7 @@ export function customProtocolBaseUrl(protocol: AiCustomProtocol, raw: string): 
 /** The protocols a user-hosted endpoint may declare, in picker order. */
 export const AI_CUSTOM_PROTOCOLS: readonly AiCustomProtocol[] = [
   'openai-compatible',
+  'openai-responses',
   'anthropic',
   'gemini',
 ] as const

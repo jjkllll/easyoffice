@@ -66,6 +66,15 @@ const settingsPath = (): string => join(app.getPath('userData'), 'ai-settings.js
 const modelRoot = (): string => join(app.getPath('userData'), 'voice-models')
 const downloadRoot = (): string => join(modelRoot(), '.downloads')
 const modelDir = (id: string): string => join(modelRoot(), id)
+/** Read-only speech model shipped with the installer (docs/bundled-models-design.md). */
+const bundledModelRoot = (): string => {
+  const candidates = [
+    ...(process.resourcesPath ? [join(process.resourcesPath, 'models', 'voice')] : []),
+    join(app.getAppPath(), '..', '..', 'build', 'models', 'voice'),
+    join(app.getAppPath(), 'build', 'models', 'voice'),
+  ]
+  return candidates.find((dir) => existsSync(dir)) ?? ''
+}
 
 const readSettings = (): AiSettings => {
   let stored: unknown = {}
@@ -137,15 +146,36 @@ function voiceModelFor(id: string): VoiceModelMeta | null {
 function stateOf(model: VoiceModelMeta): VoiceModelState {
   const dir = modelDir(model.id)
   const found = existsSync(dir) ? walk(dir) : { files: [], bytes: 0 }
-  const installed = voiceModelLooksInstalled(model.role, found.files, model.runtime)
+  if (voiceModelLooksInstalled(model.role, found.files, model.runtime)) {
+    return {
+      id: model.id,
+      installed: true,
+      broken: false,
+      bytes: found.bytes,
+      partialBytes: 0,
+    }
+  }
+  const bundledRoot = bundledModelRoot()
+  const bundledDir = bundledRoot ? join(bundledRoot, model.id) : ''
+  const bundled = bundledDir && existsSync(bundledDir) ? walk(bundledDir) : { files: [], bytes: 0 }
+  if (bundledDir && voiceModelLooksInstalled(model.role, bundled.files, model.runtime)) {
+    return {
+      id: model.id,
+      installed: true,
+      broken: false,
+      bytes: bundled.bytes,
+      partialBytes: 0,
+      bundled: true,
+    }
+  }
   return {
     id: model.id,
-    installed,
+    installed: false,
     // a non-empty folder that is not usable means a failed extraction or a
     // half-deleted install: the pane offers "re-download" for it
-    broken: !installed && found.files.length > 0,
+    broken: found.files.length > 0,
     bytes: found.bytes,
-    partialBytes: installed ? 0 : partialBytesOf(model),
+    partialBytes: partialBytesOf(model),
   }
 }
 
@@ -368,7 +398,7 @@ function cloudEndpoint(voice: AiSettings['voice'], settings: AiSettings): CloudE
     return { ...cloud, baseUrl }
   }
   const provider = settings.provider
-  if (provider === 'genspark' || provider === 'codex') {
+  if (provider === 'easyoffice' || provider === 'codex') {
     throw new VoiceTestError('not-configured', 'provider has no transcription endpoint')
   }
   const config = settings.providers[provider]
@@ -517,7 +547,13 @@ async function runTranscribe(payload: unknown): Promise<VoiceTranscribeResult> {
 
   if (voice.engine === 'local') {
     try {
-      const { text, via } = await transcribeLocally(pcm, sampleRate, settings, modelRoot())
+      const { text, via } = await transcribeLocally(
+        pcm,
+        sampleRate,
+        settings,
+        modelRoot(),
+        bundledModelRoot(),
+      )
       return { ok: true, text, ms: Date.now() - started, via }
     } catch (err) {
       if (err instanceof VoiceEngineError) {
@@ -532,7 +568,7 @@ async function runTranscribe(payload: unknown): Promise<VoiceTranscribeResult> {
   }
 
   try {
-    if (voice.cloud.provider === 'follow' && settings.provider === 'genspark') {
+    if (voice.cloud.provider === 'follow' && settings.provider === 'easyoffice') {
       const tmp = join(app.getPath('temp'), `easyoffice-voice-${Date.now()}.wav`)
       try {
         writeFileSync(tmp, bytes)
@@ -541,7 +577,7 @@ async function runTranscribe(payload: unknown): Promise<VoiceTranscribeResult> {
           ...(voice.cloud.model ? { model: voice.cloud.model } : {}),
           ...(voice.cloud.prompt ? { prompt: voice.cloud.prompt } : {}),
         })
-        return { ok: true, text, ms: Date.now() - started, via: 'genspark' }
+        return { ok: true, text, ms: Date.now() - started, via: 'easyoffice' }
       } finally {
         rmSync(tmp, { force: true })
       }
@@ -615,17 +651,20 @@ export function registerVoiceIpc(): void {
     if (!model) throw new Error('unknown model')
     if (jobs.has(model.id)) throw new Error('still downloading')
     rmSync(modelDir(model.id), { recursive: true, force: true })
+    const state = stateOf(model)
     // clearing the selection keeps the saved settings honest
-    const settings = readSettings()
-    const voice = settings.voice
-    if (voice && voice.local.modelId === model.id) {
-      const cleaned = sanitizeAiSettings({
-        ...settings,
-        voice: { ...voice, local: { ...voice.local, modelId: '' } },
-      })
-      if (cleaned) writeJsonAtomic(settingsPath(), cleaned, 0o600)
+    if (!state.installed) {
+      const settings = readSettings()
+      const voice = settings.voice
+      if (voice && voice.local.modelId === model.id) {
+        const cleaned = sanitizeAiSettings({
+          ...settings,
+          voice: { ...voice, local: { ...voice.local, modelId: '' } },
+        })
+        if (cleaned) writeJsonAtomic(settingsPath(), cleaned, 0o600)
+      }
     }
-    return stateOf(model)
+    return state
   })
 
   ipcMain.handle(HOME_CHANNELS.voiceImport, async (_event, id: unknown) => {
@@ -671,7 +710,7 @@ export function registerVoiceIpc(): void {
           timer.unref?.()
           return timer
         }
-        const session = LocalStreamingSession.start(settings, modelRoot())
+        const session = LocalStreamingSession.start(settings, modelRoot(), bundledModelRoot())
         streams.set(sessionId, { session, timer: arm() })
         return { ok: true, sessionId }
       } catch (err) {
@@ -755,7 +794,7 @@ export function registerVoiceIpc(): void {
     try {
       const settings = readSettings()
       if (settings.voice?.engine === 'local' && settings.voice.local.preloadModel) {
-        preloadLocalEngine(settings, modelRoot())
+        preloadLocalEngine(settings, modelRoot(), bundledModelRoot())
       }
     } catch {
       // no model or no permission: the first take reports it

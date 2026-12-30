@@ -116,7 +116,7 @@ export const en = {
   aiErrNetwork:
     'Network problem: could not reach the AI service. Check your connection and try again',
   aiCreditsExhausted:
-    'Your EasyOffice credits have run out. Visit genspark.ai/pricing to top up, then try again',
+    'Your EasyOffice credits have run out. Visit easyoffice.top/pricing to top up, then try again',
   aiErrRequestFailed: 'Failed to send request: {msg}',
   aiErrGenerateFailed: 'Generation failed',
   aiErrRegenFailed: 'Slide redo failed',

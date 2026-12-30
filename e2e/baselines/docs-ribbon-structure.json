@@ -1,10 +1,10 @@
 {
   "Home": [
     {
-      "group": "Genspark AI",
+      "group": "EasyOffice AI",
       "controls": [
         {
-          "name": "Genspark AI",
+          "name": "EasyOffice AI",
           "tag": "button"
         },
         {

@@ -615,7 +615,7 @@ export const tMain = createI18n({
       'A képmellékletek nem tartalmaznak szöveget; a kép a felhasználó üzenetével együtt kerül elküldésre',
     errNotImage: 'nem támogatott képtípus',
     errGskNotLoggedIn:
-      'Nem vagy bejelentkezve a Gensparkba: kattints alább a „Bejelentkezés a Gensparkba” gombra, jelentkezz be, majd próbáld újra',
+      'Nem vagy bejelentkezve a EasyOfficeba: kattints alább a „Bejelentkezés a EasyOfficeba” gombra, jelentkezz be, majd próbáld újra',
     errNoApiKey: 'Nincs API-kulcs beállítva a következőhöz: {provider}',
     errNoModel: 'Nincs modellnév beállítva',
     errGskCli:

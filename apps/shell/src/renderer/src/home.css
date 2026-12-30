@@ -1,7 +1,7 @@
 /* Shared chrome/AI-panel tokens come from @easyoffice/ui/tokens.css (imported
  * before this file in main.tsx); only shell-specific tokens live here. */
 :root {
-  /* Genspark DS v4.1: guide/onboarding accent is the brand blue */
+  /* EasyOffice DS v4.1: guide/onboarding accent is the brand blue */
   --accent: #0f7fff;
   --accent-hover: #0e72e5;
   /* selected-option tint for the shared dropdown (gs-dd) */
@@ -196,7 +196,7 @@ body.vib .home {
   font-variant-numeric: tabular-nums;
 }
 
-/* ---- bottom-left account entry (today = Genspark login, later = signup/account system) ---- */
+/* ---- bottom-left account entry (today = EasyOffice login, later = signup/account system) ---- */
 /* clicking it opens the settings modal (settings.css) directly, which hosts
    login/logout plus preferences (language / theme / save location / update channel) */
 
@@ -563,7 +563,7 @@ body.vib .home {
 
 /* segmented control: gray track, active segment = white card */
 /* segmented filter control: gray track, active segment = white card.
-   One shared 40px rail for the recents page and the Genspark Projects
+   One shared 40px rail for the recents page and the EasyOffice Projects
    toolbar (where it lines up with the 40px refresh button and search box). */
 .filter-pills,
 .cloud-seg {
@@ -1110,6 +1110,124 @@ body.vib .home {
   justify-content: flex-end;
   gap: 12px;
   margin-top: 24px;
+}
+
+/* ---- feedback dialog ---- */
+
+.feedback-modal {
+  width: min(560px, 90vw);
+  max-width: 560px;
+}
+
+.feedback-intro {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.feedback-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.feedback-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.feedback-kinds {
+  display: flex;
+  gap: 8px;
+}
+
+.feedback-kind {
+  padding: 5px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-6);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.feedback-kind.is-on {
+  border-color: var(--text);
+  font-weight: 600;
+  background: var(--surface-subtle);
+}
+
+.feedback-textarea,
+.feedback-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-6);
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--surface);
+}
+
+.feedback-textarea {
+  min-height: 110px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.feedback-textarea:focus,
+.feedback-input:focus {
+  outline: none;
+  border-color: var(--text-muted);
+}
+
+.feedback-context {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius-6);
+  background: var(--surface-subtle);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.feedback-context-title {
+  margin-bottom: 4px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.feedback-context-list {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
+.feedback-error {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--color-error);
+}
+
+.feedback-sent {
+  margin: 6px 0 0;
+  font-size: 14px;
+}
+
+.feedback-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.feedback-actions .btn {
+  padding: 6px 14px;
+  font-size: 13px;
 }
 
 /* ── Folders sidebar ─────────────────────────────────── */
@@ -1670,7 +1788,7 @@ body.vib .home {
   padding-top: 1px;
 }
 
-/* ── Cloud (Genspark web) projects ── */
+/* ── Cloud (EasyOffice web) projects ── */
 
 /* fixed header: the content column never scrolls; only .cloud-scroll does */
 /* whole page scrolls (same as the recents page) so the wheel works anywhere;
@@ -1819,7 +1937,7 @@ body.vib .home {
   margin-top: 0;
 }
 
-/* Genspark Projects list styled like the recent-files table: bordered
+/* EasyOffice Projects list styled like the recent-files table: bordered
    rounded container, column header, grid rows with hairline dividers */
 .cloud-table {
   border: 1px solid var(--border);
@@ -3899,6 +4017,276 @@ button.kb-ask-card-name:hover {
   }
 }
 
+.file-transfer-account {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.file-transfer-account strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.file-transfer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.file-transfer-select {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 6px 8px;
+  font-size: 13px;
+  max-width: 280px;
+}
+
+.file-transfer-peers {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.file-transfer-peer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+}
+
+.file-transfer-peer-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.file-transfer-btn.danger {
+  color: var(--danger);
+}
+
+.file-transfer-btn.danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+}
+
+.file-transfer-badge {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.file-transfer-badge.accent {
+  background: var(--accent-soft);
+  border-color: var(--accent-soft);
+  color: var(--accent);
+}
+
+.lan-group-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  align-self: flex-start;
+}
+
+.lan-group-tab {
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 6px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.lan-group-tab.active {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: var(--shadow-pill);
+}
+
+.lan-group-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lan-group-card {
+  gap: 12px;
+}
+
+.lan-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lan-group-input {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 7px 10px;
+  font-size: 13px;
+  min-width: 160px;
+  flex: 1;
+}
+
+.lan-group-input:disabled {
+  opacity: 0.65;
+}
+
+.lan-group-name-input {
+  font-size: 15px;
+  font-weight: 600;
+  flex: 0 1 280px;
+}
+
+.lan-group-members {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lan-group-member-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.lan-group-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lan-group-form.file-transfer-section {
+  flex-direction: row;
+}
+
+.lan-group-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.lan-group-check input {
+  margin: 0;
+}
+
+.lan-people-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.lan-contacts-col {
+  flex: 0 1 320px;
+  min-width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lan-groups-col {
+  flex: 1 1 420px;
+  min-width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lan-request-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lan-request-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border: 1px solid var(--accent-soft);
+  border-radius: 8px;
+  background: var(--accent-soft);
+}
+
+.lan-contact-row {
+  cursor: pointer;
+  align-items: center;
+}
+
+.lan-contact-row:hover {
+  background: var(--hover);
+}
+
+.lan-contact-row.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.lan-contact-row input[type='checkbox'] {
+  flex: none;
+  margin: 0;
+}
+
+.lan-mutual-icon {
+  color: var(--accent);
+  font-weight: 700;
+  margin-right: 5px;
+}
+
+.lan-detail-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lan-detail-block h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.lan-group-card.drop-target {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
 /* ── File transfer (LAN window-to-window) ─────────────── */
 
 .file-transfer-page {
@@ -4190,4 +4578,116 @@ button.kb-ask-card-name:hover {
   .free-token-layout {
     grid-template-columns: 1fr;
   }
+}
+
+/* ask_user_question card: a pending question blocks the turn until answered */
+.kb-ask-question {
+  margin: 0 2px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.kb-ask-question-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.kb-ask-question-text {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text);
+}
+.kb-ask-question-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.kb-ask-question-form {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.kb-ask-question-form input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+}
+
+/* persisted task plan above the composer */
+.kb-ask-plan {
+  margin: 0 2px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.kb-ask-plan-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.kb-ask-plan-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.kb-ask-plan-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.kb-ask-plan-item {
+  display: flex;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text);
+}
+.kb-ask-plan-item.is-completed {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+}
+.kb-ask-plan-item.is-in_progress {
+  font-weight: 600;
+}
+
+/* pending reminders above the composer */
+.kb-ask-reminder-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.kb-ask-reminder-time {
+  color: var(--text-secondary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.kb-ask-reminder-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.kb-ask-reminder-repeat {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  white-space: nowrap;
 }

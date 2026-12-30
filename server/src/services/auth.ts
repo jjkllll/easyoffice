@@ -255,6 +255,57 @@ export async function revokeSession(db: Database, sessionId: string): Promise<vo
   await db.remove(COLLECTIONS.sessions, sessionId)
 }
 
+/**
+ * 通过邮箱验证码重置密码：更新 passwordHash，撤销该用户所有旧会话，并创建本次新会话。
+ * 调用方需先验证验证码；这里再次确认账号存在且可登录。
+ */
+export async function resetPasswordWithCode(
+  db: Database,
+  config: AppConfig,
+  input: {
+    email: string
+    password: string
+    deviceId?: string
+    ip: string
+    userAgent?: string
+    now?: Date
+  },
+): Promise<{ token: string; user: UserDoc; session: SessionDoc }> {
+  const now = input.now ?? new Date()
+  const email = input.email.trim().toLowerCase()
+  const existing = await findUserByEmail(db, email)
+  if (!existing || existing.status === 'disabled') {
+    throw Errors.badRequest('invalid_code', '验证码无效或已过期')
+  }
+  const passwordHash = await hashPassword(input.password)
+  await db.update(COLLECTIONS.users, existing._id, {
+    passwordHash,
+    passwordChangedAt: now,
+  })
+  await db.removeWhere(COLLECTIONS.sessions, { userId: existing._id })
+  const user = await recordLogin(
+    db,
+    { ...existing, passwordHash, passwordChangedAt: now },
+    input.ip,
+    now,
+  )
+  const { token, session } = await createSession(db, config, {
+    userId: user._id,
+    deviceId: input.deviceId,
+    ip: input.ip,
+    userAgent: input.userAgent,
+    now,
+  })
+  if (input.deviceId) {
+    try {
+      await bindDevice(db, user._id, input.deviceId, now)
+    } catch {
+      // 设备绑定冲突不影响密码重置成功后的登录
+    }
+  }
+  return { token, user, session }
+}
+
 export function toPublicUser(user: UserDoc, isAdmin = false): PublicUser {
   return {
     userId: user._id,

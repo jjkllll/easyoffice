@@ -21,14 +21,29 @@ const stroke = (over: Partial<Stroke> = {}): Stroke => ({
   color: '#e53935',
   size: 20,
   opacity: 1,
-  points: [{ x: 0, y: 0 }, { x: 100, y: 0 }],
+  points: [
+    { x: 0, y: 0 },
+    { x: 100, y: 0 },
+  ],
   ...over,
 })
 
 describe('trajectory and content', () => {
-  it('offers five paths and four kinds of content', () => {
-    expect(MARK_SHAPES.map((entry) => entry.id)).toEqual(['free', 'line', 'rect', 'ellipse', 'arrow'])
-    expect(MARK_PAINTS.map((entry) => entry.id)).toEqual(['color', 'erase', 'mosaic', 'spread'])
+  it('offers five paths and five kinds of content (including 蒙版)', () => {
+    expect(MARK_SHAPES.map((entry) => entry.id)).toEqual([
+      'free',
+      'line',
+      'rect',
+      'ellipse',
+      'arrow',
+    ])
+    expect(MARK_PAINTS.map((entry) => entry.id)).toEqual([
+      'color',
+      'erase',
+      'mosaic',
+      'spread',
+      'mask',
+    ])
   })
 
   it('draws a shape from its two ends and a free path from every sample', () => {
@@ -48,13 +63,25 @@ describe('where a paint band covers', () => {
   })
 
   it('fills a rectangle shape, not only its outline', () => {
-    const rect = stroke({ shape: 'rect', points: [{ x: 10, y: 10 }, { x: 110, y: 60 }] })
+    const rect = stroke({
+      shape: 'rect',
+      points: [
+        { x: 10, y: 10 },
+        { x: 110, y: 60 },
+      ],
+    })
     expect(coversPoint(rect, { x: 60, y: 35 })).toBe(true)
     expect(coversPoint(rect, { x: 200, y: 35 })).toBe(false)
   })
 
   it('fills an ellipse without reaching its bounding box corners', () => {
-    const ellipse = stroke({ shape: 'ellipse', points: [{ x: 0, y: 0 }, { x: 100, y: 100 }] })
+    const ellipse = stroke({
+      shape: 'ellipse',
+      points: [
+        { x: 0, y: 0 },
+        { x: 100, y: 100 },
+      ],
+    })
     expect(coversPoint(ellipse, { x: 50, y: 50 })).toBe(true)
     expect(coversPoint(ellipse, { x: 2, y: 2 })).toBe(false)
   })

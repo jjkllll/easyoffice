@@ -109,3 +109,23 @@ export function withExtraTool(
     ...(skill.verifyResponse ? { verifyResponse: skill.verifyResponse } : {}),
   }
 }
+/**
+ * Re-expose a skill without its own system-prompt section. Used when a host
+ * owns that capability guidance in a unified, ordered prompt architecture
+ * (e.g. the home assistant's DSH-style capability sections) while still
+ * needing the skill's tools, context, execution and claim guards.
+ */
+export function withoutSystemPrompt(skill: AgentSkill): AgentSkill {
+  return {
+    id: skill.id,
+    systemPrompt: '',
+    get tools() {
+      return skill.tools
+    },
+    ...(skill.buildContext ? { buildContext: () => skill.buildContext!() } : {}),
+    executeTool: (call, signal) => skill.executeTool(call, signal),
+    ...(skill.verifyResponse
+      ? { verifyResponse: (text, executed) => skill.verifyResponse!(text, executed) }
+      : {}),
+  }
+}

@@ -1,12 +1,20 @@
 import {
+  SYSTEMONE_LIMITS,
+  buildPromptPlanQuestions,
   buildSkillQuestion,
+  buildSystemOneRequest,
   candidateSkills,
   decisionState,
+  readPromptPlan,
   readSkillDecision,
+  systemOneBytes,
+  type PromptPlan,
   type SkillApp,
   type SkillDecision,
   type SkillSpec,
-} from '../../../../../packages/local-models/src'
+  type SystemOneQuestion,
+  type SystemOneRequest,
+} from '@easyoffice/local-models'
 import { readSettings, syncLocalRoleEndpoint } from './endpoint'
 import { installedModels } from './download'
 import { isDecisionCapableModel } from './import'
@@ -56,6 +64,8 @@ export interface RouteResult {
   confidence: number
   alternatives: Array<{ id: string; label: string; probability: number }>
   latencyMs: number
+  /** structured prompt plan answered by the same decision-model call */
+  plan?: PromptPlan | null
 }
 
 export interface RouteRequest {
@@ -70,6 +80,8 @@ export interface RouteRequest {
   }
   /** record without executing (the LLM still does the work) */
   shadow?: boolean
+  /** also ask the prompt-plan questions (opt-in per interface) */
+  plan?: boolean
   /** aborts an in-flight fetch when the renderer times out or is cancelled */
   signal?: AbortSignal
 }
@@ -204,13 +216,18 @@ function finish(request: RouteRequest, result: RouteResult): RouteResult {
   return result
 }
 
-const empty = (reason: RouteResult['reason'], latencyMs = 0): RouteResult => ({
+const empty = (
+  reason: RouteResult['reason'],
+  latencyMs = 0,
+  plan: PromptPlan | null = null,
+): RouteResult => ({
   outcome: 'fallback',
   reason,
   skill: null,
   confidence: 0,
   alternatives: [],
   latencyMs,
+  plan,
 })
 
 /**
@@ -226,11 +243,30 @@ export async function routeSkill(request: RouteRequest): Promise<RouteResult> {
   if (!state) return finish(request, empty('too-long', Date.now() - startedAt))
 
   const skills = candidateSkills(request.app, request.context ?? {})
-  if (skills.length === 0) return finish(request, empty('no-candidates', Date.now() - startedAt))
-  if (skills.length > MAX_OPTIONS) return finish(request, empty('too-many', Date.now() - startedAt))
+  const includePlan = request.plan === true
+  const canRouteSkill = skills.length > 0 && skills.length <= MAX_OPTIONS
+  const skillReason = skills.length === 0 ? 'no-candidates' : 'too-many'
+  if (!includePlan && !canRouteSkill) {
+    return finish(request, empty(skillReason, Date.now() - startedAt))
+  }
 
   const info = runningInfo('decision')
   if (!info) return finish(request, empty('no-model', Date.now() - startedAt))
+
+  const questions: Record<string, SystemOneQuestion> = includePlan ? buildPromptPlanQuestions() : {}
+  if (canRouteSkill) questions.skill = buildSkillQuestion(skills)
+  let requestBody: SystemOneRequest
+  try {
+    requestBody = buildSystemOneRequest(state, questions)
+  } catch {
+    // a malformed question set is a caller bug, not something to ask a model
+    return finish(request, empty('too-long', Date.now() - startedAt))
+  }
+  // budget: the routing request measured 3.5 KB worst case; past the ceiling
+  // the turn goes to the LLM rather than sending a prompt nobody sized
+  if (systemOneBytes(requestBody) > SYSTEMONE_LIMITS.routingBytes) {
+    return finish(request, empty('too-long', Date.now() - startedAt))
+  }
 
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), ROUTE_TIMEOUT_MS)
@@ -244,12 +280,9 @@ export async function routeSkill(request: RouteRequest): Promise<RouteResult> {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${slotKey('decision')}`,
       },
-      body: JSON.stringify({
-        state,
-        questions: {
-          skill: buildSkillQuestion(skills),
-        },
-      }),
+      // one wire builder for every caller: a score question is sent as its
+      // `criteria` array, never as the local `levels` field
+      body: JSON.stringify(requestBody),
       signal: controller.signal,
     })
     if (!response.ok) {
@@ -258,18 +291,32 @@ export async function routeSkill(request: RouteRequest): Promise<RouteResult> {
     const body = (await response.json()) as {
       answers?: Record<
         string,
-        { choice?: string; probabilities?: Record<string, number>; confidence?: number }
+        {
+          choice?: string
+          probabilities?: Record<string, number>
+          confidence?: number
+          noul?: number
+        }
       >
     }
-    const decision: SkillDecision = readSkillDecision(body.answers?.skill, skills)
     const latencyMs = Date.now() - startedAt
+    // The prompt plan is answered in the same forward pass as the skill
+    // question, so chat/general turns still get a plan even without a skill.
+    const plan = includePlan ? readPromptPlan(body.answers) : null
+    if (!canRouteSkill) {
+      return finish(request, {
+        ...empty(skillReason, latencyMs),
+        plan,
+      })
+    }
+    const decision: SkillDecision = readSkillDecision(body.answers?.skill, skills)
     const alternatives = decision.alternatives.slice(0, 3).map((entry) => ({
       id: entry.id,
       label: skills.find((skill) => skill.id === entry.id)?.label ?? entry.id,
       probability: entry.probability,
     }))
     if (!decision.skill) {
-      return finish(request, { ...empty('none', latencyMs), alternatives })
+      return finish(request, { ...empty('none', latencyMs), alternatives, plan })
     }
     if (decision.confidence >= AUTO_CONFIDENCE) {
       return finish(request, {
@@ -279,6 +326,7 @@ export async function routeSkill(request: RouteRequest): Promise<RouteResult> {
         confidence: decision.confidence,
         alternatives,
         latencyMs,
+        plan,
       })
     }
     if (decision.confidence >= ASK_CONFIDENCE) {
@@ -289,6 +337,7 @@ export async function routeSkill(request: RouteRequest): Promise<RouteResult> {
         confidence: decision.confidence,
         alternatives,
         latencyMs,
+        plan,
       })
     }
     return finish(request, {
@@ -298,6 +347,7 @@ export async function routeSkill(request: RouteRequest): Promise<RouteResult> {
       confidence: decision.confidence,
       alternatives,
       latencyMs,
+      plan,
     })
   } catch (error) {
     const aborted = controller.signal.aborted

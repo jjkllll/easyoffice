@@ -33,14 +33,14 @@ import {
   type AiSettings,
   type AiStreamChunk,
   type AiStreamRequest,
-  type GenSparkAccountStatus,
+  type EasyOfficeAccountStatus,
   type LegacyAiSettings,
 } from '@easyoffice/ai-provider'
 import {
   DEFAULT_LOCAL_PRIORITY,
   localReady,
   resolveProvider,
-} from '../../../../packages/local-models/src'
+} from '@easyoffice/local-models'
 import { shutdownCodexAppServers } from '@easyoffice/ai-provider/codex-app-server'
 import { startAiTrace } from '@easyoffice/ai-provider/trace'
 import {
@@ -141,7 +141,7 @@ export function registerAiIpc(): void {
     // are credentials and must not stay readable by other local accounts
     restrictFileToOwner(AI_SETTINGS_PATH())
     const settings = resolveAiSettings(stored, defaultAiSettings())
-    // a stored BYOK provider is honored when usable; half-filled configs fall back to genspark
+    // a stored BYOK provider is honored when usable; half-filled configs fall back to easyoffice
     settings.provider = activeProvider(settings) as AiSettings['provider']
     // local-first replaces only the unconfigured default (see the rule in
     // packages/local-models/priority); the file on disk is never rewritten here
@@ -157,7 +157,7 @@ export function registerAiIpc(): void {
   // EasyOffice account (gsk login state): the auth source for AI features; when logged out the frontend uses this to guide login
   ipcMain.handle(
     'ai:gsk-status',
-    async (_event, withEmail?: boolean): Promise<GenSparkAccountStatus> => {
+    async (_event, withEmail?: boolean): Promise<EasyOfficeAccountStatus> => {
       if (!hasGskAuth()) return { loggedIn: false }
       if (!withEmail) return { loggedIn: true }
       const info = await gskLoginInfo()
@@ -208,10 +208,10 @@ export function registerAiIpc(): void {
     const maxTokens = request.maxTokens ?? maxOutputTokensOf(settings)
     const provider = settings.provider
     let config = settings.providers?.[provider]
-    // The genspark key never enters the settings file; it is fetched from the gsk login state per request
+    // The easyoffice key never enters the settings file; it is fetched from the gsk login state per request
     // set only when the gsk key was injected: a 401 then means that key expired
     let gskKey = ''
-    if (provider === 'genspark' && config && !config.apiKey) {
+    if (provider === 'easyoffice' && config && !config.apiKey) {
       gskKey = gskApiKey()
       config = { ...config, apiKey: gskKey }
     }
@@ -224,7 +224,7 @@ export function registerAiIpc(): void {
       send({
         requestId,
         type: 'error',
-        error: provider === 'genspark' ? tm('errGskNotLoggedIn') : tm('errNoApiKey', { provider }),
+        error: provider === 'easyoffice' ? tm('errGskNotLoggedIn') : tm('errNoApiKey', { provider }),
       })
       return
     }

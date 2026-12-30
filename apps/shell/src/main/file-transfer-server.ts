@@ -15,23 +15,42 @@ import { basename, join, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 
 /**
- * LAN file-transfer HTTP server: the desktop panel owns the session and a
- * phone/other browser opens the page served under /t/<token>. Files shared
- * from the desktop are served only by id from the outbox map; uploads are
- * streamed into receiveDir under a sanitized file name. No dependency on
- * Electron so the protocol can be tested in plain Node.
+ * Trusted-LAN share node. Same LAN = trusted: no token is required to list
+ * this node's LAN shares or download them. Group-scoped shares are filtered
+ * per request; the host resolves the caller's group membership through the
+ * official backend (or a stub in tests). The browser page at / is the phone /
+ * visitor view: it lists this node's visible shares and accepts uploads.
  */
 
-export type TransferOutboxEntry = {
+export type ShareScope = 'lan' | 'group' | 'contact'
+
+export type TransferViewer = {
+  userId?: string
+  groupIds: string[]
+}
+
+export type ShareConfig = {
+  path: string
+  scope: ShareScope
+  groupId?: string
+  groupName?: string
+}
+
+export type SharedFile = {
   id: string
   name: string
   size: number
   addedAt: number
   downloadCount: number
   downloadedAt?: number
+  scope: ShareScope
+  groupId?: string
+  groupName?: string
+  /** relative URL on this node */
+  url: string
 }
 
-export type TransferReceivedEntry = {
+export type ReceivedFile = {
   id: string
   name: string
   size: number
@@ -42,46 +61,65 @@ export type TransferReceivedEntry = {
 export type TransferServerOptions = {
   receiveDir: string
   deviceName?: string
-  /** fixed token / port / bind host are for tests; production draws its own */
-  token?: string
+  nodeId?: string
   port?: number
   host?: string
+  initialShares?: ShareConfig[]
+  /** caller identity + group ids resolved from the Authorization header */
+  resolveViewer?: (authorization: string | null) => Promise<TransferViewer> | TransferViewer
+  /** group ids whose shares are visible to every device on the LAN */
+  lanGroupIds?: () => string[]
+  /** current display name for a group id */
+  groupName?: (groupId: string) => string | undefined
+  /** owner's contact user ids: contact-scoped shares are visible to them */
+  contactIds?: () => string[]
+  /** official account owning this node (advertised to peers) */
+  ownerId?: () => string | undefined
+  ownerEmail?: () => string | undefined
 }
 
 export type TransferServer = {
-  token: string
+  nodeId: string
   port: number
   urls: string[]
   receiveDir: string
   deviceName: string
-  /** add local files to the phone-visible list; returns how many were added */
-  addFiles(paths: string[]): number
+  addFiles(files: ShareConfig[]): number
   removeOutbox(id: string): boolean
-  outbox(): TransferOutboxEntry[]
-  received(): TransferReceivedEntry[]
+  outbox(): SharedFile[]
+  shareConfigs(): ShareConfig[]
+  recordReceived(name: string, savedPath: string): ReceivedFile
+  received(): ReceivedFile[]
   close(): Promise<void>
 }
 
-type OutboxRecord = TransferOutboxEntry & { path: string }
+type ShareRecord = {
+  id: string
+  path: string
+  name: string
+  size: number
+  addedAt: number
+  downloadCount: number
+  downloadedAt?: number
+  scope: ShareScope
+  groupId?: string
+  groupName?: string
+}
 
 const MAX_RECEIVED = 100
 const MAX_NAME_BYTES = 180
-
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
 
 /** Make an arbitrary client-supplied name safe to use as one path segment. */
 export function sanitizeFileName(raw: string): string {
   let name = String(raw ?? '')
-  // drop any directory part, whichever separator the client used
   name = name.split(/[\\/]/).pop() ?? ''
-  // control chars and characters Windows refuses in a file name
   let cleaned = ''
   for (const ch of name) {
     const code = ch.codePointAt(0) ?? 0
     cleaned += code < 0x20 || code === 0x7f || '<>:"|?*'.includes(ch) ? '_' : ch
   }
   name = cleaned
-  // trailing dots/spaces are illegal on Windows and confusing elsewhere
   name = name.replace(/[. ]+$/g, '').trim()
   if (!name || name === '.' || name === '..') return 'file'
   const dot = name.lastIndexOf('.')
@@ -90,10 +128,8 @@ export function sanitizeFileName(raw: string): string {
   if (WINDOWS_RESERVED.test(stem)) stem = '_' + stem
   while (Buffer.byteLength(stem + ext, 'utf8') > MAX_NAME_BYTES) {
     if (stem.length > 1) stem = stem.slice(0, -1)
-    else if (ext.length > 4) {
-      // keep extension short rather than cutting into the stem forever
-      return stem + ext.slice(0, 3)
-    } else break
+    else if (ext.length > 4) return stem + ext.slice(0, 3)
+    else break
   }
   return stem + ext
 }
@@ -110,7 +146,7 @@ export function uniquePath(dir: string, name: string): string {
   return candidate
 }
 
-/** IPv4 LAN addresses to offer to phones, private ranges first. */
+/** IPv4 LAN addresses to offer to other devices, private ranges first. */
 export function lanIpv4Addresses(
   ifaces: NodeJS.Dict<NetworkInterfaceInfo[]> = networkInterfaces(),
 ): string[] {
@@ -145,16 +181,14 @@ function isPrivateIpv4(address: string): boolean {
   )
 }
 
-export function buildTransferUrls(
+export function buildShareUrls(
   port: number,
-  token: string,
   ifaces?: NodeJS.Dict<NetworkInterfaceInfo[]>,
 ): string[] {
-  return lanIpv4Addresses(ifaces).map((ip) => 'http://' + ip + ':' + port + '/t/' + token)
+  return lanIpv4Addresses(ifaces).map((ip) => 'http://' + ip + ':' + port + '/')
 }
 
 function attachmentDisposition(name: string): string {
-  // header values must stay latin1; keep an ASCII fallback plus RFC 5987 name
   const fallback = name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_')
   return 'attachment; filename="' + fallback + "\"; filename*=UTF-8''" + encodeURIComponent(name)
 }
@@ -272,20 +306,99 @@ export async function createTransferServer(
   const receiveDir = resolve(options.receiveDir)
   mkdirSync(receiveDir, { recursive: true })
   const deviceName = options.deviceName?.trim() || 'EasyOffice'
-  const token = options.token ?? randomBytes(16).toString('hex')
-  const basePath = '/t/' + token
-  const outboxMap = new Map<string, OutboxRecord>()
-  const receivedList: TransferReceivedEntry[] = []
+  const nodeId = options.nodeId ?? randomBytes(8).toString('hex')
+  const records = new Map<string, ShareRecord>()
+  const receivedList: ReceivedFile[] = []
 
-  const outbox = (): TransferOutboxEntry[] =>
-    Array.from(outboxMap.values(), (item) => ({
-      id: item.id,
-      name: item.name,
-      size: item.size,
-      addedAt: item.addedAt,
-      downloadCount: item.downloadCount,
-      ...(item.downloadedAt !== undefined ? { downloadedAt: item.downloadedAt } : {}),
-    }))
+  const groupLabel = (groupId: string | undefined): string | undefined => {
+    if (!groupId) return undefined
+    return options.groupName?.(groupId)
+  }
+
+  const toWire = (record: ShareRecord): SharedFile => {
+    const label = groupLabel(record.groupId) ?? record.groupName
+    return {
+      id: record.id,
+      name: record.name,
+      size: record.size,
+      addedAt: record.addedAt,
+      downloadCount: record.downloadCount,
+      ...(record.downloadedAt !== undefined ? { downloadedAt: record.downloadedAt } : {}),
+      scope: record.scope,
+      ...(record.groupId ? { groupId: record.groupId } : {}),
+      ...(label ? { groupName: label } : {}),
+      url: '/api/shares/' + encodeURIComponent(record.id) + '/content',
+    }
+  }
+
+  const addConfig = (config: ShareConfig): boolean => {
+    if (!config || typeof config.path !== 'string' || !config.path.trim()) return false
+    const absolute = resolve(config.path)
+    let size: number
+    try {
+      const info = statSync(absolute)
+      if (!info.isFile()) return false
+      size = info.size
+    } catch {
+      return false
+    }
+    const scope: ShareScope =
+      config.scope === 'group' ? 'group' : config.scope === 'contact' ? 'contact' : 'lan'
+    if (scope === 'group' && (!config.groupId || !config.groupId.trim())) return false
+    for (const existing of records.values()) {
+      if (existing.path === absolute) return false
+    }
+    const record: ShareRecord = {
+      id: randomBytes(8).toString('hex'),
+      path: absolute,
+      name: basename(absolute),
+      size,
+      addedAt: Date.now(),
+      downloadCount: 0,
+      scope,
+      ...(scope === 'group' && config.groupId ? { groupId: config.groupId } : {}),
+      ...(scope === 'group' && config.groupName ? { groupName: config.groupName } : {}),
+    }
+    records.set(record.id, record)
+    return true
+  }
+
+  if (options.initialShares) {
+    for (const entry of options.initialShares) addConfig(entry)
+  }
+
+  async function visibleRecords(authorization: string | null): Promise<ShareRecord[]> {
+    let viewer: TransferViewer = { groupIds: [] }
+    if (authorization) {
+      try {
+        viewer = (await options.resolveViewer?.(authorization)) ?? { groupIds: [] }
+      } catch {
+        viewer = { groupIds: [] }
+      }
+    }
+    const viewerGroups = new Set(viewer.groupIds ?? [])
+    const lanGroups = new Set(options.lanGroupIds?.() ?? [])
+    const contactIds = new Set(options.contactIds?.() ?? [])
+    const visible: ShareRecord[] = []
+    for (const record of records.values()) {
+      if (record.scope === 'lan') {
+        visible.push(record)
+        continue
+      }
+      if (
+        record.scope === 'group' &&
+        record.groupId &&
+        (viewerGroups.has(record.groupId) || lanGroups.has(record.groupId))
+      ) {
+        visible.push(record)
+        continue
+      }
+      if (record.scope === 'contact' && viewer.userId && contactIds.has(viewer.userId)) {
+        visible.push(record)
+      }
+    }
+    return visible
+  }
 
   async function handleUpload(req: IncomingMessage, url: URL, res: ServerResponse): Promise<void> {
     const name = sanitizeFileName(url.searchParams.get('name') ?? '')
@@ -294,16 +407,7 @@ export async function createTransferServer(
       await pipeline(req, createWriteStream(tempPath))
       const savedPath = uniquePath(receiveDir, name)
       renameSync(tempPath, savedPath)
-      const size = statSync(savedPath).size
-      const entry: TransferReceivedEntry = {
-        id: randomBytes(8).toString('hex'),
-        name: basename(savedPath),
-        size,
-        savedPath,
-        receivedAt: Date.now(),
-      }
-      receivedList.unshift(entry)
-      if (receivedList.length > MAX_RECEIVED) receivedList.length = MAX_RECEIVED
+      const entry = recordReceived(basename(savedPath), savedPath)
       sendJson(res, 200, { ok: true, file: { id: entry.id, name: entry.name, size: entry.size } })
     } catch {
       try {
@@ -314,6 +418,25 @@ export async function createTransferServer(
       if (!res.headersSent) sendText(res, 500, 'upload failed')
       else if (!res.writableEnded) res.end()
     }
+  }
+
+  function recordReceived(name: string, savedPath: string): ReceivedFile {
+    let size = 0
+    try {
+      size = statSync(savedPath).size
+    } catch {
+      // keep 0 if the file vanished
+    }
+    const entry: ReceivedFile = {
+      id: randomBytes(8).toString('hex'),
+      name,
+      size,
+      savedPath,
+      receivedAt: Date.now(),
+    }
+    receivedList.unshift(entry)
+    if (receivedList.length > MAX_RECEIVED) receivedList.length = MAX_RECEIVED
+    return entry
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -328,42 +451,52 @@ export async function createTransferServer(
       return
     }
     const pathname = url.pathname
-    if (
-      pathname !== basePath &&
-      pathname !== basePath + '/' &&
-      !pathname.startsWith(basePath + '/')
-    ) {
-      sendText(res, 404, 'not found')
-      return
-    }
-    const sub = pathname.slice(basePath.length)
     const method = req.method ?? 'GET'
 
-    if ((sub === '' || sub === '/') && (method === 'GET' || method === 'HEAD')) {
+    if (
+      (pathname === '/' || pathname === '/index.html') &&
+      (method === 'GET' || method === 'HEAD')
+    ) {
       sendPage(res)
       return
     }
-    if (sub === '/state' && method === 'GET') {
+    if (pathname === '/api/info' && method === 'GET') {
       sendJson(res, 200, {
-        deviceName,
-        files: outbox().map((item) => ({
-          id: item.id,
-          name: item.name,
-          size: item.size,
-          url: basePath + '/file/' + encodeURIComponent(item.id),
-        })),
+        app: 'easyoffice-lan',
+        protocol: 1,
+        nodeId,
+        name: deviceName,
+        ...(options.ownerId?.() ? { ownerId: options.ownerId() } : {}),
+        ...(options.ownerEmail?.() ? { ownerEmail: options.ownerEmail() } : {}),
       })
       return
     }
-    if (sub.startsWith('/file/') && (method === 'GET' || method === 'HEAD')) {
+    if (pathname === '/api/shares' && method === 'GET') {
+      const visible = await visibleRecords(req.headers.authorization ?? null)
+      sendJson(res, 200, {
+        nodeId,
+        name: deviceName,
+        ...(options.ownerId?.() ? { ownerId: options.ownerId() } : {}),
+        ...(options.ownerEmail?.() ? { ownerEmail: options.ownerEmail() } : {}),
+        files: visible.map(toWire),
+      })
+      return
+    }
+    if (
+      pathname.startsWith('/api/shares/') &&
+      pathname.endsWith('/content') &&
+      (method === 'GET' || method === 'HEAD')
+    ) {
+      const rawId = pathname.slice('/api/shares/'.length, -'/content'.length)
       let id: string
       try {
-        id = decodeURIComponent(sub.slice('/file/'.length))
+        id = decodeURIComponent(rawId)
       } catch {
         sendText(res, 400, 'bad id')
         return
       }
-      const record = outboxMap.get(id)
+      const visible = await visibleRecords(req.headers.authorization ?? null)
+      const record = visible.find((entry) => entry.id === id)
       if (!record) {
         sendText(res, 404, 'not shared')
         return
@@ -374,7 +507,7 @@ export async function createTransferServer(
       })
       return
     }
-    if (sub === '/upload' && method === 'POST') {
+    if (pathname === '/api/upload' && method === 'POST') {
       await handleUpload(req, url, res)
       return
     }
@@ -398,53 +531,37 @@ export async function createTransferServer(
     })
   })
   const port = (server.address() as AddressInfo).port
-  const urls = buildTransferUrls(port, token)
+  const urls = buildShareUrls(port)
 
   return {
-    token,
+    nodeId,
     port,
     urls,
     receiveDir,
     deviceName,
-    addFiles(paths: string[]): number {
+    addFiles(files: ShareConfig[]): number {
       let added = 0
-      for (const raw of paths) {
-        if (typeof raw !== 'string' || !raw.trim()) continue
-        const absolute = resolve(raw)
-        let size: number
-        try {
-          const info = statSync(absolute)
-          if (!info.isFile()) continue
-          size = info.size
-        } catch {
-          continue
-        }
-        let duplicate = false
-        for (const existing of outboxMap.values()) {
-          if (existing.path === absolute) {
-            duplicate = true
-            break
-          }
-        }
-        if (duplicate) continue
-        const record: OutboxRecord = {
-          id: randomBytes(8).toString('hex'),
-          name: basename(absolute),
-          size,
-          addedAt: Date.now(),
-          downloadCount: 0,
-          path: absolute,
-        }
-        outboxMap.set(record.id, record)
-        added += 1
+      for (const file of files) {
+        if (addConfig(file)) added += 1
       }
       return added
     },
     removeOutbox(id: string): boolean {
-      return outboxMap.delete(id)
+      return records.delete(id)
     },
-    outbox,
-    received(): TransferReceivedEntry[] {
+    outbox(): SharedFile[] {
+      return Array.from(records.values(), toWire)
+    },
+    shareConfigs(): ShareConfig[] {
+      return Array.from(records.values(), (record) => ({
+        path: record.path,
+        scope: record.scope,
+        ...(record.groupId ? { groupId: record.groupId } : {}),
+        ...(record.groupName ? { groupName: record.groupName } : {}),
+      }))
+    },
+    recordReceived,
+    received(): ReceivedFile[] {
       return receivedList.map((entry) => ({ ...entry }))
     },
     close(): Promise<void> {
@@ -454,15 +571,16 @@ export async function createTransferServer(
   }
 }
 
-// Page shown in the phone browser. Kept self-contained (inline styles/script)
-// so the only request the page makes is the state poll and file transfer.
+// Page shown in a phone / LAN browser. Self-contained (inline styles/script).
+// The JS avoids backslashes and template literals so it stays intact inside
+// this TS template literal.
 const PHONE_PAGE_HTML = `
 <!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>EasyOffice 文件传输</title>
+<title>EasyOffice 局域网共享</title>
 <style>
 * { box-sizing: border-box; }
 body { margin: 0; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: #f4f6f9; color: #1c1f24; }
@@ -497,28 +615,25 @@ h1 { font-size: 18px; margin: 0; }
 <main>
   <header>
     <div>
-      <h1 id="title">文件传输</h1>
+      <h1 id="title">局域网共享</h1>
       <div class="sub"><span class="dot" id="dot"></span><span id="status">正在连接…</span></div>
     </div>
   </header>
   <section class="card">
-    <h2>发送到电脑</h2>
+    <h2>发送文件到这台电脑</h2>
     <label class="send-btn">选择文件发送<input id="picker" type="file" multiple></label>
-    <p class="hint">选完文件即开始上传，文件会保存到电脑的 EasyOffice Transfer 文件夹。</p>
+    <p class="hint">选完文件即开始上传，文件会保存到电脑的 EasyOffice Transfer 文件夹，并向这台电脑上的人发出提醒。</p>
     <div id="uploads"></div>
   </section>
   <section class="card">
-    <h2>电脑发来的文件</h2>
+    <h2>这台电脑共享的文件</h2>
     <div id="incoming"></div>
-    <p class="hint" id="incoming-hint">电脑把文件拖进传输窗口后，会出现在这里；点「保存」即可下载。</p>
+    <p class="hint" id="incoming-hint">电脑上共享到局域网的文件会出现在这里，点「保存」即可下载。</p>
   </section>
 </main>
 <script>
 (function () {
-  var base = location.pathname;
-  while (base.length > 1 && base.charAt(base.length - 1) === '/') base = base.slice(0, -1);
   var pollTimer = null;
-  var connected = false;
   var filesKey = '';
   var titleEl = document.getElementById('title');
   var statusEl = document.getElementById('status');
@@ -537,7 +652,6 @@ h1 { font-size: 18px; margin: 0; }
   }
 
   function setStatus(ok, text) {
-    connected = ok;
     statusEl.textContent = text;
     dotEl.className = ok ? 'dot' : 'dot off';
   }
@@ -555,13 +669,13 @@ h1 { font-size: 18px; margin: 0; }
       name.textContent = file.name;
       var meta = document.createElement('div');
       meta.className = 'file-meta';
-      meta.textContent = formatBytes(file.size);
+      meta.textContent = formatBytes(file.size) + (file.groupName ? ' · 工作组：' + file.groupName : ' · 局域网');
       info.appendChild(name);
       info.appendChild(meta);
       var link = document.createElement('a');
       link.className = 'save';
       link.textContent = '保存';
-      link.href = base + '/file/' + encodeURIComponent(file.id);
+      link.href = file.url;
       link.setAttribute('download', file.name);
       row.appendChild(info);
       row.appendChild(link);
@@ -570,14 +684,14 @@ h1 { font-size: 18px; margin: 0; }
   }
 
   function refreshState() {
-    fetch(base + '/state', { cache: 'no-store' })
+    fetch('/api/shares', { cache: 'no-store' })
       .then(function (res) {
         if (!res.ok) throw new Error('HTTP ' + res.status);
         return res.json();
       })
       .then(function (data) {
-        titleEl.textContent = data.deviceName || '文件传输';
-        setStatus(true, '已连接到 ' + (data.deviceName || '电脑'));
+        titleEl.textContent = data.name || '局域网共享';
+        setStatus(true, '已连接到 ' + (data.name || '电脑'));
         var files = Array.isArray(data.files) ? data.files : [];
         var key = files.map(function (f) { return f.id + ':' + f.name + ':' + f.size; }).join('|');
         if (key !== filesKey) {
@@ -586,7 +700,7 @@ h1 { font-size: 18px; margin: 0; }
         }
       })
       .catch(function () {
-        setStatus(false, '连接已断开，请确认电脑端传输窗口仍开着');
+        setStatus(false, '连接已断开，请确认电脑端共享窗口仍开着');
       })
       .then(function () {
         pollTimer = setTimeout(refreshState, 1500);
@@ -614,7 +728,7 @@ h1 { font-size: 18px; margin: 0; }
       uploadsEl.appendChild(row);
 
       var xhr = new XMLHttpRequest();
-      xhr.open('POST', base + '/upload?name=' + encodeURIComponent(file.name));
+      xhr.open('POST', '/api/upload?name=' + encodeURIComponent(file.name));
       xhr.upload.onprogress = function (ev) {
         if (!ev.lengthComputable) return;
         var pct = Math.round((ev.loaded / ev.total) * 100);

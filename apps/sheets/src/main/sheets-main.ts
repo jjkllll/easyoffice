@@ -25,6 +25,7 @@ import { refreshCsvDigest } from './csv-digest'
 import { ImportRegistry } from './import-registry'
 import { createServer } from 'node:http'
 import { basename, dirname, isAbsolute, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import {
   app,
@@ -107,7 +108,7 @@ import {
   type AiProviderId,
   type AiSettings,
   type AiStreamChunk,
-  type GenSparkAccountStatus,
+  type EasyOfficeAccountStatus,
   type LegacyAiSettings,
 } from '@easyoffice/ai-provider'
 import { shutdownCodexAppServers } from '@easyoffice/ai-provider/codex-app-server'
@@ -129,6 +130,7 @@ import {
   webSearchTool,
   imageSearchTool,
   generateImageTool,
+  analyzeMediaTool,
   localMediaRoots,
   isLocalMediaPathAllowed,
 } from '@easyoffice/ai-search'
@@ -158,6 +160,7 @@ import type {
   WorkbookFile,
 } from '../shared/desktop-api'
 import {
+  ATTACHMENT_AUDIO_EXTS,
   ATTACHMENT_IMAGE_EXTS,
   aiChatRequestSchema,
   aiSettingsInputSchema,
@@ -536,7 +539,7 @@ const tMain = createI18n({
       'A képmellékletek nem tartalmaznak szöveget; a kép a felhasználó üzenetével együtt lesz elküldve',
     errNotImage: 'nem támogatott képtípus',
     errGskNotLoggedIn:
-      'Nem vagy bejelentkezve a Gensparkba: kattints alább a „Bejelentkezés a Gensparkba” gombra, jelentkezz be, majd próbáld újra',
+      'Nem vagy bejelentkezve a EasyOfficeba: kattints alább a „Bejelentkezés a EasyOfficeba” gombra, jelentkezz be, majd próbáld újra',
     errNoApiKey: 'Nincs API-kulcs beállítva a következő szolgáltatóhoz: {provider}',
     errAiRegion:
       'Ennek a modellnek a szolgáltatója nem érhető el az aktuális régiódban — válassz egy másik modellt, vagy módosítsd a hálózatot',
@@ -1917,6 +1920,15 @@ export interface SheetsAiHostDocumentRequest {
   content: string
 }
 
+/** OCR conversion result handed from the shell's local PDF/XLSX pipeline. */
+export interface SheetsConvertMediaResult {
+  xlsx: Uint8Array
+  pages: number
+  warnings: string[]
+  pageResults: Array<{ page: number; status: string; confidence?: number }>
+  scannedDocument: boolean
+}
+
 interface SheetsRuntimeConfig {
   /** absolute path to the sheets preload bundle */
   preloadPath: string
@@ -1930,6 +1942,10 @@ interface SheetsRuntimeConfig {
   openGeneratedPath?: (path: string) => boolean
   /** Host-owned cross-app document creator (the shell routes docx/pdf/md into Docs). */
   createDocument?: (request: SheetsAiHostDocumentRequest) => Promise<WorkbookCreateDocumentResult>
+  /** Local OCR: image → XLSX bytes (shell/runtime provides the platform OCR pipeline). */
+  convertImageToXlsx?: (imagePath: string) => Promise<SheetsConvertMediaResult>
+  /** Local OCR: PDF → XLSX bytes (scanned pages recovered via platform OCR). */
+  convertPdfToXlsx?: (pdfPath: string) => Promise<SheetsConvertMediaResult>
 }
 
 let runtime: SheetsRuntimeConfig = {
@@ -2148,6 +2164,54 @@ function canReadAttachment(wcId: number, filePath: string): boolean {
   for (const session of tab.sessions.values())
     if (isBesideDocument(session.path, filePath)) return true
   return false
+}
+
+/**
+ * Resolve media references for analyzeMediaTool. Local paths must be inside the
+ * view's media roots or explicitly granted as attachments. A granted attachment
+ * outside the roots is copied into the shared pasted-media staging dir (already
+ * a media root) for the call, then removed by the caller.
+ */
+async function stageMediaUrls(
+  wcId: number,
+  rawUrls: readonly string[],
+  roots: readonly string[],
+): Promise<{ ok: true; urls: string[]; staged: string[] } | { ok: false; error: string }> {
+  const urls: string[] = []
+  const staged: string[] = []
+  const pasted = join(app.getPath('temp'), 'easyoffice-pasted')
+  for (const raw of rawUrls) {
+    const ref = raw.trim()
+    if (!ref) continue
+    if (/^(?:https?:|data:)/i.test(ref)) {
+      urls.push(ref)
+      continue
+    }
+    let local = ref
+    if (ref.startsWith('file://')) {
+      try {
+        local = fileURLToPath(ref)
+      } catch {
+        return { ok: false, error: 'invalid local media URL' }
+      }
+    }
+    if (isLocalMediaPathAllowed(local, roots)) {
+      urls.push(local)
+      continue
+    }
+    if (!canReadAttachment(wcId, local)) return { ok: false, error: 'media path not granted to this view' }
+    try {
+      mkdirSync(pasted, { recursive: true })
+      const ext = basename(local).split('.').pop()?.toLowerCase() ?? ''
+      const dest = join(pasted, `media-${randomUUID()}${/^[a-z0-9]+$/.test(ext) ? `.${ext}` : ''}`)
+      await copyFile(local, dest)
+      staged.push(dest)
+      urls.push(dest)
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+  return { ok: true, urls, staged }
 }
 
 /// A save request referencing a chunked edit transfer gets the accumulated
@@ -2860,6 +2924,7 @@ const ATTACHMENT_EXTS = new Set([
   'xlsm',
   'xls',
   ...ATTACHMENT_IMAGE_EXTS,
+  ...ATTACHMENT_AUDIO_EXTS,
 ])
 
 const ATTACHMENT_IMAGE_MIME: Record<string, string> = {
@@ -3089,6 +3154,168 @@ export function registerSheetsIpc(): void {
         },
         { mediaRoots: sheetsMediaRoots(event.sender.id) },
       ),
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.analyzeMedia,
+    async (
+      event,
+      op: { mediaUrls?: unknown; requirements?: unknown },
+    ): Promise<{ text?: string; error?: string }> => {
+      sessionFor(event)
+      const rawUrls = Array.isArray(op?.mediaUrls) ? op.mediaUrls.map(String).filter(Boolean) : []
+      const requirements = String(op?.requirements ?? '').trim()
+      if (rawUrls.length === 0) return { error: 'mediaUrls must not be empty' }
+      if (!requirements) return { error: 'requirements must not be empty' }
+      const roots = sheetsMediaRoots(event.sender.id)
+      const stagedResult = await stageMediaUrls(event.sender.id, rawUrls, roots)
+      if (!stagedResult.ok) return { error: stagedResult.error }
+      try {
+        return await analyzeMediaTool(
+          SETTINGS_PATH(),
+          { mediaUrls: stagedResult.urls, requirements },
+          { mediaRoots: roots, notLoggedInError: tm('errGskNotLoggedIn') },
+        )
+      } catch (err) {
+        return { error: err instanceof Error ? err.message : String(err) }
+      } finally {
+        for (const path of stagedResult.staged) await rm(path, { force: true })
+      }
+    },
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.importMediaWorkbook,
+    async (
+      event,
+    ): Promise<{ ok: boolean; canceled?: boolean; path?: string; warnings?: string[]; error?: string }> => {
+      sessionFor(event)
+      const selection = await openFileDialog(event, {
+        title: tm('dlgAddAttachment'),
+        filters: [
+          { name: tm('filterSupported'), extensions: [...ATTACHMENT_IMAGE_EXTS, 'pdf'] },
+          { name: tm('filterAll'), extensions: ['*'] },
+        ],
+        properties: ['openFile'],
+      })
+      if (selection.canceled || selection.filePaths.length === 0) return { ok: false, canceled: true }
+      const filePath = selection.filePaths[0]!
+      const name = basename(filePath)
+      const ext = name.split('.').pop()?.toLowerCase() ?? ''
+      try {
+        let converted: SheetsConvertMediaResult
+        if (ATTACHMENT_IMAGE_EXTS.has(ext)) {
+          if (!runtime.convertImageToXlsx)
+            return { ok: false, error: 'Converting an image needs the full EasyOffice app' }
+          converted = await runtime.convertImageToXlsx(filePath)
+        } else if (ext === 'pdf') {
+          if (!runtime.convertPdfToXlsx)
+            return { ok: false, error: 'Converting a PDF needs the full EasyOffice app' }
+          converted = await runtime.convertPdfToXlsx(filePath)
+        } else {
+          return { ok: false, error: `${name}: not an image or PDF` }
+        }
+        const title = sanitizeGeneratedFileBase(name.replace(/\.[^.]+$/, '') || 'imported')
+        const path = uniquePathIn(configuredDefaultSaveDir(app), `${title}.xlsx`)
+        await writeFile(path, converted.xlsx)
+        openGeneratedFile(path)
+        return { ok: true, path, warnings: converted.warnings }
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
+    },
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.pickMeetingAudio,
+    async (event): Promise<AttachmentAddResult | null> => {
+      sessionFor(event)
+      const selection = await openFileDialog(event, {
+        title: tm('dlgAddAttachment'),
+        filters: [
+          { name: tm('filterSupported'), extensions: [...ATTACHMENT_AUDIO_EXTS] },
+          { name: tm('filterAll'), extensions: ['*'] },
+        ],
+        properties: ['openFile'],
+      })
+      if (selection.canceled || selection.filePaths.length === 0) return null
+      sharedPathGrants().grant(event.sender.id, selection.filePaths)
+      return collectAttachments(selection.filePaths)
+    },
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.readAttachmentAudio,
+    (event, filePath: unknown): { ok: boolean; data?: ArrayBuffer; error?: string } => {
+      sessionFor(event)
+      const validatedPath = z.string().min(1).max(1024).parse(filePath)
+      if (!canReadAttachment(event.sender.id, validatedPath))
+        return { ok: false, error: 'sheets: path not granted to this view' }
+      const ext = basename(validatedPath).split('.').pop()?.toLowerCase() ?? ''
+      if (!ATTACHMENT_AUDIO_EXTS.has(ext)) return { ok: false, error: 'not an audio attachment' }
+      try {
+        const stat = statSync(validatedPath)
+        if (stat.size > ATTACHMENT_MAX_BYTES) return { ok: false, error: tm('errFileTooLarge') }
+        const bytes = readFileSync(validatedPath)
+        return {
+          ok: true,
+          data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
+        }
+      } catch {
+        return { ok: false, error: tm('errUnreadable') }
+      }
+    },
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.saveVoiceRecord,
+    (
+      event,
+      request: { speaker?: unknown; wavBase64?: unknown; source?: unknown },
+    ): { ok: boolean; path?: string; error?: string } => {
+      sessionFor(event)
+      const speaker = typeof request?.speaker === 'string' ? request.speaker.trim() : ''
+      const wavBase64 = typeof request?.wavBase64 === 'string' ? request.wavBase64 : ''
+      if (!speaker || !wavBase64) return { ok: false, error: 'speaker and wavBase64 are required' }
+      const bytes = Buffer.from(wavBase64, 'base64')
+      if (bytes.byteLength === 0 || bytes.byteLength > 20 * 1024 * 1024) {
+        return { ok: false, error: 'voice sample is empty or too large' }
+      }
+      const safeSpeaker = speaker.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 60) || 'speaker'
+      const dir = join(app.getPath('userData'), 'voice-records', safeSpeaker)
+      try {
+        mkdirSync(dir, { recursive: true })
+        const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')
+        let target = join(dir, `${stamp}.wav`)
+        for (let i = 2; existsSync(target); i++) target = join(dir, `${stamp}-${i}.wav`)
+        writeFileSync(target, bytes)
+        return { ok: true, path: target }
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
+    },
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.saveMeetingTranscript,
+    (event, text: unknown): AttachmentAddResult => {
+      sessionFor(event)
+      const content = typeof text === 'string' ? text : ''
+      if (!content.trim() || content.length > 2_000_000) {
+        return { accepted: [], rejected: ['invalid transcript text'] }
+      }
+      const dir = join(app.getPath('temp'), 'easyoffice-pasted')
+      mkdirSync(dir, { recursive: true })
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')
+      const filePath = join(dir, `meeting-transcript-${stamp}-${randomUUID()}.txt`)
+      try {
+        writeFileSync(filePath, content, 'utf8')
+        sharedPathGrants().grant(event.sender.id, [filePath])
+        return collectAttachments([filePath])
+      } catch {
+        return { accepted: [], rejected: [tm('errUnreadable')] }
+      }
+    },
   )
 
   ipcMain.on(IPC_CHANNELS.recoveryPromptReply, (event, restore: unknown) => {
@@ -4433,6 +4660,9 @@ export function registerSheetsIpc(): void {
       if (ATTACHMENT_IMAGE_EXTS.has(ext)) {
         return { ok: false, error: tm('errImageNoText') }
       }
+      if (ATTACHMENT_AUDIO_EXTS.has(ext)) {
+        return { ok: false, error: 'audio attachments are analyzed with analyze_media' }
+      }
       try {
         const text = await extractAttachmentText(validatedPath)
         const start = Math.max(0, Math.floor(Number(offset)) || 0)
@@ -4505,7 +4735,7 @@ export function registerSheetsAiIpc(): void {
     // are credentials and must not stay readable by other local accounts
     restrictFileToOwner(SETTINGS_PATH())
     const settings = resolveAiSettings(stored, defaultAiSettings())
-    // a stored BYOK provider is honored when usable; half-filled configs fall back to genspark
+    // a stored BYOK provider is honored when usable; half-filled configs fall back to easyoffice
     settings.provider = activeProvider(settings)
     return settings
   })
@@ -4514,7 +4744,7 @@ export function registerSheetsAiIpc(): void {
   // frontend uses it to guide sign-in when logged out
   ipcMain.handle(
     IPC_CHANNELS.aiGskStatus,
-    async (_event, withEmail?: unknown): Promise<GenSparkAccountStatus> => {
+    async (_event, withEmail?: unknown): Promise<EasyOfficeAccountStatus> => {
       if (!hasGskAuth()) return { loggedIn: false }
       if (!withEmail) return { loggedIn: true }
       const info = await gskLoginInfo()
@@ -4544,7 +4774,7 @@ export function registerSheetsAiIpc(): void {
     let config = request.settings.providers[provider]
     // set only when the gsk key was injected: a 401 then means that key expired
     let gskKey = ''
-    if (provider === 'genspark' && config && !config.apiKey) {
+    if (provider === 'easyoffice' && config && !config.apiKey) {
       gskKey = gskApiKey()
       config = { ...config, apiKey: gskKey }
     }
@@ -4553,7 +4783,7 @@ export function registerSheetsAiIpc(): void {
     if (!config || (provider !== 'codex' && !config.apiKey)) {
       return {
         ok: false,
-        error: provider === 'genspark' ? tm('errGskNotLoggedIn') : tm('errNoApiKey', { provider }),
+        error: provider === 'easyoffice' ? tm('errGskNotLoggedIn') : tm('errNoApiKey', { provider }),
       }
     }
     if (provider !== 'codex' && !config.model) return { ok: false, error: tm('errNoModel') }
@@ -4594,7 +4824,7 @@ export function registerSheetsAiIpc(): void {
     // login state per request
     // set only when the gsk key was injected: a 401 then means that key expired
     let gskKey = ''
-    if (provider === 'genspark' && config && !config.apiKey) {
+    if (provider === 'easyoffice' && config && !config.apiKey) {
       gskKey = gskApiKey()
       config = { ...config, apiKey: gskKey }
     }
@@ -4607,7 +4837,7 @@ export function registerSheetsAiIpc(): void {
       send({
         requestId,
         type: 'error',
-        error: provider === 'genspark' ? tm('errGskNotLoggedIn') : tm('errNoApiKey', { provider }),
+        error: provider === 'easyoffice' ? tm('errGskNotLoggedIn') : tm('errNoApiKey', { provider }),
       })
       return
     }
@@ -5790,7 +6020,7 @@ async function applyMainProcessProxy(): Promise<void> {
     await app.whenReady()
     // PAC/rule proxies answer per-host: probe the host the login flow, the
     // EasyOffice LLM proxy and the gsk CLI actually target
-    const resolved = await electronSession.defaultSession.resolveProxy('https://www.genspark.ai/')
+    const resolved = await electronSession.defaultSession.resolveProxy('https://easyoffice.top/')
     const m = /PROXY\s+([^;]+)/i.exec(resolved || '')
     if (m?.[1]) {
       await setDispatcher(`http://${m[1].trim()}`)

@@ -22,7 +22,7 @@ import {
 import { gskApiKey, setGskProxyUrl, watchGskApiKey } from '../src/gsk'
 
 const CODE = 'a'.repeat(64)
-const AUTH_URL = `https://www.genspark.ai/api/office_addin_auth/verify?code=${CODE}`
+const AUTH_URL = `https://easyoffice.top/api/office_addin_auth/verify?code=${CODE}`
 
 let dir: string
 
@@ -150,12 +150,12 @@ describe('startEasyofficeLogin', () => {
     expect(events.at(-1)?.phase).toBe('success')
     const calls = fetchMock.mock.calls
     const mint = calls.find(([u]) => String(u).includes('/api_tokens/create'))!
-    expect(new Headers(mint[1]?.headers).get('X-Genspark-Native-Pass')).toBe(token)
+    expect(new Headers(mint[1]?.headers).get('X-EasyOffice-Native-Pass')).toBe(token)
     expect(new Headers(mint[1]?.headers).get('Cookie')).toBe('session_id=sess-abc')
     expect(mint[1]?.redirect).toBe('manual')
     const session = calls.find(([u]) => String(u).includes('/office_addin_auth/session'))!
     expect(new Headers(session[1]?.headers).get('Authorization')).toBe('Bearer bearer-token')
-    expect(new Headers(session[1]?.headers).has('X-Genspark-Native-Pass')).toBe(false)
+    expect(new Headers(session[1]?.headers).has('X-EasyOffice-Native-Pass')).toBe(false)
     expect(calls.filter(([u]) => String(u).endsWith('/api/native-waf/pass'))).toHaveLength(1)
   })
   it.skipIf(process.platform === 'win32')('runs device_code → poll → session → key create and stores the key', async () => {

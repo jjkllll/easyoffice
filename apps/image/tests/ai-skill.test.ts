@@ -65,6 +65,7 @@ describe('the image editor agent skill', () => {
       'photo_canvas',
       'photo_cutout',
       'photo_export',
+      'photo_generate',
       'photo_undo',
       'photo_redo',
       'photo_reset',

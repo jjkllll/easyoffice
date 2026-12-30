@@ -1,0 +1,34 @@
+* { box-sizing: border-box; }
+body { margin: 0; font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif; background: #f4f6f9; color: #1c1f24; }
+.bar { display: flex; justify-content: space-between; align-items: center; padding: 14px 24px; background: #fff; border-bottom: 1px solid #e3e7ee; }
+.brand { font-weight: 700; color: #0f7fff; text-decoration: none; }
+.bar a { color: #3a414c; text-decoration: none; font-size: 14px; }
+main { max-width: 860px; margin: 0 auto; padding: 24px 16px 60px; }
+h1 { font-size: 22px; margin: 0 0 8px; }
+.hint { color: #68707c; font-size: 13px; line-height: 1.6; margin: 0 0 16px; }
+.card { background: #fff; border: 1px solid #e3e7ee; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+.row { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+.row.wrap { flex-wrap: wrap; justify-content: flex-start; }
+.hidden { display: none !important; }
+input[type=text], input:not([type]), input[type=email], select { border: 1px solid #cfd6e0; border-radius: 8px; padding: 7px 10px; font-size: 13px; background: #fff; color: inherit; }
+input { flex: 1; min-width: 160px; }
+.check { font-size: 13px; color: #3a414c; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.check input { flex: none; min-width: 0; }
+.btn { border: 1px solid #cfd6e0; background: #fff; color: #1c1f24; border-radius: 8px; padding: 6px 12px; font-size: 13px; cursor: pointer; flex: none; }
+.btn:hover { background: #f0f3f8; }
+.btn.primary { background: #0f7fff; border-color: #0f7fff; color: #fff; }
+.btn.danger { color: #d64545; }
+.btn.small { padding: 3px 9px; font-size: 12px; }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.message { padding: 9px 12px; border-radius: 8px; background: #e7f6ed; color: #1f7a45; font-size: 13px; margin-bottom: 12px; }
+.message.error { background: #fdeaea; color: #c0392b; }
+.group-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.group-name { font-size: 16px; font-weight: 650; margin: 0; }
+.badge { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: #eaf0fd; color: #0f7fff; }
+.badge.role { background: #eef1f5; color: #5a6170; }
+.members { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 10px; }
+.members td, .members th { border-bottom: 1px solid #eef1f6; padding: 6px 8px; text-align: left; }
+.members th { color: #68707c; font-size: 12px; font-weight: 600; }
+.member-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.group-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.empty { color: #9aa1ab; font-size: 13px; text-align: center; padding: 18px 0; }

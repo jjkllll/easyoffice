@@ -85,8 +85,8 @@ function installApi(settings: AiSettings): void {
     githubStars: async () => null,
     getAiProviders: () => [
       {
-        id: 'genspark',
-        label: 'Genspark',
+        id: 'easyoffice',
+        label: 'EasyOffice',
         models: [],
         defaultModel: '',
         keyPlaceholder: 'k',
@@ -115,24 +115,13 @@ async function openAiPane(): Promise<void> {
       createElement(
         LocaleProvider,
         { initial: 'en' },
-        createElement(SettingsModal, {
-          status: null,
-          loggingOut: false,
-          loginWaiting: false,
-          loginUrl: null,
-          urlCopied: false,
-          onOpenLoginUrl: vi.fn(),
-          onCopyLoginUrl: vi.fn(),
-          onClose: vi.fn(),
-          onLogin: vi.fn(),
-          onLogout: vi.fn(),
-        }),
+        createElement(SettingsModal, { onClose: vi.fn() }),
       ),
     )
     await Promise.resolve()
   })
   const nav = Array.from(host.querySelectorAll<HTMLButtonElement>('.set-nav-item')).find((button) =>
-    button.textContent?.includes('AI Model'),
+    button.textContent?.includes('Large language model'),
   )
   await click(nav!)
 }
@@ -399,8 +388,8 @@ describe('the fold', () => {
     await answer(0, ['alpha', 'beta'])
     expect(modelBox()).toBeNull()
 
-    await pickProvider('Genspark')
-    expect(modelBox()).not.toBeNull() // genspark still has no model list
+    await pickProvider('EasyOffice')
+    expect(modelBox()).not.toBeNull() // easyoffice still has no model list
   })
 })
 
@@ -408,14 +397,14 @@ describe('the fold', () => {
 
 describe('scope', () => {
   it('does not probe a saved endpoint while another provider is selected', async () => {
-    installApi(storedSettings({ provider: 'genspark' }))
+    installApi(storedSettings({ provider: 'easyoffice' }))
     await openAiPane()
     await tick()
     expect(calls).toEqual([])
   })
 
   it('probes as soon as the provider dropdown switches to the endpoint', async () => {
-    installApi(storedSettings({ provider: 'genspark' }))
+    installApi(storedSettings({ provider: 'easyoffice' }))
     await openAiPane()
     await tick()
     expect(calls).toEqual([])
@@ -538,7 +527,7 @@ describe('request discipline', () => {
     await tick()
     expect(calls).toHaveLength(1) // out, and holding
 
-    await pickProvider('Genspark')
+    await pickProvider('EasyOffice')
     await answer(0, ['alpha', 'beta']) // the endpoint answers too late to matter
 
     await pickProvider('Custom')

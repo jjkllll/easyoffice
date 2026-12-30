@@ -12,6 +12,8 @@ import {
   AgentLoop,
   composeSkills,
   preRouteAllowed,
+  preRouteEditorTurn,
+  preRouteQuickAllowed,
   withAttachedSkills,
   withDecideTool,
   IPC_STREAM_SILENCE_TIMEOUT_MS,
@@ -20,6 +22,7 @@ import {
   type ToolDisplay,
 } from '@easyoffice/agent-core'
 import type { RenderSlide } from '@easyoffice/pptx-render'
+import { candidateSkills } from '@easyoffice/local-models'
 import {
   activeMediaConfig,
   imageGenerationAvailable,
@@ -89,7 +92,6 @@ import {
 } from './edit-queue'
 import { createFilesSkill } from './files-skill'
 import { createElectronTransport } from './transport'
-import { slidesPreRoute } from './slides-decide'
 import { renderSlidesToPngBase64 } from '../export-render'
 import {
   isQcEnabled,
@@ -148,7 +150,7 @@ const PASTE_MIME_EXT: Record<string, string> = {
   'image/webp': 'webp',
 }
 
-/** File-type icons for attachment cards (Genspark attachment icon set); exts the
+/** File-type icons for attachment cards (EasyOffice attachment icon set); exts the
  *  attachment allowlist doesn't accept yet are mapped ahead so they light up when added */
 
 /** Cap on tool args/output persisted to the transcript (the store layer has another 16k truncation fallback) */
@@ -169,7 +171,7 @@ interface ChatEntry {
   text: string
   error?: string
   streaming?: boolean
-  /** the run failed because Genspark is signed out — render an inline sign-in button */
+  /** the run failed because EasyOffice is signed out — render an inline sign-in button */
   loginRequired?: boolean
   tools?: ToolActivity[]
   /** Generation progress card (only one per turn, replaced in real time) */
@@ -372,7 +374,7 @@ export function AiPanel({
   const [attachments, setAttachments] = useState<AttachmentMeta[]>([])
   const [attachedSkills, setAttachedSkills] = useState<string[]>([])
   const [attachNotice, setAttachNotice] = useState<string | null>(null)
-  /** data-URL previews for image attachments, keyed by path (Genspark composer thumbnails) */
+  /** data-URL previews for image attachments, keyed by path (EasyOffice composer thumbnails) */
   const [attachmentPreviews, setAttachmentPreviews] = useState<Record<string, string>>({})
   /** image paths with a read already issued — one readAttachmentImage per attach, even while pending */
   const previewRequestedRef = useRef(new Set<string>())
@@ -511,7 +513,7 @@ export function AiPanel({
     }
   }, [])
 
-  // A browser-approved Genspark login landed (from this panel's sign-in button
+  // A browser-approved EasyOffice login landed (from this panel's sign-in button
   // or any other surface): confirm it where the user is and retire the inline
   // sign-in buttons — nothing else in an editor view changes visibly on login.
   useEffect(
@@ -707,7 +709,9 @@ export function AiPanel({
   )
 
   /** Synchronous re-entry guard between runWith trigger and loop.run (see the comment inside runWith) */
-  const runStartingRef = useRef(false)
+  const runStartingRef = useRef(0)
+  /** Incremented by Stop / New chat / a newer send; stale pre-run starts must not start or clear a newer lock. */
+  const sendSeqRef = useRef(0)
   /**
    * Resolves the in-flight queue page run: AgentLoop reports completion through
    * events rather than a promise, so onDone/onError hand the outcome back here.
@@ -725,6 +729,9 @@ export function AiPanel({
   const slidesSkillRef = useRef<SlidesSkill | null>(null)
   /** Whether this plain-text send may take the zero-LLM pre-route */
   const preRouteAllowedRef = useRef(false)
+  /** a failed automatic route for a simple command hides decide for the rest of this run */
+  const decisionUnavailableRef = useRef(false)
+  const quickAllowedRef = useRef(false)
   /** Wall-clock start of the current run, drives the elapsed badge */
   const runStartedAtRef = useRef(0)
   const historyBatchActiveRef = useRef(false)
@@ -1011,6 +1018,7 @@ export function AiPanel({
         mode?: 'replace' | 'append' | 'insert_at',
         deckName?: string,
         insertAt?: number,
+        landingKey?: string,
       ) => {
         try {
           const res = await window.slidesApi.landGeneratedPages(
@@ -1019,6 +1027,7 @@ export function AiPanel({
             mode,
             insertAt,
             deckName,
+            landingKey,
           )
           if (res && 'slides' in res && Array.isArray(res.slides)) {
             const appendedFrom =
@@ -1035,14 +1044,18 @@ export function AiPanel({
               'imageFailures' in res && Array.isArray(res.imageFailures)
                 ? res.imageFailures
                 : undefined
+            const alreadyLanded =
+              'alreadyLanded' in res && res.alreadyLanded === true ? true : undefined
             applyDeckRef.current(res.slides, insertedIndex ?? appendedFrom)
             // When the draft lands successfully, path is the real path; notify App to update the title bar
             if (res.path) onPathChangeRef.current?.(res.path)
-            qcPagesRef.current = mergeQcPages(qcPagesRef.current, mode ?? 'replace', {
-              pages: res.slides.length,
-              appendedFrom,
-              ...(insertedIndex !== undefined ? { insertedIndex } : {}),
-            })
+            if (!alreadyLanded) {
+              qcPagesRef.current = mergeQcPages(qcPagesRef.current, mode ?? 'replace', {
+                pages: res.slides.length,
+                appendedFrom,
+                ...(insertedIndex !== undefined ? { insertedIndex } : {}),
+              })
+            }
             return {
               ok: true,
               pages: res.slides.length,
@@ -1050,6 +1063,7 @@ export function AiPanel({
               insertedIndex,
               fallbackReason,
               imageFailures,
+              ...(alreadyLanded ? { alreadyLanded } : {}),
             }
           }
           return {
@@ -1240,7 +1254,9 @@ export function AiPanel({
         })
       },
       fitWidthPx,
-      decisionEnabled: () => settingsRef.current?.localLlm?.decision?.enabled === true,
+      decisionEnabled: () =>
+        settingsRef.current?.localLlm?.decision?.enabled === true &&
+        !decisionUnavailableRef.current,
       decisionShadow: () => settingsRef.current?.localLlm?.decision?.shadow === true,
       layoutCheckFollows: isQcEnabled,
       onProgress: (event: DeckProgressEvent) => {
@@ -1425,30 +1441,45 @@ export function AiPanel({
       slidesSkill,
       createFilesSkill(availableAttachments, (path) => readAttachmentPathsRef.current.add(path)),
     ])
+    const transport = createElectronTransport(() => settingsRef.current)
     loopRef.current = new AgentLoop({
-      transport: createElectronTransport(() => settingsRef.current),
+      transport,
       systemSuffix: aiLangDirective,
       skill: withDecideTool(
         baseSlidesSkill,
         () => slidesDecideTool,
-        () => settingsRef.current?.localLlm?.decision?.enabled === true,
+        () =>
+          settingsRef.current?.localLlm?.decision?.enabled === true &&
+          !decisionUnavailableRef.current,
       ),
-      preRoute: (instruction) =>
-        slidesPreRoute({
-          instruction,
-          allowed: preRouteAllowedRef.current,
-          shadow: settingsRef.current?.localLlm?.decision?.shadow === true,
-          context: {
-            hasDocument: slidesRef.current.length > 0,
-            hasSelection: selectedRef.current.length > 0,
-          },
+      preRoute: async (instruction, signal, captureSnapshot) => {
+        decisionUnavailableRef.current = false
+        // Both gates are cleared right after loop.run returns; snapshot them
+        // before any await so the decision path still sees this turn's values.
+        const quickAllowed = quickAllowedRef.current
+        const routeAllowed = preRouteAllowedRef.current
+        const context = {
+          hasDocument: slidesRef.current.length > 0,
+          hasSelection: selectedRef.current.length > 0,
+        }
+        const decision = settingsRef.current?.localLlm?.decision
+        const outcome = await preRouteEditorTurn({
+          app: 'slides',
+          intent: instruction,
+          context,
           tool: slidesSkillRef.current,
-          bridge: (
-            globalThis as {
-              localModels?: { route?: (input: unknown) => Promise<unknown> }
-            }
-          ).localModels,
-        }),
+          quickAllowed,
+          routeAllowed,
+          enabled: decision?.enabled === true,
+          shadow: decision?.enabled === true && decision?.shadow === true,
+          transport,
+          candidates: candidateSkills('slides', context),
+          ...(signal ? { signal } : {}),
+          ...(captureSnapshot ? { captureSnapshot } : {}),
+        })
+        decisionUnavailableRef.current = outcome.decisionUnavailable
+        return outcome.result
+      },
       events: {
         onText: (text) => {
           streamedTextRef.current = text
@@ -1566,13 +1597,13 @@ export function AiPanel({
           })
           // Signed-out failures get an inline sign-in button; detected via
           // gsk status rather than matching the localized error text — but only
-          // when Genspark is the provider: a BYOK user's error (e.g. their own
-          // provider's rate limit) must not advertise a Genspark sign-in (easyoffice#1948)
+          // when EasyOffice is the provider: a BYOK user's error (e.g. their own
+          // provider's rate limit) must not advertise a EasyOffice sign-in (easyoffice#1948)
           void window.slidesApi
             .aiGskStatus()
             .then((status) => {
               if (status.loggedIn) return
-              if ((settingsRef.current?.provider ?? 'genspark') !== 'genspark') return
+              if ((settingsRef.current?.provider ?? 'easyoffice') !== 'easyoffice') return
               setChat((prev) => {
                 const next = [...prev]
                 const last = next.at(-1)
@@ -1743,7 +1774,8 @@ export function AiPanel({
     // otherwise two sets of bubbles get pushed and the earlier assistant placeholder stays at "thinking" forever.
     // qcRunningRef: the post-generation QC pass edits the deck outside the main loop — no concurrent runs
     if (!instruction || !loop || loop.busy || runStartingRef.current || qcRunningRef.current) return
-    runStartingRef.current = true
+    const seq = ++sendSeqRef.current
+    runStartingRef.current = seq
     setInput('')
     // The message consumes the composer attachments: they ride along (echoed on the
     // bubble, images multimodal, files via the files skill) and the composer clears.
@@ -1803,7 +1835,15 @@ export function AiPanel({
       .then(async (images) => {
         // AI Beautify sends the current slide's rendering along, so the model sees what it edits;
         // the note rides on the model instruction only — the chat bubble stays the localized preset text
+        if (sendSeqRef.current !== seq) {
+          if (runStartingRef.current === seq) runStartingRef.current = 0
+          return
+        }
         let modelInstruction = await withSkillBodies(instruction, sentSkills)
+        if (sendSeqRef.current !== seq) {
+          if (runStartingRef.current === seq) runStartingRef.current = 0
+          return
+        }
         if (opts?.slideShot && settingsSupportVision(settingsRef.current)) {
           const shot = await captureSlideShot(currentRef.current)
           if (shot) {
@@ -1815,10 +1855,19 @@ export function AiPanel({
             modelInstruction += `\n\n(${NO_SCREENSHOT_NOTE})`
           }
         }
-        // Clear the flag before run: loop.run sets running synchronously, leaving no re-entry window
-        runStartingRef.current = false
         await onBeforeRunRef.current?.()
+        if (sendSeqRef.current !== seq) {
+          if (runStartingRef.current === seq) runStartingRef.current = 0
+          return
+        }
         if (await window.slidesApi.beginHistoryBatch()) historyBatchActiveRef.current = true
+        if (sendSeqRef.current !== seq) {
+          if (runStartingRef.current === seq) runStartingRef.current = 0
+          if (historyBatchActiveRef.current) {
+            void finishHistoryBatch().finally(() => setBusy(false))
+          }
+          return
+        }
         // Plain text commands only: attachments, attached skills and slide
         // screenshots keep the normal LLM route (and the pre-route flag clear).
         preRouteAllowedRef.current =
@@ -1829,11 +1878,23 @@ export function AiPanel({
             skills: sentSkills.length,
             displayMatches: displayText === undefined,
           })
+        quickAllowedRef.current = preRouteQuickAllowed({
+          shadow: settingsRef.current?.localLlm?.decision?.enabled === true && settingsRef.current?.localLlm?.decision?.shadow === true,
+          images: images.length,
+          attachments: sentAtts.length,
+          skills: sentSkills.length,
+          displayMatches: displayText === undefined,
+        })
+        // Clear the flag only right before run: loop.run sets running synchronously,
+        // so no re-entry window remains while the awaits above are pending.
+        if (runStartingRef.current === seq) runStartingRef.current = 0
         loop.run(modelInstruction, images)
         preRouteAllowedRef.current = false
+        quickAllowedRef.current = false
       })
       .catch(() => {
-        runStartingRef.current = false
+        if (runStartingRef.current === seq) runStartingRef.current = 0
+        if (sendSeqRef.current !== seq) return
         void finishHistoryBatch().finally(() => setBusy(false))
       })
   }
@@ -1871,7 +1932,8 @@ export function AiPanel({
         resolve(false)
         return
       }
-      runStartingRef.current = true
+      const seq = ++sendSeqRef.current
+      runStartingRef.current = seq
       instructionRef.current = instruction
       lastInstructionRef.current = instruction
       lastDisplayTextRef.current = undefined
@@ -1891,14 +1953,33 @@ export function AiPanel({
       setBusy(true)
       queueRunResolverRef.current = resolve
       void Promise.resolve(onBeforeRunRef.current?.())
-        .then(() => window.slidesApi.beginHistoryBatch())
+        .then(() => {
+          if (sendSeqRef.current !== seq) throw new Error('stale start')
+          return window.slidesApi.beginHistoryBatch()
+        })
         .then((ok) => {
+          if (sendSeqRef.current !== seq) {
+            if (runStartingRef.current === seq) runStartingRef.current = 0
+            // beginHistoryBatch already opened a batch: close it or the main session keeps it active.
+            if (ok) {
+              historyBatchActiveRef.current = true
+              void finishHistoryBatch().finally(() => setBusy(false))
+            }
+            queueRunResolverRef.current = null
+            resolve(false)
+            return
+          }
           if (ok) historyBatchActiveRef.current = true
-          runStartingRef.current = false
+          if (runStartingRef.current === seq) runStartingRef.current = 0
           loop.run(instruction)
         })
         .catch(() => {
-          runStartingRef.current = false
+          if (runStartingRef.current === seq) runStartingRef.current = 0
+          if (sendSeqRef.current !== seq) {
+            queueRunResolverRef.current = null
+            resolve(false)
+            return
+          }
           queueRunResolverRef.current = null
           void finishHistoryBatch().finally(() => setBusy(false))
           resolve(false)
@@ -2092,7 +2173,19 @@ export function AiPanel({
     msgQueue.hold()
     dismissClarify()
     qcAbortRef.current?.abort()
-    loopRef.current?.cancel()
+    const loop = loopRef.current
+    const pending = !loop?.busy && runStartingRef.current !== 0
+    sendSeqRef.current++
+    if (!loop?.busy) runStartingRef.current = 0
+    loop?.cancel()
+    if (pending) {
+      setBusy(false)
+      patchLastAssistant({ streaming: false })
+      void finishHistoryBatch()
+      const resolveQueueRun = queueRunResolverRef.current
+      queueRunResolverRef.current = null
+      resolveQueueRun?.(false)
+    }
   }
 
   // Abort a QC pass still running when the panel unmounts (new file / panel remount by key)
@@ -2108,7 +2201,10 @@ export function AiPanel({
     msgQueue.clear()
     dismissClarify()
     qcAbortRef.current?.abort()
+    sendSeqRef.current++
+    runStartingRef.current = 0
     loopRef.current?.reset()
+    slidesSkillRef.current?.resetLoadedGuides()
     setBusy(false)
     setChat([])
     // Same as docs (#195): the restored transcript is painted above the live

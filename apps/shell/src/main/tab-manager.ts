@@ -139,7 +139,7 @@ export class TabManager {
     // then once more on the next tick. On Linux/X11, `resize` fires before the
     // window manager applies the new size, so getContentBounds() is still the
     // pre-maximize size inside the handler and a follow-up layout is required.
-    // See https://example.com/easyoffice/issues/15
+    // See https://github.com/jjkllll/easyoffice/issues/15
     shellWindow.on('resize', () => {
       this.layout()
       setImmediate(() => this.layout())
@@ -165,7 +165,8 @@ export class TabManager {
   }
 
   private scheduleSpareSheetsView(delayMs: number): void {
-    if (process.env.EASYOFFICE_NO_SPARE_VIEW || this.spareSheetsTimer || this.spareSheetsView) return
+    if (process.env.EASYOFFICE_NO_SPARE_VIEW || this.spareSheetsTimer || this.spareSheetsView)
+      return
     if (this.tabs.find((t) => t.id === this.activeId)?.kind !== 'sheets') return
     this.spareSheetsTimer = setTimeout(() => {
       this.spareSheetsTimer = null
@@ -298,6 +299,11 @@ export class TabManager {
   activeFilePath(): string | null {
     const tab = this.tabs.find((t) => t.id === this.activeId)
     return tab?.filePath ?? null
+  }
+
+  /** kind of the tab in front (Home while the shell renderer is showing) */
+  activeKind(): TabKind {
+    return this.tabs.find((t) => t.id === this.activeId)?.kind ?? 'home'
   }
 
   /** bring the tab showing `path` to the front; false when no tab has it */

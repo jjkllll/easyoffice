@@ -8,7 +8,7 @@ import { thinkingShapeFor } from '@easyoffice/ai-provider/browser'
 import type { AiSettings } from '../../shared/ipc'
 
 export function structuredLlmSettings(settings: AiSettings): AiSettings {
-  const provider = settings.provider ?? 'genspark'
+  const provider = settings.provider ?? 'easyoffice'
   const config = settings.providers?.[provider]
   if (!config?.model) return settings
   if (config.thinking?.[config.model] !== undefined) return settings

@@ -178,3 +178,34 @@ describe('classifySkill', () => {
     expect(SKILL_FORMAT_TOKENS.every((t) => t && t === t.toLowerCase())).toBe(true)
   })
 })
+describe('DSH-compatible skill frontmatter', () => {
+  it('reads YAML block scalars and routing/invocation fields', () => {
+    const source = [
+      '---',
+      'name: video-helper',
+      'description: |',
+      '  生成短视频',
+      '  并整理镜头表',
+      'whenToUse: |',
+      '  用户需要视频时',
+      'disable-model-invocation: true',
+      'user-invocable: false',
+      '---',
+      '',
+      '# body',
+    ].join('\n')
+    const fm = parseSkillFrontmatter(source)!
+    expect(fm.description).toBe('生成短视频\n并整理镜头表')
+    expect(fm.whenToUse).toBe('用户需要视频时')
+    expect(fm.modelInvocable).toBe(false)
+    expect(fm.userInvocable).toBe(false)
+    expect(fm.body.startsWith('# body')).toBe(true)
+  })
+
+  it('reads folded block scalars and defaults invocation flags to enabled', () => {
+    const fm = parseSkillFrontmatter('---\nname: report\ndescription: >\n  Write a report\n  from notes\n---\n\nbody\n')!
+    expect(fm.description).toBe('Write a report from notes')
+    expect(fm.modelInvocable).toBe(true)
+    expect(fm.userInvocable).toBe(true)
+  })
+})

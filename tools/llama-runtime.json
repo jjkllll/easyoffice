@@ -6,7 +6,31 @@
       "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-win-vulkan-x64.zip",
       "sha256": "71436f810fce3195ce5f90603184cc14da31f5401c60d1624ef8c723ff74a0cd",
       "archive": "zip",
-      "binary": "llama-server.exe"
+      "binary": "llama-server.exe",
+      "cuda": [
+        {
+          "label": "CUDA 12（GTX 10 系，sm_61）",
+          "url": "https://github.com/unslothai/llama.cpp/releases/download/b13729-mix-2232914/app-b13729-mix-2232914-windows-x64-cuda12-legacy.zip",
+          "sha256": "0c8d71e9ff7f2a357bb227831ded248caee0d30dd74f45438ac82f8c0b8060ff",
+          "archive": "zip",
+          "binary": "llama-server.exe",
+          "sizeBytes": 80096133,
+          "minSm": 61,
+          "maxSm": 61,
+          "version": "b13729-mix-2232914"
+        },
+        {
+          "label": "CUDA 12（portable，Volta 及以上）",
+          "url": "https://github.com/unslothai/llama.cpp/releases/download/b13729-mix-2232914/app-b13729-mix-2232914-windows-x64-cuda12-portable.zip",
+          "sha256": "24f013aeb695c86538bd5008d9acb4d0197b287a7774165c46a96e83ca7bd059",
+          "archive": "zip",
+          "binary": "llama-server.exe",
+          "sizeBytes": 675366197,
+          "minSm": 70,
+          "maxSm": 120,
+          "version": "b13729-mix-2232914"
+        }
+      ]
     },
     "win32-arm64": {
       "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-win-vulkan-arm64.zip",
@@ -30,7 +54,31 @@
       "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-ubuntu-vulkan-x64.tar.gz",
       "sha256": "40233e459624654c2d05cc4e43df51c3072be4ac255e3d83e69380fe1a2708b0",
       "archive": "tar.gz",
-      "binary": "llama-server"
+      "binary": "llama-server",
+      "cuda": [
+        {
+          "label": "CUDA 12（GTX 10 系，sm_61）",
+          "url": "https://github.com/unslothai/llama.cpp/releases/download/b13729-mix-2232914/app-b13729-mix-2232914-linux-x64-cuda12-legacy.tar.gz",
+          "sha256": "47654f665c600fbb86becb36d39529ec1c9bb17f11e944b8c3b7c6201f3fac1a",
+          "archive": "tar.gz",
+          "binary": "llama-server",
+          "sizeBytes": 86674313,
+          "minSm": 61,
+          "maxSm": 61,
+          "version": "b13729-mix-2232914"
+        },
+        {
+          "label": "CUDA 12（portable，Volta 及以上）",
+          "url": "https://github.com/unslothai/llama.cpp/releases/download/b13729-mix-2232914/app-b13729-mix-2232914-linux-x64-cuda12-portable.tar.gz",
+          "sha256": "e298b052c6d517febdecb4ef9a165297e0f871fa993b88a8c38bc0caefbfc1e9",
+          "archive": "tar.gz",
+          "binary": "llama-server",
+          "sizeBytes": 681580988,
+          "minSm": 70,
+          "maxSm": 120,
+          "version": "b13729-mix-2232914"
+        }
+      ]
     },
     "linux-arm64": {
       "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-ubuntu-vulkan-arm64.tar.gz",

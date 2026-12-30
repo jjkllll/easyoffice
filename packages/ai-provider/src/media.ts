@@ -23,6 +23,19 @@ export const DEEPSEEK_MEDIA_BASE_URL = 'https://api.deepseek.com/v1'
 // models in step with the chat catalog in providers.ts.
 export const AI_MEDIA_PROVIDERS: AiMediaProviderMeta[] = [
   {
+    id: 'server',
+    label: 'EasyOffice 服务器',
+    description: '服务器托管的图片模型，按张从 EasyOffice 账号余额扣费',
+    keyPlaceholder: '登录 EasyOffice 账号后自动使用',
+    defaultBaseUrl: '',
+    imageProtocol: 'easyoffice-server',
+    imageModels: [],
+    defaultImageModel: '',
+    analysisModels: [],
+    defaultAnalysisModel: '',
+    videoAnalysis: false,
+  },
+  {
     id: 'openai',
     label: 'OpenAI',
     description: 'GPT Image for generation and editing; GPT chat models for image analysis',
@@ -385,7 +398,7 @@ export function activeMediaProvider(
       : capability === 'video'
         ? media.videoAnalysisProvider
         : media.analysisProvider
-  if (!id || id === 'genspark') return 'openai'
+  if (!id || id === 'easyoffice') return 'openai'
   const meta = getMediaProviderMeta(id)
   if (!meta || !providerHasCapability(meta, capability)) return 'openai'
   if (!mediaConfigUsable(meta, media.providers?.[id])) return 'openai'
@@ -396,9 +409,9 @@ export function activeMediaProvider(
 export function activeMediaConfig(
   settings: Pick<AiSettings, 'media'>,
   capability: MediaCapability,
-): { provider: Exclude<AiMediaProviderId, 'genspark'>; config: AiMediaProviderConfig } | null {
+): { provider: Exclude<AiMediaProviderId, 'easyoffice'>; config: AiMediaProviderConfig } | null {
   const provider = activeMediaProvider(settings, capability)
-  if (provider === 'genspark') return null
+  if (provider === 'easyoffice') return null
   const config = settings.media?.providers[provider]
   const meta = getMediaProviderMeta(provider)
   if (!config || !meta || !mediaConfigUsable(meta, config)) return null

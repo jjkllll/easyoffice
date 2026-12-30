@@ -54,6 +54,10 @@
         <button class="tab" data-tab="devices" type="button">未注册设备</button>
         <button class="tab" data-tab="ipbuckets" type="button">IP 兜底</button>
         <button class="tab" data-tab="updates" type="button">更新管理</button>
+        <button class="tab" data-tab="home" type="button">主页管理</button>
+        <button class="tab" data-tab="automation" type="button">自动运行</button>
+        <button class="tab" data-tab="apimodels" type="button">API 模型管理</button>
+        <button class="tab" data-tab="filebed" type="button">文件床</button>
         <button class="tab" data-tab="freetokens" type="button">免费Token</button>
         <button class="tab" data-tab="features" type="button">功能管理</button>
         <button class="tab" data-tab="localmodels" type="button">本地模型</button>
@@ -447,6 +451,296 @@
           </form>
         </section>
 
+        <section id="tab-home" class="tab-panel">
+          <div class="panel-head">
+            <h2>主页管理</h2>
+            <div class="toolbar">
+              <span id="home-meta" class="muted small-note"></span>
+              <button id="home-refresh-btn" class="btn secondary small" type="button">刷新</button>
+              <button id="home-save-btn" class="btn primary small" type="button">保存</button>
+            </div>
+          </div>
+          <p class="muted small-note">
+            管理主页「版本与下载」与「使用简介视频」中展示的内容；保存后主页立即生效。
+          </p>
+          <div class="card form-card">
+            <div class="form-card-head">
+              <h3>版本与下载</h3>
+              <div class="toolbar">
+                <button id="home-add-download-btn" class="btn secondary small" type="button">
+                  添加下载
+                </button>
+              </div>
+            </div>
+            <p class="muted small-note">
+              每项包含名称与下载地址（http/https 链接），主页会展示名称和下载地址。
+            </p>
+            <div id="home-downloads-editor"></div>
+          </div>
+          <div class="card form-card">
+            <div class="form-card-head">
+              <h3>视频管理</h3>
+              <div class="toolbar">
+                <button id="home-add-video-btn" class="btn secondary small" type="button">
+                  添加视频
+                </button>
+              </div>
+            </div>
+            <p class="muted small-note">
+              填写 Bilibili 视频链接（如 https://www.bilibili.com/video/BV…）或直接填 BV
+              号，主页会直接嵌入视频进行预览。
+            </p>
+            <div id="home-videos-editor"></div>
+          </div>
+        </section>
+        <section id="tab-automation" class="tab-panel">
+          <div class="panel-head">
+            <h2>自动运行</h2>
+            <div class="toolbar">
+              <span id="auto-meta" class="muted small-note"></span>
+              <button id="auto-refresh-btn" class="btn secondary small" type="button">刷新</button>
+            </div>
+          </div>
+          <div class="card form-card">
+            <div class="form-card-head">
+              <h3>LLM（MiMo）</h3>
+              <div class="toolbar">
+                <button id="auto-llm-test-btn" class="btn secondary small" type="button">
+                  测试连接
+                </button>
+                <button id="auto-llm-save-btn" class="btn primary small" type="button">
+                  保存 LLM
+                </button>
+              </div>
+            </div>
+            <p class="muted small-note">
+              服务器调用小米 MiMo 开放平台（OpenAI 兼容接口），调用时关闭思考模式。API Key
+              只保存在服务端，页面不回显明文。当前免费 Token 清单来自免费模型榜，不依赖 LLM。
+            </p>
+            <div class="form-grid two">
+              <label
+                >MiMo API Key
+                <input
+                  id="auto-llm-key"
+                  type="password"
+                  placeholder="留空表示保持已保存的 Key"
+                  autocomplete="off"
+                />
+              </label>
+              <label
+                >Base URL
+                <input id="auto-llm-base" type="text" placeholder="https://api.xiaomimimo.com/v1" />
+              </label>
+              <label
+                >模型
+                <input id="auto-llm-model" type="text" placeholder="mimo-v2.6-flash" />
+              </label>
+              <label class="check"
+                ><input id="auto-llm-clear" type="checkbox" /> 清除已保存的 API Key</label
+              >
+            </div>
+            <p id="auto-llm-state" class="muted small-note"></p>
+          </div>
+          <div class="card form-card">
+            <div class="form-card-head">
+              <h3>功能：从免费模型榜更新免费 Token 清单</h3>
+              <div class="toolbar">
+                <button id="auto-run-now-btn" class="btn secondary small" type="button">
+                  立即运行
+                </button>
+                <button id="auto-job-save-btn" class="btn primary small" type="button">
+                  保存设置
+                </button>
+              </div>
+            </div>
+            <p class="muted small-note">
+              定时从免费模型榜（free-api.gd7.cn）获取免费模型清单，按 API 地址合并到免费 Token
+              目录：已存在的提供方更新模型列表、默认模型和领取链接，新提供方自动添加；请求失败或返回格式不正确时保留原数据。
+            </p>
+            <div class="form-grid two">
+              <label class="check"
+                ><input id="auto-job-enabled" type="checkbox" /> 启用定时运行</label
+              >
+              <label
+                >每天运行时间（服务器本地时间）
+                <input id="auto-job-time" type="time" />
+              </label>
+              <label
+                >间隔天数（1 = 每天）
+                <input id="auto-job-days" type="number" min="1" max="30" step="1" />
+              </label>
+            </div>
+            <p id="auto-job-state" class="muted small-note"></p>
+            <div id="auto-runs" class="auto-runs"></div>
+          </div>
+        </section>
+        <section id="tab-apimodels" class="tab-panel">
+          <div class="panel-head">
+            <h2>API 模型管理</h2>
+            <div class="toolbar">
+              <span id="apim-meta" class="muted small-note"></span>
+              <button id="apim-refresh-btn" class="btn secondary small" type="button">刷新</button>
+              <button id="apim-save-btn" class="btn primary small" type="button">保存</button>
+            </div>
+          </div>
+          <p class="muted small-note">
+            管理登录用户可通过 EasyOffice 服务器调用的模型：LLM 按 token 计费（默认 DeepSeek
+            峰谷价目，可修改），图片按张计费。上线后登录用户在项目中可选模型并在设置 →
+            账户中充值；上游 API Key 与图片请求头敏感值只保存在服务端。
+          </p>
+          <div class="card form-card">
+            <label class="check"
+              ><input id="apim-online" type="checkbox" /> 上线 API
+              模型功能（上线后客户端才显示模型与充值）</label
+            >
+          </div>
+          <div class="card form-card">
+            <div class="form-card-head"><h3>手动调账</h3></div>
+            <p class="muted small-note">
+              给指定邮箱用户的账户余额加款或扣款（金额单位元，可为负）。
+            </p>
+            <div class="hm-grid">
+              <label
+                >用户邮箱<input id="apim-credit-email" type="email" placeholder="user@example.com"
+              /></label>
+              <label
+                >金额（元）<input
+                  id="apim-credit-amount"
+                  type="number"
+                  step="0.01"
+                  placeholder="例如 10 或 -5"
+              /></label>
+              <label>备注<input id="apim-credit-note" type="text" placeholder="可选" /></label>
+            </div>
+            <div class="toolbar" style="margin-top: 10px">
+              <button id="apim-credit-btn" class="btn primary small" type="button">提交调账</button>
+            </div>
+          </div>
+          <div class="card form-card">
+            <div class="form-card-head">
+              <h3>LLM 模型</h3>
+              <div class="toolbar">
+                <button id="apim-save-llm-btn" class="btn primary small" type="button">
+                  保存 LLM 模型
+                </button>
+                <button id="apim-add-llm-btn" class="btn secondary small" type="button">
+                  添加 LLM 模型
+                </button>
+              </div>
+            </div>
+            <p class="muted small-note">
+              显示名称会出现在项目模型选择器中；目标提供方对标项目 LLM API 列表；单价单位：元 / 百万
+              tokens，分高峰/闲时三档（缓存命中输入、缓存未命中输入、输出）。每个 LLM
+              模型行可填写对应 API Key（也可用服务器 .env 的 DEEPSEEK_API_KEY
+              等作为兜底）；取消勾选「启用」后该模型在项目端不可见/不可用。
+            </p>
+            <div id="apim-llm-editor"></div>
+          </div>
+          <div class="card form-card">
+            <div class="form-card-head">
+              <h3>图片模型</h3>
+              <div class="toolbar">
+                <button id="apim-save-image-btn" class="btn primary small" type="button">
+                  保存图片模型
+                </button>
+                <button id="apim-add-image-btn" class="btn secondary small" type="button">
+                  添加图片模型
+                </button>
+              </div>
+            </div>
+            <p class="muted small-note">
+              每个图片模型分别配置「文生图」和「图生图」：项目端未提供参考图时走文生图链路，提供参考图时走图生图链路。请求体模板支持
+              {{prompt}}/{{PROMPT}}、{{displayName}}、{{size}}/{{RESOLUTION}}（宽×高）、{{aspectRatio}}/{{RATIO}}/{{ratio_num}}、{{width}}/{{WIDTH}}、{{height}}/{{HEIGHT}}、{{REF_URL_1}}…{{REF_URL_10}}（参考图文件床链接）、{{WEBHOOK_URL}}（异步回调地址）、{{image}}（参考图
+              data URL）、{{count}}、{{model}}。返回结果索引填 0、1、2… 或
+              -1（最后一个）；返回结果格式可选自动识别、普通图片或 SVG（SVG 地址/内联 SVG 会按
+              image/svg+xml 返回给项目端）；每成功生成一张图片扣一次配置的价格。
+            </p>
+            <div id="apim-image-editor"></div>
+          </div>
+          <div class="card form-card">
+            <div class="form-card-head"><h3>高峰时段设置（北京时间）</h3></div>
+            <p class="muted small-note">
+              默认按 DeepSeek 官方规则：周一至周五（不含法定节假日）09:00-12:00、14:00-18:00
+              为高峰，其余时间为闲时。可按需修改星期、时段与节假日日期。
+            </p>
+            <div id="apim-weekdays" class="apim-weekdays"></div>
+            <div class="form-card-head" style="margin-top: 12px">
+              <h4>高峰时段</h4>
+              <button id="apim-add-window-btn" class="btn secondary small" type="button">
+                添加时段
+              </button>
+            </div>
+            <div id="apim-windows"></div>
+            <label style="margin-top: 12px"
+              >法定节假日（每行一个，格式 YYYY-MM-DD）
+              <textarea id="apim-holidays" rows="4" spellcheck="false"></textarea>
+            </label>
+          </div>
+        </section>
+        <section id="tab-filebed" class="tab-panel">
+          <div class="panel-head">
+            <h2>文件床</h2>
+            <div class="toolbar">
+              <span id="fb-meta" class="muted small-note"></span>
+              <button id="fb-refresh-btn" class="btn secondary small" type="button">刷新</button>
+              <button id="fb-save-btn" class="btn primary small" type="button">保存</button>
+            </div>
+          </div>
+          <p class="muted small-note">
+            临时存储上传的图片并返回公网读取链接，用于图片上传和读取，后续可用于生图模型参考图链接；超过留存时间的文件会自动删除。
+          </p>
+          <div class="card form-card">
+            <label class="check"><input id="fb-enabled" type="checkbox" /> 启用文件床</label>
+          </div>
+          <div class="card form-card">
+            <div class="form-card-head"><h3>存储设置</h3></div>
+            <div class="hm-grid">
+              <label
+                >访问域名<input id="fb-domain" type="text" placeholder="static.easyoffice.top"
+              /></label>
+              <label
+                >默认源站<input
+                  id="fb-origin"
+                  type="text"
+                  placeholder="jjk-1516452634.cos.ap-guangzhou.myqcloud.com"
+              /></label>
+              <label>存储桶<input id="fb-bucket" type="text" placeholder="jjk-1516452634" /></label>
+              <label>地域<input id="fb-region" type="text" placeholder="ap-guangzhou" /></label>
+              <label>存储前缀<input id="fb-prefix" type="text" placeholder="file-bed/" /></label>
+              <label
+                >文件留存时间（分钟）<input
+                  id="fb-retention"
+                  type="number"
+                  min="1"
+                  max="525600"
+                  step="1"
+                  placeholder="4"
+              /></label>
+            </div>
+            <p class="muted small-note">
+              上传使用服务端腾讯云 COS 凭据（TENCENTCLOUD_SECRET_ID / TENCENTCLOUD_SECRET_KEY，或
+              COS_SECRET_ID /
+              COS_SECRET_KEY）。保存后新上传的文件按此留存时间到期清理；读取链接使用访问域名，未填访问域名时回退默认源站。
+            </p>
+          </div>
+          <div class="card form-card">
+            <div class="form-card-head"><h3>上传测试</h3></div>
+            <p class="muted small-note">
+              选择一张 PNG/JPEG/WebP/GIF 图片上传，验证 COS 写入与公网读取链接是否可用。
+            </p>
+            <div class="toolbar">
+              <input
+                id="fb-test-file"
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+              />
+              <button id="fb-test-upload-btn" class="btn primary small" type="button">
+                上传测试图片
+              </button>
+            </div>
+            <div id="fb-test-result" class="muted small-note" style="margin-top: 8px"></div>
+          </div>
+        </section>
         <section id="tab-freetokens" class="tab-panel">
           <div class="panel-head">
             <h2>免费 Token 目录</h2>
@@ -565,6 +859,13 @@
             <p id="feat-cos-state" class="muted small-note"></p>
             <div class="form-grid two">
               <label
+                >云文档功能
+                <span class="check" style="display: block; margin-top: 8px">
+                  <input id="feat-cloud-files-enabled" type="checkbox" />
+                  启用云文档（开启后项目端设置-账户显示上传文件、刷新和文件列表）
+                </span>
+              </label>
+              <label
                 >每个注册用户免费容量（MB，默认 10）
                 <input id="feat-free-mb" type="number" min="0" step="1" />
               </label>
@@ -584,12 +885,16 @@
             <h2>本地模型列表</h2>
             <div class="toolbar">
               <span id="local-models-meta" class="muted small-note"></span>
-              <button id="local-models-refresh-btn" class="btn secondary small" type="button">刷新</button>
+              <button id="local-models-refresh-btn" class="btn secondary small" type="button">
+                刷新
+              </button>
               <button id="local-models-save-btn" class="btn small" type="button">保存并发布</button>
             </div>
           </div>
           <p class="muted small-note">
-            按模型类型管理可下载的本地模型：每项填写 名称、大小、说明、国内地址1/2、国际地址1/2。客户端平时只读本地缓存，只有用户点击「模型列表更新」时才会拉取这份数据；因此模型地址变动时只需在这里修改并保存，无需重新发版。
+            按模型类型管理可下载的本地模型：每项填写
+            名称、大小、说明、国内地址1/2、国际地址1/2；下方 JSON 可配置各平台 CUDA
+            运行库/运行时包的下载地址与校验信息。客户端平时只读本地缓存，只有用户点击「模型列表更新」时才会拉取这份数据；因此模型地址变动时只需在这里修改并保存，无需重新发版。
           </p>
           <div id="local-models-editor"></div>
         </section>

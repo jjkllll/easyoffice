@@ -127,6 +127,21 @@ describe('prepare', () => {
     expect(() => prepare('   ', docs, opts({ endpoint: 'direct' }))).toThrow('empty-request')
   })
 
+  it('holds the same byte budget for CJK excerpts', () => {
+    // three bytes per Chinese character: the same 1200-character excerpt costs
+    // three times the payload, so the document count has to fall, not the cap
+    const many = Array.from({ length: 20 }, () => ({
+      title: '设备标准.md',
+      heading: '政策',
+      text: '笔记本电脑三年更换周期，采购流程与报废标准。'.repeat(60),
+    }))
+    for (const endpoint of ['direct', 'kev'] as const) {
+      const { body, count } = prepare('笔记本更换周期', many, opts({ endpoint }))
+      expect(new TextEncoder().encode(body).length).toBeLessThanOrEqual(24 * 1024)
+      expect(count).toBeLessThan(10)
+    }
+  })
+
   it('names each endpoint model in the request body', () => {
     expect(JSON.parse(prepare('q', docs, opts({ endpoint: 'direct' })).body).model).toBe(
       'jev-1.13.0',
@@ -560,6 +575,29 @@ describe('SearchReranker', () => {
     expect(await off.rerank('budget', ['/n/first.md', '/gone.md'], settings)).toBeNull()
   })
 
+  it('times out after 1 s and returns null so the search keeps the local order', async () => {
+    const started = Date.now()
+    let aborted = false
+    const hanging: JevTransport = (_url, _body, _key, signal) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener(
+          'abort',
+          () => {
+            aborted = true
+            reject(new Error('aborted'))
+          },
+          { once: true },
+        )
+      })
+    const reranker = new SearchReranker(store, hanging)
+    const result = await reranker.rerank('budget', SHOWN, settings)
+    const elapsed = Date.now() - started
+    expect(result).toBeNull()
+    expect(aborted).toBe(true)
+    expect(elapsed).toBeGreaterThanOrEqual(950)
+    expect(elapsed).toBeLessThan(3000)
+  })
+
   it('serves local endpoints with no key and refuses an unconfigured custom endpoint', async () => {
     const kev = normalizeFileSearchSettings({ rerank: true, endpoint: 'kev' })
     const off = new SearchReranker(store, ok(answer([2, 1, 0])))
@@ -670,3 +708,5 @@ describe('probeDecision', () => {
     }
   })
 })
+
+

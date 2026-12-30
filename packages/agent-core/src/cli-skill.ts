@@ -49,11 +49,17 @@ export interface CliSkillDeps {
   /** null until the host has resolved the directories for this conversation */
   context(): CliContext | null
   run(request: CliRunRequest): Promise<CliRunResult>
+  /** extra workflow guides this host can load through the same load_guide tool (domain → guide text) */
+  extraGuides?: Readonly<Record<string, string>>
+  /** sibling tools whose success also makes a "built/saved" claim true */
+  alsoSaves?: readonly string[]
 }
 
 export interface CliSkill extends AgentSkill {
   /** absolute paths the CLI reported as output_path during the session */
   createdPaths(): readonly string[]
+  /** Clear the per-conversation reminder of guides loaded earlier. */
+  resetLoadedGuides(): void
 }
 
 const MAX_OUTPUT_CHARS = 24_000
@@ -101,9 +107,9 @@ sources, or a .xlsx / .pptx result goes through run_easyoffice.
 
 /** Compact always-on core; the detailed workflow rides in CLI_GUIDE on demand. */
 const CLI_SYSTEM_PROMPT = `## Building documents with easyoffice
-run_easyoffice runs the bundled easyoffice CLI (JSON output) to build real files from the user's material: structured Word reports/tables, workbooks with formulas/charts, slide decks. Plain prose the user only wants saved can go through create_document; anything with structure, formulas, several files as sources, or a .xlsx/.pptx result goes through run_easyoffice.
-- Before the first build call load_guide(domain:"cli") once for directories, staging, command recipes and render/check steps; call load_guide(domain:"docs"|"sheets"|"slides") before writing ops or a deck spec.
-- Only claim a file was created when run_easyoffice returned status "ok"; link each finished file as [file name](cite link), copying the cite link exactly.`
+run_easyoffice runs the bundled easyoffice CLI (JSON output) to build real files: Word reports/tables, workbooks with formulas/charts, slide decks. Plain prose uses create_document; structured files, formulas or .xlsx/.pptx use run_easyoffice.
+- Before the first build call load_guide(domain:"cli") once; call load_guide(domain:"docs"|"sheets"|"slides") before writing ops or a deck spec.
+- Only claim a file was created when run_easyoffice returned status "ok"; link each finished file as [file name](cite link).`
 
 // save-only phrasing, as in create-document-skill: "created"/"generated" also describe corpus facts
 const CLAIMS_BUILT =
@@ -155,6 +161,7 @@ function outputPathOf(json: unknown): string | undefined {
 
 export function createCliSkill(deps: CliSkillDeps): CliSkill {
   const created: string[] = []
+  const loadedGuides = new Set<string>()
 
   const runTool: AgentToolDef = {
     name: RUN_EASYOFFICE_TOOL,
@@ -188,16 +195,18 @@ export function createCliSkill(deps: CliSkillDeps): CliSkill {
     },
   }
 
+  const extraGuideDomains = Object.keys(deps.extraGuides ?? {})
   const guideTool: AgentToolDef = {
     name: LOAD_GUIDE_TOOL,
     description:
       'Load a workflow or op/design guide. domain "cli" returns the CLI build workflow (paths, staging, command recipes, checks); ' +
-      'docs/sheets/slides return the op reference and design guides (what "easyoffice guide" prints). ' +
+      'docs/sheets/slides return the op reference and design guides (what "easyoffice guide" prints); ' +
+      `host guides: ${[...extraGuideDomains, 'cli', ...GUIDE_DOMAINS].join(', ')}. ` +
       'Call it before the first build or before writing ops/a deck spec; topic narrows op groups, one op, "design" or "spec" (slides).',
     inputSchema: {
       type: 'object',
       properties: {
-        domain: { type: 'string', enum: [...GUIDE_DOMAINS, 'cli'] },
+        domain: { type: 'string', enum: [...GUIDE_DOMAINS, 'cli', ...extraGuideDomains] },
         topic: {
           type: 'string',
           description: 'optional: a group name, an op name, or for slides "design" / "spec"',
@@ -239,17 +248,33 @@ export function createCliSkill(deps: CliSkillDeps): CliSkill {
     createdPaths: () => created,
     buildContext: () => {
       const ctx = deps.context()
-      if (!ctx) return ''
-      return `easyoffice directories:\n  work directory: ${ctx.workDir}\n  output directory: ${ctx.outDir}`
+      const loaded = loadedGuides.size
+        ? `<loaded-guides>${[...loadedGuides].join(', ')} (rules loaded earlier; call load_guide if needed)</loaded-guides>`
+        : ''
+      if (!ctx) return loaded
+      const dirs = `easyoffice directories:\n  work directory: ${ctx.workDir}\n  output directory: ${ctx.outDir}`
+      return loaded ? `${dirs}\n${loaded}` : dirs
+    },
+    resetLoadedGuides: () => {
+      loadedGuides.clear()
     },
     executeTool: async (call) => {
       if (call.name === LOAD_GUIDE_TOOL) {
         const domain = call.input.domain
         if (domain === 'cli') {
+          loadedGuides.add('cli')
           return {
             output: CLI_GUIDE,
             mutated: false,
             summary: 'guide cli',
+          }
+        }
+        if (typeof domain === 'string' && deps.extraGuides && Object.hasOwn(deps.extraGuides, domain)) {
+          loadedGuides.add(domain)
+          return {
+            output: deps.extraGuides[domain]!,
+            mutated: false,
+            summary: `guide ${domain}`,
           }
         }
         if (typeof domain !== 'string' || !(GUIDE_DOMAINS as readonly string[]).includes(domain)) {
@@ -260,6 +285,7 @@ export function createCliSkill(deps: CliSkillDeps): CliSkill {
           }
         }
         const topic = typeof call.input.topic === 'string' ? call.input.topic.trim() : ''
+        loadedGuides.add(`${domain}${topic ? `:${topic}` : ''}`)
         const args = ['guide', domain, ...(topic ? [topic] : [])]
         return execute({ args }, `guide ${domain}${topic ? ` ${topic}` : ''}`, true)
       }
@@ -294,7 +320,8 @@ export function createCliSkill(deps: CliSkillDeps): CliSkill {
       }
     },
     verifyResponse: (finalText, executed: readonly ExecutedToolCall[]) => {
-      const built = executed.some((c) => c.name === RUN_EASYOFFICE_TOOL && c.ok)
+      const savers = [RUN_EASYOFFICE_TOOL, ...(deps.alsoSaves ?? [])]
+      const built = executed.some((c) => savers.includes(c.name) && c.ok)
       if (built || !CLAIMS_BUILT.test(finalText)) return null
       return (
         'The reply says a file was built or saved, but no run_easyoffice call succeeded in this run. ' +

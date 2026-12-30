@@ -1,10 +1,8 @@
 import {
   DECISION_ROUTE_TIMEOUT_MS,
-  preRouteWithDecision,
+  looksLikeSimpleCommand,
   type DecisionRouteResult,
   type DecisionSkillExecution,
-  type DecisionSkillTool,
-  type PreRouteExecution,
 } from '@easyoffice/agent-core'
 import type { RenderSlide } from '@easyoffice/pptx-render'
 import type { LayoutScriptElement } from './layout-script'
@@ -32,6 +30,8 @@ export interface SlidesDecideDeps {
   current: () => number
   selectedElements: () => LayoutScriptElement[]
   runTool: SlidesToolRunner
+  /** quick-command path: already has a routed skill and must ignore model availability/shadow */
+  direct?: boolean
 }
 
 type Params = Record<string, unknown>
@@ -94,6 +94,63 @@ function asRecord(v: unknown): Params {
 
 function fallback(output: string): DecisionSkillExecution {
   return { output, summary: 'fallback', handled: false }
+}
+
+export interface SlidesQuickIntent {
+  skillId: string
+  label: string
+}
+
+/** Whole-sentence quick commands; selection-based formatting requires a selected element phrase. */
+export function matchSlidesQuickIntent(intent: string): SlidesQuickIntent | null {
+  if (!looksLikeSimpleCommand(intent)) return null
+  const text = intent.trim()
+  if (/(选中|所选)/.test(text)) {
+    if (/(等距|均匀|分布|平均)/.test(text)) {
+      return { skillId: 'slides.layout.distribute', label: '均匀分布元素' }
+    }
+    if (/间距/.test(text)) return { skillId: 'slides.layout.spacing', label: '调整元素间距' }
+    if (
+      /(对齐|居中|靠左|靠右|靠上|靠下)/.test(text) &&
+      /(元素|形状|文本框|对象|图形)/.test(text)
+    ) {
+      return { skillId: 'slides.layout.align', label: '对齐元素' }
+    }
+    if (
+      /(加粗|粗体|斜体|下划线|字号|颜色|红色|蓝色|绿色|黑色|白色|灰色|紫色|橙色|粉色)/.test(
+        text,
+      )
+    ) {
+      return { skillId: 'slides.text.format', label: '设置文字样式' }
+    }
+  }
+  if (/空白页|空白幻灯片/.test(text) && /(新增|添加|增加|插入|加一页)/.test(text)) {
+    return { skillId: 'slides.page.add', label: '新增空白页' }
+  }
+  if (/(移动|移到|挪到)/.test(text) && /(页|幻灯片)/.test(text)) {
+    return { skillId: 'slides.page.move', label: '移动页面' }
+  }
+  if (
+    /背景/.test(text) &&
+    /(页|幻灯片|演示文稿|当前)/.test(text) &&
+    /(设为|设置|改成|改为|换成|调成)/.test(text)
+  ) {
+    return { skillId: 'slides.background.set', label: '设置页面背景' }
+  }
+  if (
+    /备注/.test(text) &&
+    /(页|幻灯片)/.test(text) &&
+    /(添加|设置|写入|清空|删除|改为|改成)/.test(text)
+  ) {
+    return { skillId: 'slides.notes.set', label: '设置演讲者备注' }
+  }
+  if (/(替换|换成)/.test(text) && /(演示文稿|幻灯片|所有页|整份)/.test(text)) {
+    return { skillId: 'slides.find_replace', label: '查找替换' }
+  }
+  if (/打印/.test(text) && /(演示文稿|幻灯片|页)/.test(text)) {
+    return { skillId: 'slides.print', label: '打印演示文稿' }
+  }
+  return null
 }
 
 function done(result: SlidesToolResult, summary: string): DecisionSkillExecution {
@@ -271,12 +328,14 @@ function alignMode(
 export async function executeSlidesIntent(deps: SlidesDecideDeps): Promise<DecisionSkillExecution> {
   const intent = deps.intent.trim()
   if (!intent) return fallback('intent 不能为空。')
-  if (deps.decisionShadow?.() === true) {
-    if (!deps.routed) await routeFromBridge(deps, true)
-    return fallback('当前为决策模型影子模式：只记录路由，不执行操作；请按常规方式完成。')
-  }
-  if (!deps.routed && deps.decisionEnabled && !deps.decisionEnabled()) {
-    return fallback('本地决策模型未启用或未就绪：请按常规方式自己选择工具完成这个请求。')
+  if (!deps.direct) {
+    if (deps.decisionShadow?.() === true) {
+      if (!deps.routed) await routeFromBridge(deps, true)
+      return fallback('当前为决策模型影子模式：只记录路由，不执行操作；请按常规方式完成。')
+    }
+    if (!deps.routed && deps.decisionEnabled && !deps.decisionEnabled()) {
+      return fallback('本地决策模型未启用或未就绪：请按常规方式自己选择工具完成这个请求。')
+    }
   }
   const routed = deps.routed ?? (await routeFromBridge(deps))
   if (routed && routed.outcome === 'ask' && routed.alternatives.length > 0) {
@@ -394,7 +453,17 @@ export async function executeSlidesIntent(deps: SlidesDecideDeps): Promise<Decis
   }
 
   if (id === 'slides.page.move') {
-    if (targetPage === undefined || slides.length === 0) return fallback('要移动的页面不存在。')
+    if (slides.length === 0) return fallback('要移动的页面不存在。')
+    const source =
+      namedPage ??
+      (/最后一?页|最后页|末页|last\s+(?:slide|page)/i.test(intent)
+        ? slides.length - 1
+        : /第一页|首页|first\s+(?:slide|page)/i.test(intent)
+          ? 0
+          : /当前页|current\s+(?:slide|page)/i.test(intent)
+            ? current
+            : undefined)
+    if (source === undefined) return fallback('要移动的是哪一页？请说明页号。')
     const to = /最前|开头|第一个|first|top/i.test(intent)
       ? 0
       : /最后|末尾|最后页|last|end/i.test(intent)
@@ -404,7 +473,7 @@ export async function executeSlidesIntent(deps: SlidesDecideDeps): Promise<Decis
       return fallback('快速路径目前只支持移到最前或最后；中间位置请用常规工具完成。')
     return done(
       await deps.runTool('apply_ops', {
-        ops: [{ op: 'moveSlide', target: { slide: targetPage }, to }],
+        ops: [{ op: 'moveSlide', target: { slide: source }, to }],
       }),
       routed.skill.label,
     )
@@ -414,7 +483,7 @@ export async function executeSlidesIntent(deps: SlidesDecideDeps): Promise<Decis
     const color = colorFrom(intent, params)
     if (!color) return fallback('没有识别到背景颜色，请说明颜色或十六进制色值。')
     const all = /所有页|全部页|每一?页|整个演示|所有幻灯片|all slides|every slide/i.test(intent)
-    const pages = all ? slides.map((_, i) => i) : [current]
+    const pages = all ? slides.map((_, i) => i) : [targetPage]
     const ops = pages.map((slide) => ({
       op: 'setBackground',
       target: { slide },
@@ -433,6 +502,9 @@ export async function executeSlidesIntent(deps: SlidesDecideDeps): Promise<Decis
         const m =
           /(?:演讲者备注|备注|notes?)\s*(?:改为|改成|设为|设置为|添加|写|是|[:：])\s*([\s\S]+)$/i.exec(
             intent,
+          ) ??
+          /(?:添加|设置|写入|写|加)\s*(?:演讲者)?\s*备注\s*(?:为|是|[:：])?\s*([\s\S]+)$/i.exec(
+            intent,
           )
         text = m?.[1]?.trim()
       }
@@ -450,9 +522,12 @@ export async function executeSlidesIntent(deps: SlidesDecideDeps): Promise<Decis
     let find = typeof params.find === 'string' ? params.find : ''
     let replace = typeof params.replace === 'string' ? params.replace : ''
     if (!find) {
+      const scoped = intent
+        .replace(/(?:整个|整份)?(?:演示文稿|幻灯片|所有页|全部页)(?:里的|中的|里的所有|中的全部)?\s*/g, '')
+        .trim()
       const m =
-        /^(?:把|将)?\s*(.+?)\s*(?:全部|都)?\s*(?:替换为|替换成|改成|改为|换成)\s*(.+?)\s*[。.!！]?$/.exec(
-          intent,
+        /^(?:把|将)?\s*(.+?)\s*(?:全部|都)?\s*(?:替换为|替换成|改成|改为|换成|换为)\s*(.+?)\s*[。.!！]?$/.exec(
+          scoped,
         ) ??
         /^(?:查找|替换|replace)\s*[:：]?\s*(.+?)\s*(?:替换为|改为|→|->)\s*(.+?)\s*$/i.exec(intent)
       if (m) {
@@ -502,48 +577,3 @@ export async function executeSlidesIntent(deps: SlidesDecideDeps): Promise<Decis
 }
 
 export const SLIDES_PRE_ROUTE_TIMEOUT_MS = DECISION_ROUTE_TIMEOUT_MS
-
-/**
- * One pre-route entry for the panel: plain text only, shadow records without
- * executing, and the auto path uses the shared 1s timeout + 60s cooldown.
- */
-export function slidesPreRoute(args: {
-  instruction: string
-  allowed: boolean
-  shadow: boolean
-  context: { hasDocument: boolean; hasSelection: boolean }
-  tool: DecisionSkillTool | null
-  bridge?: {
-    decisionReady?: () => Promise<boolean>
-    route?: (input: unknown) => Promise<unknown>
-  }
-  timeoutMs?: number
-}): Promise<PreRouteExecution | null> | null {
-  if (!args.allowed || !args.tool) return null
-  if (args.shadow) {
-    if (args.bridge?.route)
-      void args.bridge
-        .route({
-          app: 'slides',
-          intent: args.instruction,
-          context: args.context,
-          shadow: true,
-        })
-        .catch(() => {})
-    return null
-  }
-  const bridge = args.bridge
-    ? {
-        decisionReady: args.bridge.decisionReady ?? (async () => true),
-        route: args.bridge.route as never,
-      }
-    : undefined
-  return preRouteWithDecision({
-    app: 'slides',
-    intent: args.instruction,
-    context: args.context,
-    tool: args.tool,
-    ...(bridge ? { bridge } : {}),
-    ...(args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {}),
-  })
-}

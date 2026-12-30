@@ -13,7 +13,11 @@ vi.mock('../src/renderer/macros/host', () => ({
 }))
 vi.mock('../src/renderer/macros/registry', () => ({ getSheetsMacroRuntime: () => ({}) }))
 
-import { createSheetsDecideSkill, type SheetsRouteResult } from '../src/renderer/macros/decide-skill'
+import {
+  createSheetsDecideSkill,
+  matchSheetsQuickIntent,
+  type SheetsRouteResult,
+} from '../src/renderer/macros/decide-skill'
 
 const skillResult = (id: string): SheetsRouteResult => ({
   outcome: 'skill',
@@ -58,6 +62,14 @@ describe('resolveSheetsSkill — quick skills', () => {
       range: '1:1',
       format: { bold: true, horizontalAlign: 'center', fillColor: '#F2F2F2' },
     })
+  })
+
+  it('does not add bold when the header request only asks for centering', () => {
+    const centered = resolveSheetsSkill('sheets.header-format', '表头居中', {})
+    const format = (centered.ops[0] as { format: Record<string, unknown> }).format
+    expect(format).toMatchObject({ horizontalAlign: 'center' })
+    expect(format).not.toHaveProperty('bold')
+    expect(matchSheetsQuickIntent('表头居中')?.skillId).toBe('sheets.header-format')
   })
 
   it('parses find_replace with the frozen selection range', () => {
@@ -172,5 +184,67 @@ describe('Sheets decide skill', () => {
     expect(baseCalls).toEqual([])
     enabled = false
     expect(composed.tools.map((t) => t.name)).toEqual(['propose_operations'])
+  })
+})
+
+describe('Sheets zero-model quick command', () => {
+  beforeEach(() => {
+    hostMocks.run.mockClear()
+    hostMocks.validate.mockClear()
+  })
+
+  const deps = (
+    route: (i: unknown) => Promise<SheetsRouteResult>,
+    over: Record<string, unknown> = {},
+  ) => ({
+    enabled: () => true,
+    decisionShadow: () => false,
+    route: route as never,
+    ...over,
+  })
+
+  it('matches whole-sentence sheet commands and leaves questions/compounds to the model', () => {
+    expect(matchSheetsQuickIntent('冻结首行')).toEqual({
+      skillId: 'sheets.freeze-header',
+      label: '冻结首行',
+    })
+    expect(matchSheetsQuickIntent('加粗并改成红色')?.skillId).toBe('sheets.text.format')
+    expect(matchSheetsQuickIntent('如何冻结首行？')).toBeNull()
+    expect(matchSheetsQuickIntent('冻结首行并解释原因')).toBeNull()
+    // still handled by the model route, not the zero-model layer
+    expect(matchSheetsQuickIntent('让表头一直可见')).toBeNull()
+    // number formats belong to the header row, not to "format the header" in general
+    expect(matchSheetsQuickIntent('把表头改成日期格式')?.skillId).toBe('sheets.number-format')
+    // ambiguous or partially-supported combinations stay on the model route
+    expect(matchSheetsQuickIntent('把表头设成红色')).toBeNull()
+    expect(matchSheetsQuickIntent('把表头颜色改成红色')).toBeNull()
+    expect(matchSheetsQuickIntent('把红色改成蓝色')).toBeNull()
+    expect(matchSheetsQuickIntent('把红色替换成蓝色')?.skillId).toBe('sheets.find-replace')
+    expect(matchSheetsQuickIntent('加粗并居中')).toBeNull()
+  })
+
+  it('runs the real sheets macro in shadow/disabled mode without asking either route', async () => {
+    const route = vi.fn(async () => skillResult('sheets.freeze-header'))
+    const tool = createSheetsDecideSkill(
+      deps(route, {
+        enabled: () => false,
+        decisionShadow: () => true,
+        selection: () => ({ a1: 'B2:C5', sheetId: 'sh1' }),
+      }),
+    )
+    const quick = await tool.executeQuickIntent('加粗并改成红色')
+    expect(quick?.command.skillId).toBe('sheets.text.format')
+    expect(quick?.execution.handled).toBe(true)
+    expect(route).not.toHaveBeenCalled()
+    expect(hostMocks.run).toHaveBeenCalledTimes(1)
+    const macro = (hostMocks.run.mock.calls[0] as unknown[] | undefined)?.[0] as {
+      steps: Array<{ ops: Array<Record<string, unknown>> }>
+    }
+    expect(macro.steps[0]?.ops[0]).toMatchObject({
+      op: 'format_range',
+      sheetId: 'sh1',
+      range: 'B2:C5',
+      format: { bold: true, fontColor: '#FF0000' },
+    })
   })
 })

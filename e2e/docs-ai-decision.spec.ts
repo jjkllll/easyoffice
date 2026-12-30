@@ -6,8 +6,12 @@ import { defaultAiSettings, resolveCustomEndpoints } from '@easyoffice/ai-provid
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
 const fixture = resolve(__dirname, 'assets/justify-pagegap-fr.docx')
+const headingFixture = resolve(
+  __dirname,
+  '../apps/docs/tests/pagination-corpus/docx/04-headings-keepnext.docx',
+)
 
-async function launchWithDecision(shadow: boolean) {
+async function launchWithDecision(shadow: boolean, fixturePath = fixture) {
   const userDataDir = mkdtempSync(join(tmpdir(), 'easyoffice-e2e-docs-decision-'))
   const settings = defaultAiSettings()
   settings.provider = 'custom'
@@ -41,7 +45,7 @@ async function launchWithDecision(shadow: boolean) {
     userDataDir,
     settings: { defaultSaveDir: join(userDataDir, 'saves') },
   })
-  await launched.page.evaluate((path) => window.aiOffice.openPath(path), fixture)
+  await launched.page.evaluate((path) => window.aiOffice.openPath(path), fixturePath)
   const editor = await waitForPageWithUrl(launched.app, '://docs/')
   await expect(editor.locator('.ProseMirror').first()).toBeVisible({ timeout: 60_000 })
   const composer = editor.locator('.ai-input-box textarea')
@@ -54,7 +58,7 @@ async function launchWithDecision(shadow: boolean) {
 
 async function stubDecision(
   app: Awaited<ReturnType<typeof launchShell>>['app'],
-  opts: { shadow?: boolean; firstFallback?: boolean },
+  opts: { shadow?: boolean; firstFallback?: boolean; routerReply?: string },
 ) {
   await app.evaluate(({ ipcMain }, opts: { shadow?: boolean; firstFallback?: boolean }) => {
     const g = globalThis as unknown as { __routeCalls?: unknown[]; __aiCalls?: number }
@@ -97,7 +101,9 @@ async function stubDecision(
       }
       const call = g2.__aiCalls
       setTimeout(() => {
-        if (g2.__decideMode && call === 1) {
+        if (opts.routerReply && call === 1) {
+          send({ type: 'delta', text: opts.routerReply })
+        } else if (g2.__decideMode && call === 1) {
           send({
             type: 'tool-call',
             toolCall: {
@@ -176,5 +182,47 @@ test('the main LLM calls decide through the local decision model and the documen
     expect(result.routes.length).toBe(2)
   } finally {
     await closeAndSaveVideo(launched, 'docs-ai-decide')
+  }
+})
+
+test('Docs zero-model quick command enlarges a title without decision or main LLM', async () => {
+  test.setTimeout(120_000)
+  const { launched, editor, composer } = await launchWithDecision(false, headingFixture)
+  try {
+    await stubDecision(launched.app, {})
+    await composer.fill('放大标题')
+    await composer.press('Enter')
+    await expect(editor.locator('.ai-chat')).toContainText('已执行', { timeout: 20_000 })
+    await expect(editor.locator('.ai-chat')).toContainText('放大一档')
+    const result = await launched.app.evaluate(() => {
+      const g = globalThis as unknown as { __aiCalls: number; __routeCalls: unknown[] }
+      return { ai: g.__aiCalls, routes: g.__routeCalls }
+    })
+    expect(result.ai).toBe(0)
+    expect(result.routes.length).toBe(0)
+  } finally {
+    await closeAndSaveVideo(launched, 'docs-quick-title')
+  }
+})
+
+test('Docs one-shot LLM route takes over a simple command after the local route fails', async () => {
+  test.setTimeout(120_000)
+  const { launched, editor, composer } = await launchWithDecision(false)
+  try {
+    await stubDecision(launched.app, {
+      firstFallback: true,
+      routerReply: '{"skill":"docs.text.format"}',
+    })
+    await composer.fill('把正文改成红色')
+    await composer.press('Enter')
+    await expect(editor.locator('.ai-chat')).toContainText('已执行', { timeout: 30_000 })
+    const result = await launched.app.evaluate(() => {
+      const g = globalThis as unknown as { __aiCalls: number; __routeCalls: unknown[] }
+      return { ai: g.__aiCalls, routes: g.__routeCalls }
+    })
+    expect(result.ai).toBe(1)
+    expect(result.routes.length).toBe(1)
+  } finally {
+    await closeAndSaveVideo(launched, 'docs-quick-llm-route')
   }
 })

@@ -1,6 +1,6 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { AgentToolCall, AgentToolDef, ToolExecution } from '@easyoffice/agent-core'
-import { loadPdfGuides, pdfGuideCatalogSummary } from './guides'
+import { loadPdfGuides, pdfGuideCatalogSummary, PDF_GUIDE_NAMES } from './guides'
 import type { OutlineNode } from '../OutlinePanel'
 import type { PageEntry, SearchIndex } from '../search'
 import { findPatternsInIndex, patternMarks, searchInIndex } from '../search'
@@ -40,7 +40,7 @@ import { PAPER_SIZES, parsePageRanges } from '../view-config'
 import { DEFAULT_CUTOUT_TOLERANCE, cropRect } from '../image-bake'
 import type { CropFractions, ImageBakeOp } from '../image-bake'
 import type { Op, PlanResult } from '../edit-ops'
-import { OP_DOCS, callableOpNames, opSignatureIndex, opVocabulary } from '../../shared/op-docs'
+import { OP_DOCS, callableOpNames, opVocabulary } from '../../shared/op-docs'
 
 /** Text cap per read_pages fed back to the model (the payload is resent in full each turn, so volume must be limited) */
 const READ_CHUNK_CHARS = 24_000
@@ -200,6 +200,8 @@ export interface PdfAiDeps {
   }>
   /** Download a URL (main-process, SSRF-guarded) and re-encode as PNG; null on failure */
   fetchImage(url: string): Promise<{ png: string; width: number; height: number } | null>
+  /** Local decision model enabled: include the decide routing line in the system prompt */
+  decisionEnabled?(): boolean
   /** Session watermark / header-footer configuration; null when none is queued */
   stamps(): StampConfig | null
   /** Replace the session stamp configuration (null clears it); rendered on every page at save */
@@ -230,6 +232,11 @@ export interface PdfAiDeps {
   ): Promise<NewFileResult>
 }
 
+/** Per-conversation state shared by the PDF skill and the tool executor. */
+export interface PdfGuideState {
+  loadedGuides?: Set<string>
+}
+
 export interface FileOpConfirm {
   summary: string
   detail?: string
@@ -257,14 +264,14 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'load_guide',
     description:
-      'Load PDF operation guides into context (field rules, conventions, pitfalls). Call before complex operations and load several at once. ' +
+      'Load PDF guides (rules, pitfalls) before complex operations; several at once. ' +
       `Available guides: ${pdfGuideCatalogSummary()}`,
     inputSchema: {
       type: 'object',
       properties: {
         guides: {
           type: 'array',
-          items: { type: 'string' },
+          items: { type: 'string', enum: [...PDF_GUIDE_NAMES] },
           description: 'Guide names to load, e.g. ["text-edit","images"]',
         },
       },
@@ -369,7 +376,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     description: 'Scroll the reading view to the given page so the user can see it.',
     inputSchema: {
       type: 'object',
-      properties: { page: { type: 'integer', description: 'Page number (1-based)' } },
+      properties: { page: { type: 'integer', description: '1-based page' } },
       required: ['page'],
     },
   },
@@ -380,7 +387,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        page: { type: 'integer', description: 'Page number (1-based)' },
+        page: { type: 'integer', description: '1-based page' },
         text: { type: 'string', description: 'Verbatim text fragment from the page' },
         type: {
           type: 'string',
@@ -419,7 +426,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        page: { type: 'integer', description: 'Page number (1-based)' },
+        page: { type: 'integer', description: '1-based page' },
         text: { type: 'string', description: 'Note contents' },
         anchor_text: {
           type: 'string',
@@ -473,7 +480,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        page: { type: 'integer', description: 'Page number (1-based)' },
+        page: { type: 'integer', description: '1-based page' },
         markup_ids: {
           type: 'array',
           items: { type: 'string' },
@@ -495,7 +502,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        page: { type: 'integer', description: 'Page number (1-based)' },
+        page: { type: 'integer', description: '1-based page' },
         note_id: { type: 'string', description: 'Thread id from read_annotations (e.g. "S12")' },
       },
       required: ['page', 'note_id'],
@@ -504,36 +511,36 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'edit_text',
     description:
-      'Replace a short text run on a page (rewrites the PDF content; takes effect on save). old_text must be a verbatim fragment that actually exists on that page (confirm with read_pages or search_text first); only the first occurrence on the page is edited unless occurrence is given. The replacement is drawn from the original position without reflowing the page, so keep it close to the original length. An empty new_text deletes the run outright (the space it occupied stays blank; nothing moves up) — never substitute a placeholder such as "." for deletion. Alignment cannot be changed here (a run keeps its position); use edit_block with align for that.',
+      'Replace a short text run on a page (applies on save). old_text must be a verbatim fragment on that page (read_pages/search_text first); edits the first occurrence unless occurrence is given. Replacement is drawn in place without reflow — keep it close to original length. Empty new_text deletes the run (area stays blank); never use a placeholder. Alignment cannot change here; use edit_block.',
     inputSchema: {
       type: 'object',
       properties: {
-        page: { type: 'integer', description: 'Page number (1-based)' },
-        old_text: { type: 'string', description: 'Verbatim text fragment currently on the page' },
+        page: { type: 'integer', description: '1-based page' },
+        old_text: { type: 'string', description: 'Verbatim text fragment on the page' },
         new_text: {
           type: 'string',
-          description: 'Replacement text; "\\n" splits it into stacked lines; "" deletes the run',
+          description: 'Replacement; "\\n" splits lines; "" deletes the run',
         },
         occurrence: {
           type: 'integer',
-          description: 'Which occurrence of old_text on the page to edit (1-based); defaults to 1',
+          description: 'Occurrence to edit (1-based); default 1',
         },
         font_size: {
           type: 'number',
-          description: 'New font size in PDF points; omit to keep the original size',
+          description: 'New font size in points; omit to keep',
         },
         color: {
           type: 'string',
-          description: 'New text color as #RRGGBB hex; omit to keep the original color',
+          description: 'New #RRGGBB color; omit to keep',
         },
         font: {
           type: 'string',
           enum: ['arial', 'times', 'courier'],
           description:
-            'Font for the replacement; ignored when the face lacks glyphs for it (e.g. CJK). Omit for automatic',
+            'Font for replacement; ignored when face lacks glyphs (e.g. CJK); omit automatic',
         },
-        bold: { type: 'boolean', description: 'Set the replacement in the bold variant' },
-        italic: { type: 'boolean', description: 'Set the replacement in the italic variant' },
+        bold: { type: 'boolean', description: 'Set replacement bold' },
+        italic: { type: 'boolean', description: 'Set replacement italic' },
       },
       required: ['page', 'old_text', 'new_text'],
     },
@@ -541,42 +548,42 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'edit_block',
     description:
-      "Rewrite a whole paragraph on a page (rewrites the PDF content; takes effect on save). The paragraph is located by paragraph_text — a distinctive verbatim fragment of it. The ENTIRE paragraph is replaced by new_text, which is re-wrapped automatically within the paragraph's original width (the block grows downward when the text is longer). An empty new_text deletes the whole paragraph (its area stays blank; content below does not move up). Use edit_text instead to change a few words without reflowing.",
+      "Rewrite a whole paragraph on a page (applies on save). Located by paragraph_text (distinctive verbatim fragment). ENTIRE paragraph is replaced by new_text and re-wrapped to the original width (grows downward only). Empty new_text deletes the paragraph (area stays blank; content below does not move up). Use edit_text for a few words.",
     inputSchema: {
       type: 'object',
       properties: {
-        page: { type: 'integer', description: 'Page number (1-based)' },
+        page: { type: 'integer', description: '1-based page' },
         paragraph_text: {
           type: 'string',
           description:
-            'Verbatim fragment identifying the paragraph; must match exactly one paragraph on the page',
+            'Verbatim fragment identifying one paragraph',
         },
         new_text: {
           type: 'string',
           description:
-            'Full replacement for the paragraph; "\\n" separates paragraphs within the block; "" deletes the paragraph',
+            'Replacement; "\\n" separates paragraphs; "" deletes',
         },
         font_size: {
           type: 'number',
-          description: 'New font size in PDF points; omit to keep the original size',
+          description: 'New font size in points; omit to keep',
         },
         color: {
           type: 'string',
-          description: 'New text color as #RRGGBB hex; omit to keep the original color',
+          description: 'New #RRGGBB color; omit to keep',
         },
         font: {
           type: 'string',
           enum: ['arial', 'times', 'courier'],
           description:
-            'Font for the replacement; ignored when the face lacks glyphs for it (e.g. CJK). Omit for automatic',
+            'Font for replacement; ignored when face lacks glyphs (e.g. CJK); omit automatic',
         },
-        bold: { type: 'boolean', description: 'Set the paragraph in the bold variant' },
-        italic: { type: 'boolean', description: 'Set the paragraph in the italic variant' },
+        bold: { type: 'boolean', description: 'Set paragraph bold' },
+        italic: { type: 'boolean', description: 'Set paragraph italic' },
         align: {
           type: 'string',
           enum: ['left', 'center', 'right'],
           description:
-            "Alignment of the reflowed lines within the paragraph's original width; omit to keep the paragraph's current alignment",
+            'Reflow alignment; omit to keep current',
         },
       },
       required: ['page', 'paragraph_text', 'new_text'],
@@ -585,20 +592,20 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'move_text_block',
     description:
-      'Move a whole paragraph to another position on its page without changing its text (takes effect on save; fonts and spacing are kept as-is). The paragraph is located like in edit_block: paragraph_text must match exactly one paragraph. dx/dy are the offset in PDF points as displayed: positive dx moves right, positive dy moves DOWN on screen (negative dy moves up). Nothing else on the page moves, so check the target area is free (read the page layout first). Typical use: after deleting a paragraph, move the following paragraph up by the deleted height to close the gap.',
+      'Move a whole paragraph without changing its text (applies on save; fonts/spacing kept). paragraph_text as in edit_block (matches exactly one paragraph). dx/dy in points as displayed: +dx right, +dy down (negative up). Nothing else moves — check the target area is free. Use to close gaps after deletion or reposition blocks.',
     inputSchema: {
       type: 'object',
       properties: {
-        page: { type: 'integer', description: 'Page number (1-based)' },
+        page: { type: 'integer', description: '1-based page' },
         paragraph_text: {
           type: 'string',
           description:
-            'Verbatim fragment identifying the paragraph; must match exactly one paragraph on the page',
+            'Verbatim fragment identifying one paragraph',
         },
-        dx: { type: 'number', description: 'Horizontal offset in points; positive moves right' },
+        dx: { type: 'number', description: 'Points right (positive)' },
         dy: {
           type: 'number',
-          description: 'Vertical offset in points as displayed; positive moves down, negative up',
+          description: 'Points down as displayed (positive)',
         },
       },
       required: ['page', 'paragraph_text', 'dx', 'dy'],
@@ -607,50 +614,50 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'insert_text',
     description:
-      'Add NEW text to a page (drawn as new content on top of the page; takes effect on save). Use this for blank pages, empty areas, and filling in non-interactive form blanks — to change text that already exists, use edit_text or edit_block instead. Position with anchor_text (a verbatim fragment on the page, e.g. a form label) plus placement, or with x/y as the TOP-LEFT corner of the text block in points measured from the page top-left as displayed; with neither, the block is centered horizontally near the top. "\\n" starts a new line; pass max_width to auto-wrap long paragraphs within that width.',
+      'Add NEW text to a page (applies on save): blank pages, empty areas, static form blanks. For existing text use edit_text/edit_block. Position with anchor_text (verbatim, e.g. form label) + placement, or x/y as top-left in points from page top-left as displayed; default centered near top. "\\n" starts a line; max_width auto-wraps.',
     inputSchema: {
       type: 'object',
       properties: {
-        page: { type: 'integer', description: 'Page number (1-based)' },
-        text: { type: 'string', description: 'Text to insert; "\\n" separates lines/paragraphs' },
+        page: { type: 'integer', description: '1-based page' },
+        text: { type: 'string', description: 'Text to insert; "\\n" separates lines' },
         anchor_text: {
           type: 'string',
           description:
-            'Verbatim text fragment on the page (e.g. a form label) to position the new text against',
+            'Verbatim anchor fragment (e.g. form label)',
         },
         placement: {
           type: 'string',
           enum: ['right', 'below', 'above'],
-          description: 'Which side of anchor_text to place the text on; defaults to right',
+          description: 'Side of anchor_text; default right',
         },
         x: {
           type: 'number',
-          description: 'Left edge of the text block in points from the page left edge',
+          description: 'Left edge in points',
         },
         y: {
           type: 'number',
-          description: 'Top edge of the text block in points from the page TOP edge',
+          description: 'Top edge in points',
         },
-        font_size: { type: 'number', description: 'Font size in PDF points; defaults to 14' },
-        color: { type: 'string', description: 'Text color as #RRGGBB hex; defaults to black' },
+        font_size: { type: 'number', description: 'Font size in points; default 14' },
+        color: { type: 'string', description: '#RRGGBB color; default black' },
         max_width: {
           type: 'number',
           description:
-            'Wrap width in points: paragraphs are re-wrapped to fit; omit to keep the given line breaks as-is',
+            'Wrap width in points; omit to keep line breaks',
         },
         align: {
           type: 'string',
           enum: ['left', 'center', 'right'],
-          description: 'Line alignment within max_width (or the widest line); defaults to left',
+          description: 'Alignment within max_width; default left',
         },
         font: {
           type: 'string',
           enum: ['arial', 'times', 'courier'],
           description:
-            'Font for the text; ignored when the face lacks glyphs for it (e.g. CJK). Omit for automatic',
+            'Font; ignored when face lacks glyphs (e.g. CJK); omit automatic',
         },
-        bold: { type: 'boolean', description: 'Set the text in the bold variant' },
-        italic: { type: 'boolean', description: 'Set the text in the italic variant' },
+        bold: { type: 'boolean', description: 'Set bold' },
+        italic: { type: 'boolean', description: 'Set italic' },
       },
       required: ['page', 'text'],
     },
@@ -658,30 +665,30 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'add_form_mark',
     description:
-      'Place a check mark or cross on a page (drawn as new content; takes effect on save). Use it to tick check boxes printed on non-interactive forms — interactive check boxes are set with apply_ops setFormValue instead. Position exactly like insert_text: anchor_text (verbatim fragment, e.g. the label next to the box) plus placement, with the mark centered against that side of the anchor, or x/y as the TOP-LEFT corner of the mark in points from the page top-left as displayed. The mark fits itself to a printed box under its center; when that spot is an interactive check box the field is ticked instead.',
+      'Place a check mark or cross (applies on save) for printed non-interactive form boxes — interactive boxes use apply_ops setFormValue. Position like insert_text: anchor_text (verbatim label) + placement, or x/y top-left in points; the mark fits a printed box under its center, or ticks an interactive box there.',
     inputSchema: {
       type: 'object',
       properties: {
-        page: { type: 'integer', description: 'Page number (1-based)' },
-        kind: { type: 'string', enum: ['check', 'cross'], description: 'Mark to draw' },
+        page: { type: 'integer', description: '1-based page' },
+        kind: { type: 'string', enum: ['check', 'cross'], description: 'check or cross' },
         anchor_text: {
           type: 'string',
           description:
-            'Verbatim text fragment on the page (e.g. the box label) to position the mark against',
+            'Verbatim anchor fragment (e.g. box label)',
         },
         placement: {
           type: 'string',
           enum: ['right', 'left', 'below', 'above'],
-          description: 'Which side of anchor_text the mark goes on; defaults to right',
+          description: 'Side of anchor_text; default right',
         },
         x: {
           type: 'number',
-          description: 'Left edge of the mark in points from the page left edge',
+          description: 'Left edge in points',
         },
-        y: { type: 'number', description: 'Top edge of the mark in points from the page TOP edge' },
+        y: { type: 'number', description: 'Top edge in points' },
         size: {
           type: 'number',
-          description: `Side of the square mark in points; defaults to ${STATIC_FORM_MARK_SIZE}`,
+          description: `Mark side in points; default ${STATIC_FORM_MARK_SIZE}`,
         },
       },
       required: ['page', 'kind'],
@@ -799,41 +806,41 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'insert_image',
     description:
-      'Download an image URL (from image_search or generate_image) and place it on a page (takes effect on save). Position it either with anchor_text (a verbatim text fragment on the page) plus placement, or with explicit x/y in points measured from the page top-left as displayed; with neither, the image is centered on the page.',
+      'Download an image URL (image_search/generate_image) and place it on a page (applies on save). Position with anchor_text (verbatim) + placement, or x/y points from page top-left as displayed; default centered.',
     inputSchema: {
       type: 'object',
       properties: {
-        page: { type: 'integer', description: 'Page number (1-based)' },
+        page: { type: 'integer', description: '1-based page' },
         url: {
           type: 'string',
-          description: 'Direct image link (from image_search or generate_image)',
+          description: 'Direct image link',
         },
         anchor_text: {
           type: 'string',
-          description: 'Verbatim text fragment on the page to position the image relative to',
+          description: 'Verbatim anchor fragment',
         },
         placement: {
           type: 'string',
           enum: ['below', 'above', 'right', 'left'],
-          description: 'Which side of anchor_text to place the image on; defaults to below',
+          description: 'Side of anchor_text; default below',
         },
         x: {
           type: 'number',
-          description: 'Left edge in points from the page left edge as displayed',
+          description: 'Left edge in points',
         },
         y: {
           type: 'number',
-          description: 'Top edge in points from the page TOP edge as displayed',
+          description: 'Top edge in points',
         },
         width: {
           type: 'number',
           description:
-            'Display width in PDF points; height follows the aspect ratio. Default: natural size, capped to half the page width',
+            'Display width in points; height follows aspect ratio; default natural size capped to half page width',
         },
         layer: {
           type: 'string',
           enum: ['above_text', 'below_text'],
-          description: 'Z-order relative to the page text; below_text (default) never covers text',
+          description: 'Z-order; below_text (default) never covers text',
         },
       },
       required: ['page', 'url'],
@@ -842,25 +849,25 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'transform_image',
     description:
-      'Move/resize an existing page image, or change its z-order relative to the text (takes effect on save). Call list_page_images first; image_number refers to that listing. Omitted parameters keep their current value; giving only width (or only height) scales the other side by the aspect ratio.',
+      'Move/resize an existing page image or change its z-order (applies on save). Call list_page_images first; omitted fields keep current values; width or height alone scales the other side by aspect ratio.',
     inputSchema: {
       type: 'object',
       properties: {
-        page: { type: 'integer', description: 'Page number (1-based)' },
+        page: { type: 'integer', description: '1-based page' },
         image_number: {
           type: 'integer',
-          description: 'Image number from list_page_images (1-based, per page)',
+          description: 'Image number from list_page_images (1-based)',
         },
         x: {
           type: 'number',
-          description: 'New left edge in points from the page left edge as displayed',
+          description: 'New left edge in points',
         },
         y: {
           type: 'number',
-          description: 'New top edge in points from the page TOP edge as displayed',
+          description: 'New top edge in points',
         },
-        width: { type: 'number', description: 'New width in PDF points' },
-        height: { type: 'number', description: 'New height in PDF points' },
+        width: { type: 'number', description: 'New width in points' },
+        height: { type: 'number', description: 'New height in points' },
         layer: {
           type: 'string',
           enum: ['above_text', 'below_text'],
@@ -877,10 +884,10 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        page: { type: 'integer', description: 'Page number (1-based)' },
+        page: { type: 'integer', description: '1-based page' },
         image_number: {
           type: 'integer',
-          description: 'Image number from list_page_images (1-based, per page)',
+          description: 'Image number from list_page_images (1-based)',
         },
         direction: {
           type: 'string',
@@ -898,10 +905,10 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        page: { type: 'integer', description: 'Page number (1-based)' },
+        page: { type: 'integer', description: '1-based page' },
         image_number: {
           type: 'integer',
-          description: 'Image number from list_page_images (1-based, per page)',
+          description: 'Image number from list_page_images (1-based)',
         },
         url: { type: 'string', description: 'Direct image link (PNG/JPEG)' },
       },
@@ -915,10 +922,10 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        page: { type: 'integer', description: 'Page number (1-based)' },
+        page: { type: 'integer', description: '1-based page' },
         image_number: {
           type: 'integer',
-          description: 'Image number from list_page_images (1-based, per page)',
+          description: 'Image number from list_page_images (1-based)',
         },
         axis: {
           type: 'string',
@@ -937,10 +944,10 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        page: { type: 'integer', description: 'Page number (1-based)' },
+        page: { type: 'integer', description: '1-based page' },
         image_number: {
           type: 'integer',
-          description: 'Image number from list_page_images (1-based, per page)',
+          description: 'Image number from list_page_images (1-based)',
         },
         opacity: {
           type: 'number',
@@ -954,30 +961,30 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'crop_image',
     description:
-      "Crop an existing page image: trims the given margins off the picture and shrinks its footprint on the page to the kept region (the kept pixels stay at their current size and place; z-order kept; takes effect on save). Each inset is a fraction 0-1 of the image's current displayed width (left/right) or height (top/bottom) as listed by list_page_images, measured inward from that edge; omitted insets are 0. Example: left 0.25 removes the left quarter. Call list_page_images first; image_number refers to that listing.",
+      "Crop an existing page image by trimming margins (kept pixels stay in size/place, footprint shrinks; z-order kept; applies on save). Each inset is a 0-1 fraction of current displayed width (left/right) or height (top/bottom) measured inward from that edge; omitted = 0. Call list_page_images first.",
     inputSchema: {
       type: 'object',
       properties: {
-        page: { type: 'integer', description: 'Page number (1-based)' },
+        page: { type: 'integer', description: '1-based page' },
         image_number: {
           type: 'integer',
-          description: 'Image number from list_page_images (1-based, per page)',
+          description: 'Image number from list_page_images (1-based)',
         },
         left: {
           type: 'number',
-          description: 'Fraction of the width to trim from the left edge (0-1)',
+          description: 'Left inset (0-1 of width)',
         },
         top: {
           type: 'number',
-          description: 'Fraction of the height to trim from the top edge (0-1)',
+          description: 'Top inset (0-1 of height)',
         },
         right: {
           type: 'number',
-          description: 'Fraction of the width to trim from the right edge (0-1)',
+          description: 'Right inset (0-1 of width)',
         },
         bottom: {
           type: 'number',
-          description: 'Fraction of the height to trim from the bottom edge (0-1)',
+          description: 'Bottom inset (0-1 of height)',
         },
       },
       required: ['page', 'image_number'],
@@ -990,10 +997,10 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        page: { type: 'integer', description: 'Page number (1-based)' },
+        page: { type: 'integer', description: '1-based page' },
         image_number: {
           type: 'integer',
-          description: 'Image number from list_page_images (1-based, per page)',
+          description: 'Image number from list_page_images (1-based)',
         },
         tolerance: {
           type: 'number',
@@ -1010,10 +1017,10 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        page: { type: 'integer', description: 'Page number (1-based)' },
+        page: { type: 'integer', description: '1-based page' },
         image_number: {
           type: 'integer',
-          description: 'Image number from list_page_images (1-based, per page)',
+          description: 'Image number from list_page_images (1-based)',
         },
       },
       required: ['page', 'image_number'],
@@ -1028,10 +1035,8 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'apply_ops',
     description:
-      "Apply a list of canonical pending edits as ONE transaction and ONE undo step — atomic: any invalid op rejects the whole batch and nothing is applied. This is THE tool for rotating, deleting and reordering pages, filling form fields (call list_form_fields first), authoring new fillable fields (addFormField) and setting document properties, and for removing a pending highlight or inserted text block or rewriting a pending note; a single op is a perfectly fine batch. Everything stays unsaved until the user saves. Page numbers are the document's 1-based numbers like every other tool (to rotate every page, list them all); ids are the P… / T… ids the read tools report.\n" +
-      'Set dry_run:true to validate the batch without changing anything. A failing op returns its exact signature; an unknown op name returns the full vocabulary.\n' +
-      'Op reference (? marks optional fields):\n' +
-      opSignatureIndex(),
+      "Apply canonical pending edits as ONE atomic transaction and ONE undo step (any invalid op rejects the batch; everything stays unsaved). Use for rotatePages/deletePage/setPageOrder/setMetadata, form fields (list_form_fields first), addFormField, removeMarkup/removing pending text/rewriting a pending note, and batches; a single op is fine. Page numbers are the document's 1-based numbers; ids are the P…/T… ids read tools report.\n" +
+      'Set dry_run:true to validate without changing anything. A failing op returns its exact signature; an unknown op returns the vocabulary. Full op fields/signatures: load_guide(["ops"]).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1052,7 +1057,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'insert_blank_page',
     description:
-      'Insert a blank page (same size as its neighbor) after the given page; after_page 0 inserts it as the first page. A pending edit like rotatePages/deletePage: it shows up immediately, the user can drag or undo it, and it is written to the file when they save. Existing pages keep their original numbers; the result tells you the original page number to use when addressing the new page in later tools.',
+      'Insert a blank page (same size as neighbor) after after_page (0 = first), pending like deletePage: appears at once, undoable, written on save. Existing pages keep numbers; use the returned original page number for the new page.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1068,7 +1073,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'set_page_size',
     description:
-      'Resize every page to a paper size (content scaled to fit, portrait). Pass preset or width + height in points. Irreversible: saves pending edits, asks confirmation, rewrites and reloads the file; re-read before further edits. Rules: load_guide("pages").',
+      'Resize every page to a paper size (content scaled to fit, portrait): preset or width + height points. Irreversible: saves, confirms, rewrites and reloads; re-read before further edits. load_guide("pages").',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1085,7 +1090,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'crop_pages',
     description:
-      'Crop pages to a sub-rectangle of the displayed page. left/top/right/bottom are 0-1 fractions of page width/height describing the KEPT rectangle (0,0,1,1 is the whole page and rejected); e.g. left 0.1, right 0.9 trims 10% off each side. Irreversible: saves pending edits, asks confirmation, rewrites and reloads the file; re-read before further edits. Rules: load_guide("pages").',
+      'Crop pages to the KEPT rectangle: left/top/right/bottom are 0-1 fractions of width/height (0,0,1,1 is rejected; left .1, right .9 trims 10% per side). Irreversible: saves, confirms, rewrites and reloads; re-read before further edits. load_guide("pages").',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1104,7 +1109,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'extract_pages',
     description:
-      'Copy the given pages into a new PDF written to the default save folder and opened in a new tab; the current document keeps its pages. Irreversible file op: saves pending edits and asks confirmation. Rules: load_guide("pages").',
+      'Copy pages into a new PDF in the default save folder (opens in a new tab; current document unchanged). Irreversible: saves and confirms. load_guide("pages").',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1119,7 +1124,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'split_pdf',
     description:
-      'Split the document into several PDF files of pages_per_file pages each (at least two files). A native folder picker opens; the current document keeps its pages. Irreversible file op: saves pending edits and asks confirmation. Rules: load_guide("pages").',
+      'Split into PDF files of pages_per_file pages (≥2 files; folder picker; current document unchanged). Irreversible: saves and confirms. load_guide("pages").',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1134,7 +1139,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'split_pages',
     description:
-      'Cut every page into a grid of 2, 4, or 9 smaller pages (inverse of merge_pages). Irreversible file op writing a new file to the default save folder; current document keeps its pages; saves pending edits and asks confirmation. Rules: load_guide("pages").',
+      'Cut every page into a grid of 2, 4 or 9 pages (inverse of merge_pages); new file in default folder; current unchanged. Irreversible: saves and confirms. load_guide("pages").',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1146,7 +1151,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'merge_pages',
     description:
-      'N-up imposition: place per_sheet consecutive pages onto one sheet (e.g. 2 = two pages side by side). Irreversible file op writing a new file to the default save folder; current document keeps its pages; saves pending edits and asks confirmation. Rules: load_guide("pages").',
+      'N-up imposition: per_sheet consecutive pages per sheet (2 = side by side); new file in default folder; current unchanged. Irreversible: saves and confirms. load_guide("pages").',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1168,7 +1173,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'replace_pages',
     description:
-      'Replace the given pages with all pages of another PDF. A native file picker opens. Irreversible: saves pending edits, asks confirmation, rewrites and reloads the file; re-read before further edits. Rules: load_guide("pages").',
+      'Replace given pages with all pages of another PDF (file picker). Irreversible: saves, confirms, rewrites and reloads; re-read before further edits. load_guide("pages").',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1189,7 +1194,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'set_watermark',
     description:
-      'Add or replace a text watermark drawn diagonally across every page (takes effect on save); pass text "" to remove the watermark added this session. It is stamped above the page content and cannot remove a watermark that is part of the original document.',
+      'Add/replace a diagonal text watermark on every page (applies on save); text "" removes the session watermark. Stamped above content; cannot remove an original document watermark.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1217,7 +1222,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'set_header_footer',
     description:
-      'Set the header and footer stamped on every page (takes effect on save): six text slots (header/footer × left/center/right) plus an automatic page number in the footer center. Text may contain {page} and {total} placeholders. The call replaces the header/footer set earlier this session — omitted slots become empty — and a call with every slot empty and page_number false removes it.',
+      'Set header/footer on every page (applies on save): six slots (header/footer × left/center/right) plus automatic footer-center page number. Text supports {page}/{total}. Replaces earlier session settings (omitted slots empty); all empty + page_number false removes it.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1229,8 +1234,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
         footer_right: { type: 'string' },
         page_number: {
           type: 'boolean',
-          description:
-            'Print the page number in the footer center (overrides footer_center); default false',
+          description: 'Page number in footer center (overrides footer_center); default false',
         },
         start_at: {
           type: 'integer',
@@ -1238,11 +1242,11 @@ export const AGENT_TOOLS: AgentToolDef[] = [
         },
         font_size: {
           type: 'number',
-          description: `Font size in points (default ${DEFAULT_HEADER_FOOTER.fontSize})`,
+          description: `Font size in points; default ${DEFAULT_HEADER_FOOTER.fontSize}`,
         },
         color: {
           type: 'string',
-          description: `Text color as #RRGGBB (default ${DEFAULT_HEADER_FOOTER.color})`,
+          description: `#RRGGBB color; default ${DEFAULT_HEADER_FOOTER.color}`,
         },
       },
     },
@@ -1250,8 +1254,8 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'create_document',
     description:
-      'Create a NEW standalone file in the default save folder and open it in a new tab; the current PDF is not modified. Use when the user asks to put content (a summary, an extraction, an analysis result) into a new/separate document. ' +
-      "type 'pdf' (default) and 'docx' take simple HTML in content (<h1>-<h6>, <p>, <ul>/<ol>/<li>, <table>, <pre>, <blockquote>; inline <strong>/<em>/<u>/<s>); type 'md' takes Markdown source; type 'html' takes a complete standalone HTML page (opens in the HTML editor). Images are not supported in the new file's content.",
+      'Create a NEW standalone file in the default save folder and open it in a new tab; current PDF unchanged. Use for summaries/extractions/analyses requested as a separate document. ' +
+      "type 'pdf' (default)/'docx': simple HTML content (<h1>-<h6>, <p>, <ul>/<ol>/<li>, <table>, <pre>, <blockquote>; inline bold/italic/underline/strike); 'md': Markdown; 'html': standalone HTML page. Images are not supported in the new file's content.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -3743,6 +3747,7 @@ export async function executePdfTool(
   deps: PdfAiDeps,
   call: AgentToolCall,
   signal?: AbortSignal,
+  state?: PdfGuideState,
 ): Promise<ToolExecution> {
   const input = call.input
   switch (call.name) {
@@ -3923,6 +3928,10 @@ export async function executePdfTool(
         return err('guides must be a non-empty array of guide names', 'load guide')
       const loaded = loadPdfGuides(raw)
       if (!loaded.ok) return err(loaded.error, 'load guide')
+      if (state) {
+        state.loadedGuides ??= new Set()
+        for (const name of raw) state.loadedGuides.add(name)
+      }
       return { output: loaded.content, summary: `load ${raw.join(', ')}` }
     }
     default:

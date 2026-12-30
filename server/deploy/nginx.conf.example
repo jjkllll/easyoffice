@@ -1,79 +1,67 @@
-# 临时环境：jjkllll.top；正式环境替换为 easyoffice.top
-# 证书：腾讯云免费证书或 acme.sh，路径按实际修改
+# EasyOffice 正式域名示例（easyoffice.top）
+# 证书：Let's Encrypt（certbot webroot）或腾讯云免费证书，路径按实际修改。
 #
 # 共用服务器注意事项：
-# - www.jjkllll.top 和 api.jjkllll.top 的 server 块在 jjk-image.conf 里（api 通过
-#   snippets/easyoffice-api-proxy.conf 反代到本服务）；不要为了 EasyOffice 改动
-#   jjk-image 的 server 块或 /opt/jjk-image 下的代码。
-# - 官网改用独立二级域名 eo.jjkllll.top，更新文件用 dl.jjkllll.top，各自新增 server 块即可。
-# - 正式域名 easyoffice.top 备案通过后，把 server_name / 证书路径 / dl 基址一起换掉。
+# - jjk-image 项目仍使用 jjkllll.top / www.jjkllll.top / api.jjkllll.top，配置在 jjk-image.conf；
+#   api.jjkllll.top 只保留 jjk-image 的 /admin-http 与 /favicon.ico，不再反代 EasyOffice。
+# - easyoffice.top（含 www）→ EasyOffice 主页/登录/管理后台/同源 API + /easyoffice/ 下载与更新 feed。
+# - api.easyoffice.top → EasyOffice 后端 API。
 
-# API + 后台管理页：api.jjkllll.top
 server {
     listen 80;
-    server_name api.jjkllll.top;
-    return 301 https://$host$request_uri;
-}
+    listen [::]:80;
+    server_name easyoffice.top www.easyoffice.top api.easyoffice.top;
 
-server {
-    listen 443 ssl http2;
-    server_name api.jjkllll.top;
-
-    ssl_certificate     /etc/nginx/certs/api.jjkllll.top.crt;
-    ssl_certificate_key /etc/nginx/certs/api.jjkllll.top.key;
-
-    client_max_body_size 1024k;
-
-    # 反代覆盖写入真实 IP，服务端只信任这个头（TRUSTED_IP_HEADER）
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-
-    # 模型网关 SSE：关闭缓冲、长读超时
-    location /v1/ {
-        proxy_pass http://127.0.0.1:3000;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header Connection "";
-        proxy_buffering off;
-        proxy_cache off;
-        proxy_read_timeout 300s;
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/certbot;
     }
 
     location / {
-        proxy_pass http://127.0.0.1:3000;
+        return 301 https://$host$request_uri;
     }
 }
 
-# 官网静态站：eo.jjkllll.top（构建产物放 /var/www/easyoffice-site）
 server {
-    listen 443 ssl http2;
-    server_name eo.jjkllll.top;
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name easyoffice.top www.easyoffice.top;
 
-    ssl_certificate     /etc/nginx/certs/eo.jjkllll.top.crt;
-    ssl_certificate_key /etc/nginx/certs/eo.jjkllll.top.key;
+    ssl_certificate     /etc/letsencrypt/live/easyoffice.top/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/easyoffice.top/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
 
-    root /var/www/easyoffice-site;
-    index index.html;
-    try_files $uri $uri/ /index.html;
-}
+    client_max_body_size 200m;
 
-# 更新文件：dl.jjkllll.top（安装包长缓存，清单短缓存）
-server {
-    listen 443 ssl http2;
-    server_name dl.jjkllll.top;
-
-    ssl_certificate     /etc/nginx/certs/dl.jjkllll.top.crt;
-    ssl_certificate_key /etc/nginx/certs/dl.jjkllll.top.key;
-
-    root /var/www/easyoffice-dl;
-
-    location ~* \.(yml|json)$ {
+    # 下载与更新 feed：/var/www/easyoffice-dl/easyoffice/{latest.yml,安装包,.blockmap,index.html}
+    location ~* ^/easyoffice/.*\.(yml|json)$ {
+        root /var/www/easyoffice-dl;
         add_header Cache-Control "no-cache, no-store, must-revalidate";
+        try_files $uri =404;
     }
-    location / {
-        add_header Cache-Control "public, max-age=31536000, immutable";
+    location /easyoffice/ {
+        root /var/www/easyoffice-dl;
+        index index.html;
+        try_files $uri $uri/ =404;
+        expires 7d;
+        add_header Cache-Control "public";
     }
+
+    # 主页 / 登录 / 后台 / API 同源反代到 127.0.0.1:3000
+    include /etc/nginx/snippets/easyoffice-api-proxy.conf;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name api.easyoffice.top;
+
+    ssl_certificate     /etc/letsencrypt/live/easyoffice.top/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/easyoffice.top/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+
+    client_max_body_size 200m;
+
+    include /etc/nginx/snippets/easyoffice-api-proxy.conf;
 }

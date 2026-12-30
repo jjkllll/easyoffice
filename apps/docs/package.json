@@ -22,6 +22,7 @@
     "@easyoffice/agent-core": "*",
     "@easyoffice/i18n": "*",
     "@easyoffice/ai-provider": "*",
+    "@easyoffice/local-models": "*",
     "@easyoffice/ai-search": "*",
     "@easyoffice/docx-engine": "*",
     "@easyoffice/file-parse": "*",

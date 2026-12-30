@@ -176,7 +176,7 @@ describe('prompt packs', () => {
 })
 
 describe('pack signals', () => {
-  it('delivers a stage guide once per user turn in context, never system', () => {
+  it('delivers a keyword-triggered stage guide once per session and keeps a reminder', () => {
     resetPacks()
     setTurnText('把这几条批注处理一下')
     const packs = packsFor()
@@ -185,7 +185,8 @@ describe('pack signals', () => {
     expect(first).toContain('capability-guide id="comments"')
     expect(pendingCapabilityGuides(packs)).toBe('')
     setTurnText('把这几条批注处理一下')
-    expect(pendingCapabilityGuides(packsFor())).toContain('capability-guide id="comments"')
+    expect(pendingCapabilityGuides(packsFor())).toBe('')
+    expect(loadedStagesNote()).toContain('comments')
     resetPacks()
   })
 
@@ -236,6 +237,7 @@ describe('pack signals', () => {
     expect(first).toContain('capability-guide id="comments"')
     setTurnText('再总结一下')
     expect(pendingCapabilityGuides(packsFor(signals), signals)).toBe('')
+    expect(loadedStagesNote()).toContain('comments')
     const changed = { hasComments: true, stateSignatures: { comments: 'v2' } }
     expect(pendingCapabilityGuides(packsFor(changed), changed)).toContain(
       'capability-guide id="comments"',

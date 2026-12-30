@@ -7,6 +7,8 @@ import { consoleEmailSender } from '../services/email-code.js'
 import { loginCodeHash, loginCodeId } from '../services/email-code.js'
 import type { DeviceDoc, UpdatePolicy, UpdatePolicyDoc } from '../types.js'
 import { backfillUserSeq } from '../services/auth.js'
+import { invalidateHomeContentCache } from '../services/home-content.js'
+import { invalidateAutomationConfigCache } from '../services/automation.js'
 
 const DEVICE_A = '11111111-1111-4111-8111-111111111111'
 const DEVICE_B = '22222222-2222-4222-8222-222222222222'
@@ -304,6 +306,11 @@ describe('登录、心跳与后台管理流程', () => {
     })
     expect(page.total).toBe(1)
 
+    // 不带 update 的 upsert 是整份替换（设置文档保存依赖此语义）
+    await db.upsert('settings', { _id: 's1', a: 1 } as never)
+    await db.upsert('settings', { _id: 's1', a: 2 } as never)
+    expect(await db.get<{ a: number }>('settings', 's1')).toMatchObject({ a: 2 })
+
     const [count, total] = await db.metrics([
       { kind: 'count', collection: 'devices' },
       { kind: 'sum', collection: 'devices', field: 'activeSec' },
@@ -321,29 +328,29 @@ describe('登录、心跳与后台管理流程', () => {
   it('记录未注册设备、注册登录、后台管理', async () => {
     const { app, db, config } = setup()
 
-    // 未注册设备心跳（设备 A 与设备 B）
-    const hbA = await postJson(app, '/api/devices/heartbeat', {
-      deviceId: DEVICE_A,
-      appVersion: '1.2.3',
-      platform: 'win32',
-      osVersion: 'Windows 11',
-      coldStart: true,
-    })
-    expect(hbA.status).toBe(200)
-    const hbB = await postJson(app, '/api/devices/heartbeat', {
-      deviceId: DEVICE_B,
-      coldStart: true,
-    })
-    expect(hbB.status).toBe(200)
-    // 无设备编号的老客户端走 IP 兜底
-    const hbIp = await postJson(app, '/api/devices/heartbeat', {})
-    expect(hbIp.status).toBe(200)
+    // 设备记录来自登录绑定；B 与 IP 兜底记录作为历史数据保留用于管理端展示
+    const now = new Date()
+    await db.insert(COLLECTIONS.devices, {
+      _id: DEVICE_B,
+      firstSeenAt: now,
+      lastSeenAt: now,
+      launches: 0,
+      heartbeats: 0,
+      activeSec: 0,
+    } as never)
+    await db.insert(COLLECTIONS.ipBuckets, {
+      _id: 'ip-test-bucket',
+      firstSeenAt: now,
+      lastSeenAt: now,
+      hits: 1,
+      activeSec: 0,
+    } as never)
 
-    // 普通用户注册登录（邮箱验证码首登自动建号）
+    // 普通用户注册登录（邮箱验证码首登自动建号，带设备号自动绑定设备）
     const user1 = await login(app, 'user1@example.com', DEVICE_A)
     expect(user1.user.isAdmin).toBe(false)
 
-    // 绑定设备 A 到用户 1
+    // 绑定设备 A 到用户 1（已由登录自动绑定，再调用保持幂等）
     const bindRes = await postJson(
       app,
       '/api/me/devices/bind',
@@ -351,13 +358,6 @@ describe('登录、心跳与后台管理流程', () => {
       auth(user1.token),
     )
     expect(bindRes.status).toBe(200)
-
-    // 已绑定设备再次心跳：不再计入未注册
-    const hbA2 = await postJson(app, '/api/devices/heartbeat', {
-      deviceId: DEVICE_A,
-      coldStart: false,
-    })
-    expect(hbA2.status).toBe(200)
 
     const meRes = await app.request('/api/me', { headers: auth(user1.token) })
     expect(meRes.status).toBe(200)
@@ -401,7 +401,7 @@ describe('登录、心跳与后台管理流程', () => {
     expect(usersBody.items[0]).toMatchObject({
       email: 'user1@example.com',
       deviceCount: 1,
-      launches: 1,
+      launches: 0,
     })
 
     // 用户详情
@@ -916,7 +916,7 @@ describe('更新管理：策略、发布与受影响设备预览', () => {
       latestVersion: null,
       minVersion: null,
       releaseNotes: null,
-      downloadUrl: 'https://dl.jjkllll.top/easyoffice/',
+      downloadUrl: 'https://easyoffice.top/easyoffice/',
     })
 
     // 保存策略后：latestVersion / releaseNotes 来自默认通道，force 关闭时 minVersion 为 null
@@ -945,7 +945,7 @@ describe('更新管理：策略、发布与受影响设备预览', () => {
   })
 
   it('受影响设备预览：semver 比较、未知版本、缺少架构与参数校验', async () => {
-    const { app } = setup()
+    const { app, db } = setup()
     const token = await adminToken(app)
 
     // 未登录不可访问
@@ -980,14 +980,19 @@ describe('更新管理：策略、发布与受影响设备预览', () => {
         arch: 'x64',
       },
     ]
+    const now = new Date()
     for (const d of devices) {
-      const res = await postJson(app, '/api/devices/heartbeat', {
-        deviceId: d.id,
-        appVersion: d.appVersion,
+      await db.insert(COLLECTIONS.devices, {
+        _id: d.id,
+        firstSeenAt: now,
+        lastSeenAt: now,
+        launches: 0,
+        heartbeats: 0,
+        activeSec: 0,
+        lastVersion: d.appVersion,
         platform: d.platform,
         ...(d.arch ? { arch: d.arch } : {}),
-      })
-      expect(res.status).toBe(200)
+      } as never)
     }
 
     // 指定平台 + 架构：仅统计匹配设备，缺架构与非法版本单独计数
@@ -1053,7 +1058,7 @@ describe('更新管理：策略、发布与受影响设备预览', () => {
     expect(badVersion.status).toBe(400)
   })
 
-  it('心跳落库记录客户端架构 arch 与系统版本', async () => {
+  it('心跳接口已停用：返回 ok 但不再落库或累计使用时长', async () => {
     const { app, db } = setup()
     const res = await postJson(app, '/api/devices/heartbeat', {
       deviceId: DEVICE_A,
@@ -1064,13 +1069,8 @@ describe('更新管理：策略、发布与受影响设备预览', () => {
       coldStart: true,
     })
     expect(res.status).toBe(200)
-    const doc = await db.get<DeviceDoc>(COLLECTIONS.devices, DEVICE_A)
-    expect(doc).toMatchObject({
-      arch: 'arm64',
-      platform: 'win32',
-      lastVersion: '0.3.8',
-      osVersion: 'Windows 11',
-    })
+    expect(await res.json()).toMatchObject({ ok: true })
+    expect(await db.get<DeviceDoc>(COLLECTIONS.devices, DEVICE_A)).toBeNull()
   })
 })
 
@@ -1438,49 +1438,40 @@ describe('用户数据架构：顺序 id、注册 IP、使用次数/时间、登
     expect(Number(otherDoc?.seq)).toBeGreaterThan(Number(first.user.seq))
   })
 
-  it('心跳带有效 token 自动绑定设备并累加用户使用计数；无/坏 token 仍匿名不报错', async () => {
+  it('登录记录登录时间与设备绑定；心跳不再绑定设备或累加使用计数', async () => {
     const { app, db } = setup()
-    const user = await login(app, 'hb-user@example.com')
     const deviceId = '88888888-8888-4888-8888-888888888888'
-
-    const hb1 = await postJson(
-      app,
-      '/api/devices/heartbeat',
-      { deviceId, appVersion: '0.3.8', platform: 'win32', arch: 'x64', coldStart: true },
-      auth(user.token),
-    )
-    expect(hb1.status).toBe(200)
-    const device = await db.get<{ userId?: string; boundAt?: Date; launches?: number }>(
-      COLLECTIONS.devices,
-      deviceId,
-    )
+    const user = await login(app, 'hb-user@example.com', deviceId)
+    const device = await db.get<{ userId?: string; boundAt?: Date }>(COLLECTIONS.devices, deviceId)
     expect(device?.userId).toBe(user.user.userId)
     expect(device?.boundAt).toBeTruthy()
-    const after1 = await db.get<{ usageCount?: number; usageSec?: number }>(
-      COLLECTIONS.users,
-      user.user.userId,
-    )
-    expect(after1).toMatchObject({ usageCount: 1, usageSec: 0 })
+    const afterLogin = await db.get<{
+      usageCount?: number
+      usageSec?: number
+      loginCount?: number
+      lastLoginAt?: Date
+    }>(COLLECTIONS.users, user.user.userId)
+    expect(afterLogin).toMatchObject({ usageCount: 0, usageSec: 0, loginCount: 1 })
+    expect(afterLogin?.lastLoginAt).toBeInstanceOf(Date)
 
-    const hb2 = await postJson(
+    const hb = await postJson(
       app,
       '/api/devices/heartbeat',
       { deviceId, appVersion: '0.3.8', platform: 'win32', arch: 'x64', coldStart: false },
       auth(user.token),
     )
-    expect(hb2.status).toBe(200)
-    const after2 = await db.get<{ usageCount?: number; usageSec?: number }>(
+    expect(hb.status).toBe(200)
+    const afterHb = await db.get<{ usageCount?: number; usageSec?: number }>(
       COLLECTIONS.users,
       user.user.userId,
     )
-    expect(after2?.usageCount).toBe(1)
-    expect(Number(after2?.usageSec)).toBeGreaterThan(0)
+    expect(afterHb).toMatchObject({ usageCount: 0, usageSec: 0 })
     const deviceAfter = await db.get<{ heartbeats?: number; launches?: number }>(
       COLLECTIONS.devices,
       deviceId,
     )
-    expect(deviceAfter?.heartbeats).toBe(2)
-    expect(deviceAfter?.launches).toBe(1)
+    expect(deviceAfter?.heartbeats).toBe(0)
+    expect(deviceAfter?.launches).toBe(0)
 
     const anonDevice = '99999999-9999-4999-8999-999999999999'
     const anon = await postJson(app, '/api/devices/heartbeat', {
@@ -1488,16 +1479,7 @@ describe('用户数据架构：顺序 id、注册 IP、使用次数/时间、登
       coldStart: true,
     })
     expect(anon.status).toBe(200)
-    const anonDoc = await db.get<{ userId?: string }>(COLLECTIONS.devices, anonDevice)
-    expect(anonDoc?.userId).toBeUndefined()
-
-    const badToken = await postJson(
-      app,
-      '/api/devices/heartbeat',
-      { deviceId: '77777777-7777-4777-8777-777777777777', coldStart: true },
-      auth('not-a-real-token'),
-    )
-    expect(badToken.status).toBe(200)
+    expect(await db.get(COLLECTIONS.devices, anonDevice)).toBeNull()
   })
 
   it('管理端用户列表/详情带 seq、注册 IP 与账号使用计数', async () => {
@@ -1586,11 +1568,12 @@ describe('会话永不过期 / 功能管理 / 云文件', () => {
     const getRes = await app.request('/api/admin/feature-settings', { headers: auth(token) })
     expect(getRes.status).toBe(200)
     const initial = (await getRes.json()) as {
-      item: { freeStorageBytes: number; uploadMaxBytes: number }
+      item: { freeStorageBytes: number; uploadMaxBytes: number; cloudFilesEnabled: boolean }
       cosConfigured: boolean
     }
     expect(initial.item.freeStorageBytes).toBe(10 * 1024 * 1024)
     expect(initial.item.uploadMaxBytes).toBe(10 * 1024 * 1024)
+    expect(initial.item.cloudFilesEnabled).toBe(true)
     expect(initial.cosConfigured).toBe(false)
     expect((await app.request('/api/admin/feature-settings')).status).toBe(401)
 
@@ -1610,16 +1593,58 @@ describe('会话永不过期 / 功能管理 / 云文件', () => {
     )
     expect(ok.status).toBe(200)
     const updated = (await ok.json()) as {
-      item: { freeStorageBytes: number; uploadMaxBytes: number }
+      item: { freeStorageBytes: number; uploadMaxBytes: number; cloudFilesEnabled: boolean }
     }
     expect(updated.item).toEqual({
       freeStorageBytes: 20 * 1024 * 1024,
       uploadMaxBytes: 5 * 1024 * 1024,
+      cloudFilesEnabled: true,
     })
     const stored = (await (
       await app.request('/api/admin/feature-settings', { headers: auth(token) })
     ).json()) as { item: { freeStorageBytes: number; uploadMaxBytes: number } }
     expect(stored.item.freeStorageBytes).toBe(20 * 1024 * 1024)
+  })
+
+  it('功能管理：关闭云文档后接口拒绝上传与列表，存储状态返回关闭标记', async () => {
+    const { app } = setup({
+      COS_REGION: 'ap-guangzhou',
+      COS_BUCKET: 'testbucket-1250000000',
+      COS_SECRET_ID: 'AKIDTEST',
+      COS_SECRET_KEY: 'SECRETTEST',
+    })
+    const admin = await adminToken(app)
+    const user = await login(app, 'disabled-files@example.com')
+    const off = await putJson(
+      app,
+      '/api/admin/feature-settings',
+      {
+        freeStorageBytes: 10 * 1024 * 1024,
+        uploadMaxBytes: 10 * 1024 * 1024,
+        cloudFilesEnabled: false,
+      },
+      auth(admin),
+    )
+    expect(off.status).toBe(200)
+    const storage = (await (
+      await app.request('/api/me/storage', { headers: auth(user.token) })
+    ).json()) as { cloudFilesEnabled: boolean }
+    expect(storage.cloudFilesEnabled).toBe(false)
+    const list = await app.request('/api/me/files', { headers: auth(user.token) })
+    expect(list.status).toBe(403)
+    expect(((await list.json()) as { error: { code: string } }).error.code).toBe(
+      'cloud_files_disabled',
+    )
+    const upload = await app.request('/api/me/files', {
+      method: 'POST',
+      headers: {
+        ...auth(user.token),
+        'content-type': 'text/plain',
+        'x-file-name': encodeURIComponent('a.txt'),
+      },
+      body: new Uint8Array([97]),
+    })
+    expect(upload.status).toBe(403)
   })
 
   it('云文件：上传到 COS（私有桶签名）、只记地址、容量与上限校验、下载签名与删除', async () => {
@@ -1666,6 +1691,7 @@ describe('会话永不过期 / 功能管理 / 云文件', () => {
         freeStorageBytes: 2 * 1024 * 1024,
         storageLabel: '云存储',
         cosConfigured: true,
+        cloudFilesEnabled: true,
       })
 
       // 未登录不能上传
@@ -1939,5 +1965,571 @@ describe('邮箱+密码注册登录与登录页面', () => {
     expect((await app.request('/login', { redirect: 'manual' })).status).toBe(302)
     const home = await (await app.request('/')).text()
     expect(home).toContain('href="/login/"')
+  })
+})
+
+describe('密码找回（邮箱验证码）', () => {
+  const RESET_ENV = { EMAIL_PASSWORD_RESET_ENABLED: 'true' }
+
+  it('发送重置验证码、校验后更新密码、撤销旧会话并可用新密码登录', async () => {
+    const { app, db } = setup(RESET_ENV)
+    const email = 'reset@example.com'
+    const reg = await postJson(app, '/api/auth/register', { email, password: 'oldpass123' })
+    expect(reg.status).toBe(201)
+    const regBody = (await reg.json()) as { token: string; user: { userId: string } }
+
+    const req = await postJson(app, '/api/auth/password-reset/request', { email })
+    expect(req.status).toBe(200)
+    const reqBody = (await req.json()) as { ok: boolean; ttlMin: number; devCode?: string }
+    expect(reqBody.ok).toBe(true)
+    expect(reqBody.devCode).toMatch(/^\d{4}$/)
+
+    // 第一步：先验证 4 位验证码（不消费验证码，不修改密码）
+    const wrongVerify = await postJson(app, '/api/auth/password-reset/verify', {
+      email,
+      code: '0000',
+    })
+    expect(wrongVerify.status).toBe(400)
+    expect(((await wrongVerify.json()) as { error: { code: string } }).error.code).toBe(
+      'invalid_code',
+    )
+    const verify = await postJson(app, '/api/auth/password-reset/verify', {
+      email,
+      code: reqBody.devCode,
+    })
+    expect(verify.status).toBe(200)
+
+    // 错误验证码被拒
+    const wrong = await postJson(app, '/api/auth/password-reset/confirm', {
+      email,
+      code: '0000',
+      password: 'newpass123',
+    })
+    expect(wrong.status).toBe(400)
+    expect(((await wrong.json()) as { error: { code: string } }).error.code).toBe('invalid_code')
+
+    const confirm = await postJson(app, '/api/auth/password-reset/confirm', {
+      email,
+      code: reqBody.devCode,
+      password: 'newpass123',
+    })
+    expect(confirm.status).toBe(200)
+    const confirmed = (await confirm.json()) as { token: string; user: { userId: string } }
+    expect(confirmed.token).toBeTruthy()
+    expect(confirmed.user.userId).toBe(regBody.user.userId)
+
+    // 旧会话全部失效，新会话有效
+    expect((await app.request('/api/me', { headers: auth(regBody.token) })).status).toBe(401)
+    expect((await app.request('/api/me', { headers: auth(confirmed.token) })).status).toBe(200)
+    // 旧密码失效、新密码可登录
+    expect(
+      (await postJson(app, '/api/auth/password-login', { email, password: 'oldpass123' })).status,
+    ).toBe(401)
+    expect(
+      (await postJson(app, '/api/auth/password-login', { email, password: 'newpass123' })).status,
+    ).toBe(200)
+    // 验证码一次性使用：再次使用同一个码失败
+    const reuse = await postJson(app, '/api/auth/password-reset/confirm', {
+      email,
+      code: reqBody.devCode,
+      password: 'another123',
+    })
+    expect(reuse.status).toBe(400)
+    const stored = await db.get<{ passwordChangedAt?: string }>(
+      COLLECTIONS.users,
+      regBody.user.userId,
+    )
+    expect(stored?.passwordChangedAt).toBeTruthy()
+  })
+
+  it('未知邮箱、禁用账号请求都返回相同的通用响应且不返回验证码', async () => {
+    const { app } = setup(RESET_ENV)
+    const unknown = await postJson(app, '/api/auth/password-reset/request', {
+      email: 'nobody@example.com',
+    })
+    expect(unknown.status).toBe(200)
+    expect((await unknown.json()) as { devCode?: string }).not.toHaveProperty('devCode')
+
+    const email = 'disabled-reset@example.com'
+    const reg = await postJson(app, '/api/auth/register', { email, password: 'oldpass123' })
+    const regBody = (await reg.json()) as { user: { userId: string } }
+    const admin = await adminToken(app)
+    expect(
+      (
+        await app.request(`/api/admin/users/${regBody.user.userId}`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json', ...auth(admin) },
+          body: JSON.stringify({ status: 'disabled' }),
+        })
+      ).status,
+    ).toBe(200)
+    const disabled = await postJson(app, '/api/auth/password-reset/request', { email })
+    expect(disabled.status).toBe(200)
+    expect((await disabled.json()) as { devCode?: string }).not.toHaveProperty('devCode')
+  })
+
+  it('找回关闭时返回 403；登录验证码不能用于密码重置', async () => {
+    const closed = setup()
+    const closedReq = await postJson(closed.app, '/api/auth/password-reset/request', {
+      email: 'user@example.com',
+    })
+    expect(closedReq.status).toBe(403)
+    expect(((await closedReq.json()) as { error: { code: string } }).error.code).toBe(
+      'password_reset_disabled',
+    )
+
+    const { app } = setup(RESET_ENV)
+    const email = 'separate-code@example.com'
+    const reg = await postJson(app, '/api/auth/register', { email, password: 'oldpass123' })
+    expect(reg.status).toBe(201)
+    const codeRes = await postJson(app, '/api/auth/code', { email })
+    expect(codeRes.status).toBe(200)
+    const loginCode = ((await codeRes.json()) as { devCode: string }).devCode
+    const useLoginCode = await postJson(app, '/api/auth/password-reset/confirm', {
+      email,
+      code: loginCode,
+      password: 'newpass123',
+    })
+    expect(useLoginCode.status).toBe(400)
+
+    // 找回验证码也不能当作登录验证码使用
+    const resetReq = await postJson(app, '/api/auth/password-reset/request', { email })
+    expect(resetReq.status).toBe(200)
+    const resetCode = ((await resetReq.json()) as { devCode: string }).devCode
+    expect(resetCode).toMatch(/^\d{4}$/)
+    const useResetAsLogin = await postJson(app, '/api/auth/login', { email, code: resetCode })
+    expect(useResetAsLogin.status).toBe(400)
+  })
+})
+
+describe('主页管理：版本与下载 / B 站视频', () => {
+  it('管理员可读写主页内容，主页 meta 返回下载项与视频预览地址', async () => {
+    const { app, db } = setup()
+    expect((await app.request('/api/admin/home-content')).status).toBe(401)
+    const token = await adminToken(app)
+
+    const initial = await app.request('/api/admin/home-content', { headers: auth(token) })
+    expect(initial.status).toBe(200)
+    expect(
+      (await initial.json()) as { item: { downloads: unknown[]; videos: unknown[] } },
+    ).toMatchObject({ item: { downloads: [], videos: [] } })
+
+    const put = await putJson(
+      app,
+      '/api/admin/home-content',
+      {
+        downloads: [
+          {
+            name: 'Windows 版',
+            url: 'https://easyoffice.top/easyoffice/EasyOffice Setup 0.3.15.exe',
+          },
+          { name: 'GitHub 发布页', url: 'https://github.com/jjkllll/easyoffice/releases' },
+        ],
+        videos: [
+          { name: '使用简介', url: 'BV1GJ411x7h7' },
+          {
+            name: '功能演示',
+            url: 'https://www.bilibili.com/video/BV1xx411c7mD?p=2',
+          },
+        ],
+      },
+      auth(token),
+    )
+    expect(put.status).toBe(200)
+    const saved = (await put.json()) as {
+      ok: boolean
+      item: {
+        downloads: { id: string; name: string; url: string }[]
+        videos: { id: string; name: string; url: string }[]
+      }
+    }
+    expect(saved.item.downloads.map((d) => ({ name: d.name, url: d.url }))).toEqual([
+      {
+        name: 'Windows 版',
+        url: 'https://easyoffice.top/easyoffice/EasyOffice Setup 0.3.15.exe',
+      },
+      { name: 'GitHub 发布页', url: 'https://github.com/jjkllll/easyoffice/releases' },
+    ])
+    expect(saved.item.videos.map((v) => ({ name: v.name, url: v.url }))).toEqual([
+      { name: '使用简介', url: 'https://www.bilibili.com/video/BV1GJ411x7h7' },
+      { name: '功能演示', url: 'https://www.bilibili.com/video/BV1xx411c7mD?p=2' },
+    ])
+    for (const entry of [...saved.item.downloads, ...saved.item.videos]) {
+      expect(entry.id).toBeTruthy()
+    }
+
+    const meta = (await (await app.request('/api/site/meta')).json()) as {
+      downloads: { name: string; url: string }[]
+      videos: { name: string; url: string; embedUrl: string }[]
+    }
+    expect(meta.downloads.map((d) => d.name)).toEqual(['Windows 版', 'GitHub 发布页'])
+    expect(meta.downloads[0]?.url).toBe(
+      'https://easyoffice.top/easyoffice/EasyOffice Setup 0.3.15.exe',
+    )
+    expect(meta.videos[0]).toMatchObject({
+      name: '使用简介',
+      url: 'https://www.bilibili.com/video/BV1GJ411x7h7',
+      embedUrl: 'https://player.bilibili.com/player.html?bvid=BV1GJ411x7h7&page=1',
+    })
+    expect(meta.videos[1]?.embedUrl).toBe(
+      'https://player.bilibili.com/player.html?bvid=BV1xx411c7mD&page=2',
+    )
+
+    // 删除后重新保存：列表被替换
+    const removed = await putJson(
+      app,
+      '/api/admin/home-content',
+      { downloads: [{ name: '仅保留', url: 'https://example.com/dl' }], videos: [] },
+      auth(token),
+    )
+    expect(removed.status).toBe(200)
+    // 清掉进程内缓存，确认替换结果确实写入数据库
+    invalidateHomeContentCache(db)
+    const metaAfter = (await (await app.request('/api/site/meta')).json()) as {
+      downloads: { name: string }[]
+      videos: unknown[]
+    }
+    expect(metaAfter.downloads.map((d) => d.name)).toEqual(['仅保留'])
+    expect(metaAfter.videos).toEqual([])
+  })
+
+  it('拒绝非法下载地址和非 Bilibili 视频地址', async () => {
+    const { app } = setup()
+    const token = await adminToken(app)
+    const badDownload = await putJson(
+      app,
+      '/api/admin/home-content',
+      { downloads: [{ name: 'bad', url: 'javascript:alert(1)' }], videos: [] },
+      auth(token),
+    )
+    expect(badDownload.status).toBe(400)
+    const nonBili = await putJson(
+      app,
+      '/api/admin/home-content',
+      { downloads: [], videos: [{ name: 'x', url: 'https://example.com/video' }] },
+      auth(token),
+    )
+    expect(nonBili.status).toBe(400)
+    const badBv = await putJson(
+      app,
+      '/api/admin/home-content',
+      { downloads: [], videos: [{ name: 'x', url: 'BV123' }] },
+      auth(token),
+    )
+    expect(badBv.status).toBe(400)
+  })
+})
+
+describe('自动运行：免费模型榜同步与 MiMo 连接测试', () => {
+  const provider = {
+    id: 'siliconflow',
+    name: '硅基流动 SiliconFlow',
+    region: 'cn',
+    directInCn: true,
+    claimMode: 'manual-key',
+    protocol: 'openai-compatible',
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    website: 'https://siliconflow.cn',
+    claimUrl: 'https://cloud.siliconflow.cn/account/ak',
+    models: ['old-model'],
+    defaultModel: 'old-model',
+    freeTier: '实名认证后可使用免费模型',
+    steps: [],
+    enabled: true,
+    sortOrder: 10,
+  }
+
+  const SOURCE_PAYLOAD = {
+    ok: true,
+    page: 1,
+    page_size: 50,
+    total: 2,
+    total_pages: 1,
+    items: [
+      {
+        id: 1,
+        title: '硅基流动 SiliconFlow',
+        api_base_url: 'https://api.siliconflow.cn/v1',
+        model_name: ['Qwen/Qwen3-8B', 'GLM-4-Flash'],
+        key_apply_url: 'https://cloud.siliconflow.cn/account/ak',
+        badge: 'hot',
+        pinned: 1,
+        updated_at: '2026-12-25 00:00:00',
+      },
+      {
+        id: 2,
+        title: '新免费平台',
+        api_base_url: 'https://free.example.com/v1',
+        model_name: ['free-a', 'free-b'],
+        key_apply_url: 'https://free.example.com/keys',
+        badge: 'rec',
+        pinned: 0,
+        updated_at: '2026-12-25 00:00:00',
+      },
+      // 无效条目应被忽略
+      { id: 3, title: '', api_base_url: 'https://bad.example.com/v1', model_name: ['x'] },
+      { id: 4, title: '坏地址', api_base_url: 'javascript:alert(1)', model_name: ['x'] },
+    ],
+  }
+
+  async function putCatalog(app: ReturnType<typeof createApp>, token: string) {
+    const res = await putJson(
+      app,
+      '/api/admin/free-tokens/catalog',
+      { title: '免费 Token', intro: '', announcement: '', providers: [provider] },
+      auth(token),
+    )
+    expect(res.status).toBe(200)
+  }
+
+  it('保存 MiMo 配置（不回传明文）、测试连接、从免费模型榜同步更新与新增提供方', async () => {
+    const { app, db } = setup()
+    expect((await app.request('/api/admin/automation')).status).toBe(401)
+    const token = await adminToken(app)
+    await putCatalog(app, token)
+
+    const llmPut = await putJson(
+      app,
+      '/api/admin/automation/llm',
+      {
+        baseUrl: 'https://api.xiaomimimo.com/v1',
+        model: 'mimo-v2.6-flash',
+        apiKey: 'sk-test-abcd',
+      },
+      auth(token),
+    )
+    expect(llmPut.status).toBe(200)
+    const llmBody = (await llmPut.json()) as {
+      llm: { hasKey: boolean; keyHint: string; baseUrl: string; model: string }
+    }
+    expect(llmBody.llm).toMatchObject({
+      hasKey: true,
+      keyHint: '…abcd',
+      baseUrl: 'https://api.xiaomimimo.com/v1',
+      model: 'mimo-v2.6-flash',
+    })
+    const status = await app.request('/api/admin/automation', { headers: auth(token) })
+    expect(status.status).toBe(200)
+    const statusText = await status.text()
+    expect(statusText).not.toContain('sk-test-abcd')
+    expect(statusText).not.toContain('apiKeyEnc')
+    const statusBody = JSON.parse(statusText) as {
+      llm: { hasKey: boolean }
+      jobs: { id: string; enabled: boolean; time: string; intervalDays: number }[]
+      runs: unknown[]
+    }
+    expect(statusBody.jobs[0]).toMatchObject({
+      id: 'free-tokens-refresh',
+      enabled: false,
+      time: '03:00',
+      intervalDays: 1,
+    })
+
+    // 定时设置：每天 03:00，每 2 天运行一次
+    const jobPut = await putJson(
+      app,
+      '/api/admin/automation/jobs/free-tokens-refresh',
+      { enabled: true, time: '03:00', intervalDays: 2 },
+      auth(token),
+    )
+    expect(jobPut.status).toBe(200)
+    const jobBody = (await jobPut.json()) as {
+      jobs: { enabled: boolean; time: string; intervalDays: number; nextRunAt?: string }[]
+    }
+    expect(jobBody.jobs[0]).toMatchObject({ enabled: true, time: '03:00', intervalDays: 2 })
+    expect(Number.isNaN(Date.parse(jobBody.jobs[0]?.nextRunAt ?? ''))).toBe(false)
+    const badJob = await putJson(
+      app,
+      '/api/admin/automation/jobs/free-tokens-refresh',
+      { enabled: true, time: '25:00', intervalDays: 1 },
+      auth(token),
+    )
+    expect(badJob.status).toBe(400)
+
+    // 数据库读取会把 *At 字段复活为 Date；重新读取后定时时间/下次运行不能丢
+    invalidateAutomationConfigCache(db)
+    const reread = (await (
+      await app.request('/api/admin/automation', { headers: auth(token) })
+    ).json()) as {
+      jobs: { time: string; intervalDays: number; nextRunAt?: string }[]
+    }
+    expect(reread.jobs[0]).toMatchObject({ time: '03:00', intervalDays: 2 })
+    expect(Number.isNaN(Date.parse(reread.jobs[0]?.nextRunAt ?? ''))).toBe(false)
+
+    const llmBodies: Record<string, unknown>[] = []
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('free-api.gd7.cn/api/models')) {
+        return new Response(JSON.stringify(SOURCE_PAYLOAD), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      }
+      if (url.includes('api.xiaomimimo.com')) {
+        llmBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>)
+        return new Response(JSON.stringify({ choices: [{ message: { content: 'OK' } }] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      }
+      throw new Error('unexpected url: ' + url)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const testRes = await app.request('/api/admin/automation/llm/test', {
+        method: 'POST',
+        headers: auth(token),
+      })
+      expect(testRes.status).toBe(200)
+      expect((await testRes.json()) as { ok: boolean }).toMatchObject({ ok: true })
+      expect(llmBodies.length).toBeGreaterThanOrEqual(1)
+      expect(
+        llmBodies.every(
+          (body) =>
+            body.model === 'mimo-v2.6-flash' &&
+            (body.thinking as { type?: string } | undefined)?.type === 'disabled',
+        ),
+      ).toBe(true)
+
+      const runRes = await app.request('/api/admin/automation/jobs/free-tokens-refresh/run', {
+        method: 'POST',
+        headers: auth(token),
+      })
+      expect(runRes.status).toBe(200)
+      const runBody = (await runRes.json()) as {
+        ok: boolean
+        run: {
+          status: string
+          saved: boolean
+          message: string
+          providers: { id: string; status: string; before: string[]; after: string[] }[]
+        }
+      }
+      expect(runBody.ok).toBe(true)
+      expect(runBody.run).toMatchObject({ status: 'ok', saved: true })
+      expect(runBody.run.message).toContain('免费模型榜')
+      expect(runBody.run.providers).toHaveLength(2)
+      expect(runBody.run.providers[0]).toMatchObject({
+        id: 'siliconflow',
+        status: 'updated',
+        before: ['old-model'],
+        after: ['Qwen/Qwen3-8B', 'GLM-4-Flash'],
+      })
+      expect(runBody.run.providers[1]).toMatchObject({
+        id: 'free-example-com',
+        status: 'updated',
+        before: [],
+        after: ['free-a', 'free-b'],
+      })
+
+      const catalog = (await (await app.request('/api/free-tokens/catalog')).json()) as {
+        providers: {
+          id: string
+          name: string
+          baseUrl: string
+          claimUrl?: string
+          models: string[]
+          defaultModel?: string
+          enabled: boolean
+        }[]
+      }
+      expect(catalog.providers).toHaveLength(2)
+      expect(catalog.providers.find((p) => p.id === 'siliconflow')).toMatchObject({
+        models: ['Qwen/Qwen3-8B', 'GLM-4-Flash'],
+        defaultModel: 'Qwen/Qwen3-8B',
+      })
+      expect(catalog.providers.find((p) => p.id === 'free-example-com')).toMatchObject({
+        name: '新免费平台',
+        baseUrl: 'https://free.example.com/v1',
+        claimUrl: 'https://free.example.com/keys',
+        models: ['free-a', 'free-b'],
+        defaultModel: 'free-a',
+        enabled: true,
+      })
+
+      const after = (await (
+        await app.request('/api/admin/automation', { headers: auth(token) })
+      ).json()) as {
+        jobs: { lastStatus?: string; lastRunAt?: string }[]
+        runs: { status: string; providers: { status: string }[] }[]
+      }
+      expect(after.jobs[0]?.lastStatus).toBe('ok')
+      expect(after.jobs[0]?.lastRunAt).toBeTruthy()
+      expect(after.runs[0]?.status).toBe('ok')
+      invalidateAutomationConfigCache(db)
+      const afterReload = (await (
+        await app.request('/api/admin/automation', { headers: auth(token) })
+      ).json()) as {
+        jobs: { lastRunAt?: string; nextRunAt?: string }[]
+        runs: { startedAt: string }[]
+      }
+      expect(afterReload.jobs[0]?.lastRunAt).toBeTruthy()
+      expect(Number.isNaN(Date.parse(afterReload.runs[0]?.startedAt ?? ''))).toBe(false)
+
+      // 再次运行：没有变化，不应重复保存
+      const againRes = await app.request('/api/admin/automation/jobs/free-tokens-refresh/run', {
+        method: 'POST',
+        headers: auth(token),
+      })
+      const againBody = (await againRes.json()) as {
+        ok: boolean
+        run: { saved: boolean; message: string; providers: { status: string }[] }
+      }
+      expect(againBody.ok).toBe(true)
+      expect(againBody.run.saved).toBe(false)
+      expect(againBody.run.message).toContain('没有变化')
+      expect(againBody.run.providers.every((p) => p.status === 'unchanged')).toBe(true)
+
+      // 免费模型榜请求失败：保留旧目录，记录失败
+      const failingFetch = vi.fn(async () => {
+        throw new Error('network down')
+      })
+      vi.stubGlobal('fetch', failingFetch)
+      const failRun = await app.request('/api/admin/automation/jobs/free-tokens-refresh/run', {
+        method: 'POST',
+        headers: auth(token),
+      })
+      const failBody = (await failRun.json()) as {
+        ok: boolean
+        run: { status: string; saved: boolean; message: string }
+      }
+      expect(failBody.ok).toBe(false)
+      expect(failBody.run).toMatchObject({ status: 'error', saved: false })
+      expect(failBody.run.message).toContain('请求免费模型榜失败')
+      const catalogAfterFail = (await (await app.request('/api/free-tokens/catalog')).json()) as {
+        providers: { id: string; models: string[] }[]
+      }
+      expect(catalogAfterFail.providers.find((p) => p.id === 'siliconflow')?.models).toEqual([
+        'Qwen/Qwen3-8B',
+        'GLM-4-Flash',
+      ])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('未配置 MiMo Key 也能从免费模型榜同步', async () => {
+    const { app } = setup()
+    const token = await adminToken(app)
+    await putCatalog(app, token)
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify(SOURCE_PAYLOAD), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const runRes = await app.request('/api/admin/automation/jobs/free-tokens-refresh/run', {
+        method: 'POST',
+        headers: auth(token),
+      })
+      const runBody = (await runRes.json()) as { ok: boolean; run: { saved: boolean } }
+      expect(runBody.ok).toBe(true)
+      expect(runBody.run.saved).toBe(true)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

@@ -576,3 +576,86 @@ describe('slide media IPC payload', () => {
     expect(call('slides:get-show-timing', 0).mediaCallIds).toEqual([member.id])
   })
 })
+
+describe('slides:land-generated-pages idempotency', () => {
+  async function generatedMarker(): Promise<string> {
+    const spec = JSON.stringify({
+      title: 'One',
+      type: 'content',
+      layout: 'title_bullets',
+      elements: [
+        {
+          type: 'text',
+          x: 80,
+          y: 60,
+          w: 600,
+          h: 90,
+          paragraphs: [{ align: 'left', runs: [{ text: 'Hello', sizePt: 24, color: '#000000' }] }],
+        },
+      ],
+    })
+    const gen = await call('slides:local-page-generate', { specJson: spec })
+    expect(gen.ok).toBe(true)
+    return gen.marker as string
+  }
+
+  it('does not insert the same generated page twice for one landing key', async () => {
+    const marker = await generatedMarker()
+    const first = await call(
+      'slides:land-generated-pages',
+      [marker],
+      FIT,
+      'append',
+      undefined,
+      'deck',
+      'key-1',
+    )
+    expect(first.slides).toHaveLength(2)
+    const second = await call(
+      'slides:land-generated-pages',
+      [marker],
+      FIT,
+      'append',
+      undefined,
+      'deck',
+      'key-1',
+    )
+    expect(second.alreadyLanded).toBe(true)
+    expect(second.slides).toHaveLength(2)
+    const third = await call(
+      'slides:land-generated-pages',
+      [marker],
+      FIT,
+      'insert_at',
+      0,
+      'deck',
+      'key-2',
+    )
+    expect(third.slides).toHaveLength(3)
+  })
+
+  it('allows retry with the same key after a failed landing', async () => {
+    const marker = await generatedMarker()
+    const failed = await call(
+      'slides:land-generated-pages',
+      [marker],
+      FIT,
+      'replace_at',
+      99,
+      'deck',
+      'retry-key',
+    )
+    expect(failed.error).toBeTruthy()
+    const retry = await call(
+      'slides:land-generated-pages',
+      [marker],
+      FIT,
+      'append',
+      undefined,
+      'deck',
+      'retry-key',
+    )
+    expect(retry.alreadyLanded).toBeUndefined()
+    expect(retry.slides).toHaveLength(2)
+  })
+})

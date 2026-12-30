@@ -390,12 +390,12 @@ describe('mcp server', () => {
     const first = (before.json().detail.items[0].text as string).split(' ')[0]!
     const r = await call('docs_apply', {
       file: copy,
-      ops: [{ op: 'findReplace', find: first, replace: 'GENOFFICE' }],
+      ops: [{ op: 'findReplace', find: first, replace: 'EASYOFFICE' }],
     })
     expect(r.isError).toBe(false)
     expect(r.json()).toMatchObject({ status: 'ok', command: 'docs', output_path: copy })
     const after = await call('docs_read', { file: copy, range: '0', full: true })
-    expect(after.json().detail.items[0].text).toContain('GENOFFICE')
+    expect(after.json().detail.items[0].text).toContain('EASYOFFICE')
   })
 
   it('spells out the lost ops ahead of a partial batch envelope, without isError', async () => {

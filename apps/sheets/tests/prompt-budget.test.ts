@@ -9,7 +9,7 @@ import {
   resetLoadedGuides,
 } from '../src/renderer/ai/guides'
 import { WORKBOOK_TOOLS } from '../src/renderer/ai/tools'
-import { buildSkillQuestion, candidateSkills } from '../../../packages/local-models/src/skills'
+import { buildSkillQuestion, candidateSkills } from '@easyoffice/local-models'
 import { createFilesSkill } from '../src/renderer/ai/files-skill'
 import { createMergeSkill } from '../src/renderer/ai/merge-skill'
 import { createSearchSkill } from '../src/renderer/ai/search-skill'
@@ -92,12 +92,16 @@ describe('Sheets prompt budget and guide coverage', () => {
   })
 
   it('preserves every workbook tool', () => {
-    expect(WORKBOOK_TOOLS).toHaveLength(17)
+    expect(WORKBOOK_TOOLS).toHaveLength(21)
     const names = WORKBOOK_TOOLS.map((t) => t.name)
     for (const name of [
       'get_workbook_context',
       'read_range',
       'aggregate_range',
+      'query_table',
+      'query_sql',
+      'run_analysis_script',
+      'run_python_analysis',
       'load_guide',
       'propose_operations',
       'print_document',

@@ -30,8 +30,27 @@
 // inside a vm sandbox (the packaging tests) that has no Buffer global.
 const { Buffer } = require('node:buffer')
 const { execFileSync } = require('node:child_process')
-const { closeSync, existsSync, openSync, readFileSync, readSync, rmSync } = require('node:fs')
+const { createHash } = require('node:crypto')
+const {
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  readSync,
+  readdirSync,
+  rmSync,
+} = require('node:fs')
 const { join } = require('node:path')
+
+// Pinned bundled models (matting + one speech model). The manifest is shared
+// with tools/stage-bundled-models.mjs and checked again in beforePack so a
+// build can never silently drop or swap them (docs/bundled-models-design.md).
+const bundledModels = JSON.parse(
+  readFileSync(join(__dirname, '../../tools/bundled-models.json'), 'utf8'),
+)
+const windowsRuntimeDeps = JSON.parse(
+  readFileSync(join(__dirname, '../../tools/windows-runtime-deps.json'), 'utf8'),
+)
 
 function normalizeHttpsBaseUrl(name, value) {
   if (!value || !value.trim()) return null
@@ -157,6 +176,59 @@ function assertExtraResourceSources() {
     if (!existsSync(join(__dirname, rel))) {
       throw new Error(
         `electron-builder extraResources source missing: ${rel} (npm hoisting changed?)`,
+      )
+    }
+  }
+}
+
+function assertBundledModels() {
+  const root = join(__dirname, '../..')
+  const files = [
+    {
+      label: 'matting/' + bundledModels.matting.id,
+      path: join(root, bundledModels.matting.target),
+      bytes: bundledModels.matting.bytes,
+      sha256: bundledModels.matting.sha256,
+    },
+    ...bundledModels.voice.files.map((file) => ({
+      label: 'voice/' + bundledModels.voice.id + '/' + file.name,
+      path: join(root, bundledModels.voice.targetDir, file.name),
+      bytes: file.bytes,
+      sha256: file.sha256,
+    })),
+  ]
+  for (const file of files) {
+    if (!existsSync(file.path)) {
+      throw new Error(
+        `bundled model missing: ${file.label} (run "node tools/stage-bundled-models.mjs"; ` +
+          'see docs/bundled-models-design.md)',
+      )
+    }
+    const bytes = readFileSync(file.path)
+    const digest = createHash('sha256').update(bytes).digest('hex')
+    if (bytes.byteLength !== file.bytes || digest !== file.sha256) {
+      throw new Error(
+        `bundled model ${file.label} does not match tools/bundled-models.json; ` +
+          're-stage from a verified source (docs/bundled-models-design.md)',
+      )
+    }
+  }
+  const voiceDir = join(root, bundledModels.voice.targetDir)
+  const expected = new Set(bundledModels.voice.files.map((file) => file.name))
+  for (const name of readdirSync(voiceDir)) {
+    if (!expected.has(name)) {
+      throw new Error(`unexpected file in bundled voice model: ${name}`)
+    }
+  }
+}
+
+function assertWindowsRuntimeDeps() {
+  for (const name of windowsRuntimeDeps.dlls) {
+    if (!existsSync(join(__dirname, 'build', 'win-runtime', name))) {
+      throw new Error(
+        'Windows runtime DLL missing: ' +
+          name +
+          ' (run "node tools/stage-windows-runtime-deps.mjs"; see docs/windows-native-runtime-design.md)',
       )
     }
   }
@@ -793,6 +865,17 @@ const config = {
           },
         ]
       : []),
+    // Pinned default models shipped with every main installer: the small
+    // matting weight and one speech model (docs/bundled-models-design.md).
+    // other model weights stay download-on-demand.
+    {
+      from: 'build/models/matting',
+      to: 'models/matting',
+    },
+    {
+      from: 'build/models/voice',
+      to: 'models/voice',
+    },
     // Local LLM runtime (tools/fetch-llama-runtime.mjs). Optional on purpose:
     // a source checkout without the fetch still packages, and the settings page
     // then asks for a llama-server path instead of shipping a dead button.
@@ -872,8 +955,8 @@ const config = {
       from: '../../packages/pdf2docx/ocr-helper/win-ocr.exe',
       to: 'ocr/win-ocr.exe',
     },
-    // Note: the upstream Genspark CLI bundle is deliberately NOT shipped.
-    // EasyOffice is BYOK-only; the @genspark/cli resource would also put a
+    // Note: the upstream EasyOffice CLI bundle is deliberately NOT shipped.
+    // EasyOffice is BYOK-only; the @easyoffice/cli resource would also put a
     // third-party service's client in the package.
     //
     // easyoffice command line: runs on the app binary with ELECTRON_RUN_AS_NODE,
@@ -980,6 +1063,10 @@ const config = {
         to: 'shell-new',
         filter: ['*.docx', '*.xlsx', '*.pptx'],
       },
+      {
+        from: 'build/win-runtime',
+        to: 'win-runtime',
+      },
       ...voiceRuntimeResources,
     ],
   },
@@ -1016,7 +1103,7 @@ const config = {
     // not resize a lone png, so deb/rpm would install only
     // hicolor/1024x1024/apps/easyoffice.png — a size absent from the hicolor
     // theme index, leaving GNOME/KDE launchers on the generic fallback icon
-    // (genspark-ai/easyoffice#90). The set ships every standard raster size.
+    // (jjkllll/easyoffice#90). The set ships every standard raster size.
     icon: 'build/icons',
     // mac and win name the binary from productName; linux instead derives it
     // from package.json "name", and "@easyoffice/shell" sanitizes to the
@@ -1100,6 +1187,7 @@ const config = {
   beforePack: async (context) => {
     ensurePlatformHelpers()
     assertExtraResourceSources()
+    assertBundledModels()
     ensureThirdPartyNotices()
     assertModuleTreesPresent()
     ensureCliBundleCarriesAppVersion()
@@ -1113,6 +1201,7 @@ const config = {
           `(run "npm run native:build -w @easyoffice/sheets", or cargo build --target ${winSidecarTarget})`,
       )
     }
+    if (context.electronPlatformName === 'win32') assertWindowsRuntimeDeps()
     if (context.electronPlatformName === 'linux') {
       const sidecar = join(__dirname, LINUX_SIDECAR)
       if (!existsSync(sidecar)) {

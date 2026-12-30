@@ -263,7 +263,7 @@ export const HELP_TOPICS: HelpTopicMeta[] = [
       'byok',
       '端点',
       'endpoint',
-      'genspark',
+      'easyoffice',
       '登录',
       'login',
       'image model',

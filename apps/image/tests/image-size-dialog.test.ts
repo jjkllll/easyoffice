@@ -76,7 +76,6 @@ describe('image ribbon edit group', () => {
     hasAdjust: false,
     newCanvas: () => {},
     properties: () => {},
-    regionGenerate: () => {},
     layer: () => {},
     open: () => {},
     exportAs: () => {},
@@ -109,5 +108,10 @@ describe('image ribbon edit group', () => {
     expect(items).not.toContain('调整…')
     expect(items).not.toContain('滤镜…')
     expect(items).not.toContain('操作…')
+    // 拉框生图 moved from the ribbon into the layers panel
+    const ai = groups.find((g) => g.label === 'EasyOffice AI')
+    expect(ai).toBeDefined()
+    expect(ai!.items.map((item) => item.label)).not.toContain('选区生图')
+    expect(ai!.items.map((item) => item.label)).not.toContain('拉框生图')
   })
 })

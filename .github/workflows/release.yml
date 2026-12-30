@@ -40,14 +40,19 @@ jobs:
       - name: Build every app and the CLI
         run: npm run build:all
 
+      - name: Stage bundled default models
+        run: node tools/stage-bundled-models.mjs
+
+      - name: Stage Windows runtime dependencies
+        run: node tools/stage-windows-runtime-deps.mjs
+
       - name: Package the Windows installer (unsigned)
         run: npm run dist:win -w @easyoffice/shell
         env:
-          # Temporary jjkllll.top subdomains until easyoffice.top is filed.
-          # Switch to the final domains by setting repository variables only.
-          EASYOFFICE_UPDATE_URL: ${{ vars.EASYOFFICE_UPDATE_URL || 'https://dl.jjkllll.top/easyoffice/' }}
-          EASYOFFICE_SERVICE_URL: ${{ vars.EASYOFFICE_SERVICE_URL || 'https://api.jjkllll.top' }}
-          EASYOFFICE_SITE_URL: ${{ vars.EASYOFFICE_SITE_URL || 'https://eo.jjkllll.top' }}
+          # Production easyoffice.top domains (overridable by repository variables).
+          EASYOFFICE_UPDATE_URL: ${{ vars.EASYOFFICE_UPDATE_URL || 'https://easyoffice.top/easyoffice/' }}
+          EASYOFFICE_SERVICE_URL: ${{ vars.EASYOFFICE_SERVICE_URL || 'https://api.easyoffice.top' }}
+          EASYOFFICE_SITE_URL: ${{ vars.EASYOFFICE_SITE_URL || 'https://easyoffice.top' }}
 
       - name: Record checksums
         shell: pwsh
@@ -123,7 +128,7 @@ jobs:
             gh release create $tag $files --title "EasyOffice $tag" --generate-notes
           }
 
-      # ---- update feed (dl.jjkllll.top → later dl.easyoffice.top) ----
+      # ---- update feed (served at https://easyoffice.top/easyoffice/) ----
       # Optional until the download host and secrets are configured: without
       # them the steps below are skipped so a release still succeeds.
       - name: Upload update feed to download host
@@ -169,7 +174,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
-          SERVICE_URL: ${{ vars.EASYOFFICE_SERVICE_URL || 'https://api.jjkllll.top' }}
+          SERVICE_URL: ${{ vars.EASYOFFICE_SERVICE_URL || 'https://api.easyoffice.top' }}
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           DL_SSH_HOST: ${{ secrets.DL_SSH_HOST }}
         run: |

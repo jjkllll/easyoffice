@@ -19,7 +19,7 @@ for (const f of targets) {
   // only identifiers: a brand word in prose is a standalone token, an identifier
   // glues it to letters on at least one side (CJK prose is not \w, so it is safe)
   const before = t
-  t = t.replace(/([A-Za-z])EasyOffice/g, '$1Genspark').replace(/EasyOffice([A-Za-z])/g, 'Genspark$1')
+  t = t.replace(/([A-Za-z])EasyOffice/g, '$1EasyOffice').replace(/EasyOffice([A-Za-z])/g, 'EasyOffice$1')
   if (t !== before) { writeFileSync(f, t, 'utf8'); files++ }
 }
 console.log(JSON.stringify({ files }))

@@ -13,7 +13,11 @@ vi.mock('../src/renderer/macros/host', () => ({
 }))
 vi.mock('../src/renderer/macros/registry', () => ({ getPdfMacroRuntime: () => ({}) }))
 
-import { createPdfDecideSkill, type PdfRouteResult } from '../src/renderer/macros/decide-skill'
+import {
+  createPdfDecideSkill,
+  matchPdfQuickIntent,
+  type PdfRouteResult,
+} from '../src/renderer/macros/decide-skill'
 
 const skillResult = (id: string): PdfRouteResult => ({
   outcome: 'skill',
@@ -140,5 +144,52 @@ describe('PDF decide skill', () => {
     expect(baseCalls).toEqual([])
     enabled = false
     expect(composed.tools.map((t) => t.name)).toEqual(['read_pages'])
+  })
+})
+
+describe('PDF zero-model quick command', () => {
+  beforeEach(() => {
+    hostMocks.run.mockClear()
+    hostMocks.validate.mockClear()
+  })
+
+  const deps = (
+    route: (i: unknown) => Promise<PdfRouteResult>,
+    over: Record<string, unknown> = {},
+  ) => ({
+    enabled: () => true,
+    decisionShadow: () => false,
+    currentPage: () => 2,
+    pageCount: () => 3,
+    route: route as never,
+    ...over,
+  })
+
+  it('matches whole-sentence page commands and leaves questions/compounds to the model', () => {
+    expect(matchPdfQuickIntent('把所有页面旋转90度')).toEqual({
+      skillId: 'pdf.rotate-all',
+      label: '旋转所有页面',
+    })
+    expect(matchPdfQuickIntent('把第2页旋转90度')?.skillId).toBe('pdf.rotate-pages')
+    expect(matchPdfQuickIntent('删除第2页')?.skillId).toBe('pdf.delete-pages')
+    expect(matchPdfQuickIntent('如何把所有页面旋转90度？')).toBeNull()
+    expect(matchPdfQuickIntent('把所有页面旋转90度并解释原因')).toBeNull()
+    expect(matchPdfQuickIntent('把 PDF 转成 Word')).toBeNull()
+    expect(matchPdfQuickIntent('把 PDF 转为图片')).toBeNull()
+  })
+
+  it('runs the real pdf macro in shadow/disabled mode without asking either route', async () => {
+    const route = vi.fn(async () => skillResult('pdf.rotate-all'))
+    const tool = createPdfDecideSkill(
+      deps(route, { enabled: () => false, decisionShadow: () => true }),
+    )
+    const quick = await tool.executeQuickIntent('把所有页面旋转90度')
+    expect(quick?.command.skillId).toBe('pdf.rotate-all')
+    expect(quick?.execution.handled).toBe(true)
+    expect(route).not.toHaveBeenCalled()
+    const macro = (hostMocks.run.mock.calls[0] as unknown[] | undefined)?.[0] as {
+      steps: Array<{ ops: Array<Record<string, unknown>> }>
+    }
+    expect(macro.steps[0]?.ops[0]).toEqual({ op: 'rotatePages', pages: [0, 1, 2], dir: 90 })
   })
 })

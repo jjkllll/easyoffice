@@ -52,29 +52,27 @@ const LENGTH_DESC =
 export const DEFINE_STYLE_TOOL: AgentToolDef = {
   name: 'define_style',
   description:
-    'Create a style or change the definition of an existing one (paragraph, character or table style in styles.xml). Only the fields given change; everything else the style already defines is kept. ' +
-    'Paragraphs using the style pick the change up automatically. Use the applyStyle op via apply_ops to put a style on paragraphs. Existing style ids are listed by list_styles / in the tool output.',
+    'Create or change a style definition (paragraph, character or table in styles.xml). Only given fields change; other properties are kept. Paragraphs using the style update automatically. Apply with the applyStyle op via apply_ops; list_styles lists existing ids.',
   inputSchema: {
     type: 'object',
     properties: {
       styleId: {
         type: 'string',
-        description: 'style id (letters, digits, - and _; e.g. "Heading1", "Quote", "MyCallout")',
+        description: 'style id (letters, digits, - and _; e.g. "Heading1")',
       },
-      name: { type: 'string', description: 'display name (defaults to the id when creating)' },
+      name: { type: 'string', description: 'display name (default = id when creating)' },
       type: {
         type: 'string',
         enum: [...STYLE_TYPES],
-        description: 'when creating (default paragraph); an existing style keeps its type',
+        description: 'when creating (default paragraph); existing keeps its type',
       },
       basedOn: {
         type: ['string', 'null'],
-        description: 'parent style id to inherit from; null removes the inheritance',
+        description: 'parent style id to inherit; null removes'
       },
       next: {
         type: ['string', 'null'],
-        description:
-          'style of the paragraph created by Enter at the end of a paragraph in this style',
+        description: 'style of the paragraph created by Enter after this style'
       },
       quickFormat: { type: 'boolean', description: 'show in the quick style gallery' },
       paragraph: {
@@ -84,35 +82,32 @@ export const DEFINE_STYLE_TOOL: AgentToolDef = {
           align: { type: ['string', 'null'], enum: [...ALIGNS, null] },
           spaceBefore: {
             type: ['number', 'string', 'null'],
-            description: `space before, ${LENGTH_DESC}`,
+            description: LENGTH_DESC,
           },
           spaceAfter: {
             type: ['number', 'string', 'null'],
-            description: `space after, ${LENGTH_DESC}`,
+            description: LENGTH_DESC,
           },
           lineSpacing: {
             type: ['number', 'string', 'null'],
-            description:
-              'a number is a multiple of single spacing (1, 1.15, 1.5, 2); a length string is an exact line height ("30pt")',
+            description: 'number = multiple of single spacing; length string = exact line height ("30pt")',
           },
           indentLeft: { type: ['number', 'string', 'null'], description: LENGTH_DESC },
           indentRight: { type: ['number', 'string', 'null'], description: LENGTH_DESC },
           firstLineIndent: {
             type: ['number', 'string', 'null'],
-            description: `first-line indent, negative = hanging indent, ${LENGTH_DESC}`,
+            description: `first-line indent, negative = hanging, ${LENGTH_DESC}`,
           },
           keepNext: { type: 'boolean', description: 'keep with next paragraph' },
           keepLines: { type: 'boolean', description: 'keep lines together' },
           pageBreakBefore: { type: 'boolean' },
           outlineLevel: {
             type: ['integer', 'null'],
-            description:
-              '1-9: the style becomes a heading of that level in the navigation pane / TOC',
+            description: '1-9: heading level in navigation pane / TOC',
           },
           tabs: {
             type: ['array', 'null'],
-            description:
-              'tab stops of the style (replaces its w:tabs; [] or null removes them): [{ pos: twips or "6.5in", align?: left|center|right|decimal|bar, leader?: none|dot|hyphen|underscore|middleDot, clear?: true }]',
+            description: 'tab stops (replaces w:tabs; [] or null removes): [{ pos: twips or "6.5in", align?: left|center|right|decimal|bar, leader?: none|dot|hyphen|underscore|middleDot, clear?: true }]',
             items: { type: 'object' },
           },
         },
@@ -130,7 +125,7 @@ export const DEFINE_STYLE_TOOL: AgentToolDef = {
           color: { type: ['string', 'null'], description: '"#RRGGBB" or null to clear' },
           highlight: {
             type: ['string', 'null'],
-            description: `highlight color name (${HIGHLIGHTS.slice(0, 6).join(', ')}, ...) or null`,
+            description: 'highlight color name or null',
           },
           fontSize: { type: ['number', 'null'], description: 'points' },
           fontFamily: { type: ['string', 'null'], description: 'Latin font face' },

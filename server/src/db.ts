@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { AppConfig } from './config.js'
+import { Pool } from 'pg'
 import { tencentCloudRequest } from './lib/tencent-cloud.js'
 import type { SessionDoc, UserDoc } from './types.js'
 
@@ -15,10 +16,17 @@ export const COLLECTIONS = {
   accounts: 'accounts',
   orders: 'orders',
   ledger: 'ledger',
+  adjustments: 'adjustments',
   modelCalls: 'model_calls',
+  imageJobs: 'image_jobs',
   prices: 'prices',
   quotaDaily: 'quota_daily',
   files: 'files',
+  groups: 'groups',
+  contacts: 'contacts',
+  contactRequests: 'contact_requests',
+  llmShares: 'llm_shares',
+  feedback: 'feedback',
 } as const
 
 export type Doc = { _id: string; [key: string]: unknown }
@@ -59,7 +67,7 @@ export interface Database {
   remove(collection: string, id: string): Promise<void>
   query<T = Doc>(collection: string, options?: QueryOptions): Promise<T[]>
   count(collection: string, where?: Where): Promise<number>
-  /** 单次往返 upsert：不存在时写入 doc，存在时应用 update */
+  /** 单次往返 upsert：不存在时写入 doc；存在时应用 update，未提供 update 时整份替换为 doc */
   upsert<T extends Doc>(collection: string, doc: T, update?: UpsertUpdate): Promise<void>
   updateWhere(collection: string, where: Where, patch: Record<string, unknown>): Promise<number>
   removeWhere(collection: string, where: Where): Promise<number>
@@ -78,6 +86,8 @@ export interface Database {
   increment(collection: string, id: string, fields: Record<string, number>): Promise<void>
   /** 单次 JOIN 查询会话与用户 */
   getSessionWithUser(sessionId: string): Promise<{ session: SessionDoc; user: UserDoc } | null>
+  /** 在同一个数据库事务中执行回调；失败时回滚 */
+  transaction<T>(fn: (db: Database) => Promise<T>): Promise<T>
 }
 
 export function isOpsObject(value: unknown): value is WhereOps {
@@ -207,6 +217,7 @@ export class MemoryDatabase implements Database {
   private sequences = new Map<string, number>()
   private file?: string
   private saveTimer?: NodeJS.Timeout
+  private txQueue: Promise<unknown> = Promise.resolve()
 
   constructor(file?: string) {
     this.file = file
@@ -270,12 +281,12 @@ export class MemoryDatabase implements Database {
   async upsert<T extends Doc>(collection: string, doc: T, update?: UpsertUpdate): Promise<void> {
     const map = this.coll(collection)
     const existing = map.get(doc._id)
-    if (!existing) {
+    if (!existing || !update) {
       map.set(doc._id, clone(doc as unknown as Record<string, unknown>))
       this.scheduleSave()
       return
     }
-    const u = update ?? {}
+    const u = update
     // 与 PG ON CONFLICT 语义一致：间隔时长基于更新前的旧值计算
     let elapsedSec = 0
     if (u.addElapsedSec) {
@@ -390,6 +401,33 @@ export class MemoryDatabase implements Database {
       changed = true
     }
     if (changed) this.scheduleSave()
+  }
+
+  async transaction<T>(fn: (db: Database) => Promise<T>): Promise<T> {
+    const run = async () => {
+      const backupCollections = new Map<string, Map<string, Record<string, unknown>>>()
+      for (const [name, map] of this.collections) {
+        const copy = new Map<string, Record<string, unknown>>()
+        for (const [id, doc] of map) copy.set(id, clone(doc))
+        backupCollections.set(name, copy)
+      }
+      const backupSequences = new Map(this.sequences)
+      try {
+        const result = await fn(this)
+        this.scheduleSave()
+        return result
+      } catch (err) {
+        this.collections = backupCollections
+        this.sequences = backupSequences
+        throw err
+      }
+    }
+    const next = this.txQueue.then(run, run)
+    this.txQueue = next.then(
+      () => undefined,
+      () => undefined,
+    )
+    return next
   }
 
   async getSessionWithUser(
@@ -630,33 +668,23 @@ type PgExecuteResult = {
   Rows?: string[] | null
 }
 
-/** CloudBase PostgreSQL 驱动（通过腾讯云 tcb ExecutePGSql 执行 SQL，表前缀 eo_，每表 id + data jsonb）。 */
-export class CloudBasePgDatabase implements Database {
+/** PostgreSQL 驱动共用实现：表前缀 eo_，每表 id + data jsonb；执行器由云开发或本机 PostgreSQL 提供。 */
+export class PostgresDatabase implements Database {
   private queue: Promise<unknown> = Promise.resolve()
-  private secretId: string
-  private secretKey: string
-  private envId: string
+  private readonly executor: (sql: string) => Promise<PgExecuteResult>
 
-  constructor(opts: { envId: string; secretId: string; secretKey: string }) {
-    this.envId = opts.envId
-    this.secretId = opts.secretId
-    this.secretKey = opts.secretKey
+  constructor(executor: (sql: string) => Promise<PgExecuteResult>) {
+    this.executor = executor
+  }
+
+  async transaction<T>(fn: (db: Database) => Promise<T>): Promise<T> {
+    // CloudBase ExecutePGSql 不提供跨请求事务；本机 PostgreSQL 驱动会覆写为真正事务。
+    return fn(this)
   }
 
   private async exec(sql: string): Promise<PgExecuteResult> {
-    const run = async () => {
-      const res = await tencentCloudRequest<PgExecuteResult>({
-        service: PG_SERVICE,
-        host: PG_HOST,
-        action: PG_ACTION,
-        version: PG_VERSION,
-        payload: { EnvId: this.envId, Sql: sql },
-        secretId: this.secretId,
-        secretKey: this.secretKey,
-      })
-      return res
-    }
-    // 串行执行，避免触发 ExecutePGSql 20 次/秒的默认限频
+    const run = () => this.executor(sql)
+    // 串行执行，避免触发 ExecutePGSql 20 次/秒的默认限频；本机 PostgreSQL 同样保守串行。
     const next = this.queue.then(run, run)
     this.queue = next.then(
       () => undefined,
@@ -766,10 +794,15 @@ export class CloudBasePgDatabase implements Database {
 
   async upsert<T extends Doc>(collection: string, doc: T, update?: UpsertUpdate): Promise<void> {
     const table = pgTableName(collection)
-    const updateExpr = update ? pgUpsertUpdateExpression(table, update) : null
-    const conflict = updateExpr
-      ? ` ON CONFLICT (id) DO UPDATE SET data = ${updateExpr}`
-      : ' ON CONFLICT (id) DO NOTHING'
+    // Without an explicit update the caller is saving a whole document: replace it.
+    const conflict = !update
+      ? ' ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data'
+      : (() => {
+          const expr = pgUpsertUpdateExpression(table, update)
+          return expr
+            ? ` ON CONFLICT (id) DO UPDATE SET data = ${expr}`
+            : ' ON CONFLICT (id) DO NOTHING'
+        })()
     await this.exec(
       `INSERT INTO ${table} (id, data) VALUES (${sqlText(doc._id)}, ${sqlJson(doc)})${conflict}`,
     )
@@ -904,9 +937,87 @@ export class CloudBasePgDatabase implements Database {
   }
 }
 
+/** CloudBase PostgreSQL 驱动（通过腾讯云 tcb ExecutePGSql 执行 SQL）。 */
+export class CloudBasePgDatabase extends PostgresDatabase {
+  constructor(opts: { envId: string; secretId: string; secretKey: string }) {
+    super((sql) =>
+      tencentCloudRequest<PgExecuteResult>({
+        service: PG_SERVICE,
+        host: PG_HOST,
+        action: PG_ACTION,
+        version: PG_VERSION,
+        payload: { EnvId: opts.envId, Sql: sql },
+        secretId: opts.secretId,
+        secretKey: opts.secretKey,
+      }),
+    )
+  }
+}
+
+function pgQueryResult(res: {
+  fields?: unknown[]
+  rows: Record<string, unknown>[]
+  rowCount: number | null
+}): PgExecuteResult {
+  const fields = (res.fields ?? []) as { name?: string }[]
+  const columns = fields.map((field) => field.name ?? '')
+  const rows = res.rows.map((row) => JSON.stringify(columns.map((col) => row[col] ?? null)))
+  return { AffectedRows: res.rowCount ?? 0, Columns: columns, Rows: rows }
+}
+
+/** 本机 PostgreSQL 驱动：沿用与 CloudBase 相同的 eo_<collection>(id, data jsonb) 表结构。 */
+export class LocalPgDatabase extends PostgresDatabase {
+  private pool!: Pool
+  // ponytail: all transactions are serialized in-process so balance read-modify-write cannot race;
+  // upgrade to per-account row locks / pg_advisory_xact_lock if one Node process is no longer enough.
+  private txQueue: Promise<unknown> = Promise.resolve()
+
+  constructor(connectionString: string) {
+    const pool = new Pool({
+      connectionString,
+      max: 10,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 10_000,
+    })
+    pool.on('error', (err) => {
+      console.warn('[db] 本机 PostgreSQL 空闲连接错误：', err.message)
+    })
+    super(async (sql) => pgQueryResult(await pool.query(sql)))
+    this.pool = pool
+  }
+
+  override async transaction<T>(fn: (db: Database) => Promise<T>): Promise<T> {
+    const run = async (): Promise<T> => {
+      const client = await this.pool.connect()
+      try {
+        await client.query('BEGIN')
+        const txDb = new PostgresDatabase(async (sql) => pgQueryResult(await client.query(sql)))
+        const result = await fn(txDb)
+        await client.query('COMMIT')
+        return result
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => undefined)
+        throw err
+      } finally {
+        client.release()
+      }
+    }
+    const next = this.txQueue.then(run, run)
+    this.txQueue = next.then(
+      () => undefined,
+      () => undefined,
+    )
+    return next
+  }
+}
+
 export function createDatabase(config: AppConfig): Database {
   if (config.dbDriver === 'memory') {
     return new MemoryDatabase(config.memoryDbFile)
+  }
+  if (config.dbDriver === 'postgres') {
+    if (!config.databaseUrl) throw new Error('DB_DRIVER=postgres 缺少 DATABASE_URL')
+    return new LocalPgDatabase(config.databaseUrl)
   }
   if (!config.tcbEnvId || !config.tencentSecretId || !config.tencentSecretKey) {
     throw new Error(

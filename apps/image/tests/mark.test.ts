@@ -64,9 +64,21 @@ const stroke = (over: Partial<Stroke> = {}): Stroke => ({
 })
 
 describe('marking tools', () => {
-  it('offers the two choices: five paths and four kinds of content', () => {
-    expect(MARK_SHAPES.map((entry) => entry.id)).toEqual(['free', 'line', 'rect', 'ellipse', 'arrow'])
-    expect(MARK_PAINTS.map((entry) => entry.id)).toEqual(['color', 'erase', 'mosaic', 'spread'])
+  it('offers the two choices: five paths and five kinds of content (including 蒙版)', () => {
+    expect(MARK_SHAPES.map((entry) => entry.id)).toEqual([
+      'free',
+      'line',
+      'rect',
+      'ellipse',
+      'arrow',
+    ])
+    expect(MARK_PAINTS.map((entry) => entry.id)).toEqual([
+      'color',
+      'erase',
+      'mosaic',
+      'spread',
+      'mask',
+    ])
     expect(isShapePath('rect')).toBe(true)
     expect(isShapePath('free')).toBe(false)
   })
@@ -111,7 +123,14 @@ describe('marking tools', () => {
     const rect = recorder()
     drawStroke(
       rect.ctx,
-      stroke({ shape: 'rect', points: [{ x: 10, y: 10 }, { x: 60, y: 50 }, { x: 200, y: 200 }] }),
+      stroke({
+        shape: 'rect',
+        points: [
+          { x: 10, y: 10 },
+          { x: 60, y: 50 },
+          { x: 200, y: 200 },
+        ],
+      }),
     )
     expect(rect.calls).toContain('rect')
     expect(rect.calls.filter((call) => call.startsWith('lineTo'))).toHaveLength(0)

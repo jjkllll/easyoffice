@@ -12,7 +12,7 @@
  * exactly the supply-chain hole the local-model page is supposed to avoid.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
@@ -32,6 +32,34 @@ function fail(message) {
 }
 
 const digest = (buffer) => createHash('sha256').update(buffer).digest('hex')
+
+/** Locate the executable inside the unpacked archive (releases may nest a folder). */
+function findBinary(dir, want, depth = 0) {
+  if (depth > 3 || !existsSync(dir)) return null
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name)
+    let isDir = false
+    try {
+      isDir = statSync(full).isDirectory()
+    } catch {
+      isDir = false
+    }
+    if (!isDir && name === want) return full
+  }
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name)
+    let isDir = false
+    try {
+      isDir = statSync(full).isDirectory()
+    } catch {
+      isDir = false
+    }
+    if (!isDir) continue
+    const hit = findBinary(full, want, depth + 1)
+    if (hit) return hit
+  }
+  return null
+}
 
 /** How long a stalled transfer may make no progress before the fetch gives up. */
 const STALL_TIMEOUT_MS = 120_000
@@ -128,6 +156,16 @@ for (const key of wanted) {
     }
   } finally {
     rmSync(archive, { force: true })
+  }
+  if (!existsSync(binary)) {
+    // nested release folder: flatten its contents into the target directory
+    const found = findBinary(target, entry.binary)
+    if (!found) fail(`${key}: ${entry.binary} missing after extraction`)
+    const nested = dirname(found)
+    if (nested !== target) {
+      for (const name of readdirSync(nested)) renameSync(join(nested, name), join(target, name))
+      rmSync(nested, { recursive: true, force: true })
+    }
   }
   if (!existsSync(binary)) fail(`${key}: ${entry.binary} missing after extraction`)
   console.log(`ok   ${key}: ${entry.binary}`)

@@ -56,10 +56,9 @@ built the file.
 2. The hosted Genspark AI provider, its model proxy and the bundled gsk client
    are gone from the shipping product; AI is BYOK only (OpenAI, Anthropic,
    Gemini, DeepSeek, local endpoints, ...). Sign-in UI is retained for the
-   operator own identity
-   backend via EASYOFFICE_AUTH_BASE_URL (when that variable is unset, legacy
-   source code still defaults to the upstream Genspark host; always configure
-   your own backend or leave sign-in unused for a public distribution).
+   operator's own identity backend via EASYOFFICE_AUTH_BASE_URL (defaults to
+   the EasyOffice service host; configure your own backend or leave sign-in
+   unused for a public distribution).
 3. Auto-update is off by default and points at your own feed once
    EASYOFFICE_UPDATE_URL is set.
 4. New Image editor (layers, masks, marking, local AI cutout) and local-model
@@ -69,11 +68,11 @@ built the file.
 5. Editor/AI additions: unified run_command/list_commands coverage, Docs
    table formulas and import formats, Slides structured LLM routing and style
    presets, macro skill parameters, crash recovery, session restore, autosave.
-6. Unused upstream README translations and screenshots were removed; a few
-   legacy source strings and the `@genspark/cli` dependency remain for
-   compatibility. `@genspark/cli` is NOT packaged in releases and must not be
-   advertised; the root README is the source of truth for EasyOffice's
-   BYOK-only behaviour.
+6. Unused upstream README translations and screenshots were removed; brand
+   strings and code identifiers were switched to EasyOffice. Legacy `gsk`
+   compatibility paths remain internal only; `@genspark/cli` is NOT a
+   dependency of this repository and is NOT packaged in releases. The root
+   README is the source of truth for EasyOffice's BYOK-only behaviour.
 7. The installer now ships the license/notice files under `resources/licenses/`,
    and the generated third-party notices include WordNet, Lobe Icons, libeot
    and U-2-Net.

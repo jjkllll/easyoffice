@@ -1,0 +1,19 @@
+{
+  "//": "Shared CUDA 12 runtime libraries for the optional CUDA llama.cpp / sd-server packages. Digests come from the GitHub release asset metadata; the in-app downloader verifies them before unpacking into <userData>/cuda/<platform>.",
+  "platforms": {
+    "linux-x64": {
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13171/cudart-llama-b13171-bin-ubuntu-cuda-12.8-x64.tar.gz",
+      "sha256": "ae71fc04fd352174d58f64280ffec8fef0b082e78abab54cf32b711581878699",
+      "archive": "tar.gz",
+      "sizeBytes": 594373580,
+      "minCuda": "12.8"
+    },
+    "win32-x64": {
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13171/cudart-llama-bin-win-cuda-12.4-x64.zip",
+      "sha256": "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6",
+      "archive": "zip",
+      "sizeBytes": 391443627,
+      "minCuda": "12.4"
+    }
+  }
+}

@@ -829,11 +829,216 @@ td.empty {
   }
 }
 
-.lm-card { margin-bottom: 16px; }
-.lm-model { border-top: 1px solid var(--line, #ddd); padding: 12px 0; }
-.lm-model-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.lm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
-.lm-grid-urls { margin-top: 8px; }
-.lm-field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #555; }
-.lm-field input { width: 100%; box-sizing: border-box; }
-.lm-file { margin-top: 8px; padding: 8px; border-radius: 6px; background: rgba(127,127,127,0.06); }
+.lm-card {
+  margin-bottom: 16px;
+}
+.lm-model {
+  border-top: 1px solid var(--line, #ddd);
+  padding: 12px 0;
+}
+.lm-model-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.lm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+.lm-grid-urls {
+  margin-top: 8px;
+}
+.lm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: #555;
+}
+.lm-field input {
+  width: 100%;
+  box-sizing: border-box;
+}
+.lm-file {
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 6px;
+  background: rgba(127, 127, 127, 0.06);
+}
+.lm-runtimes-json {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+.hm-row {
+  border-top: 1px solid var(--line, #ddd);
+  padding: 12px 0;
+}
+.hm-row:first-child {
+  border-top: 0;
+}
+.hm-grid {
+  display: grid;
+  grid-template-columns: minmax(160px, 240px) 1fr auto;
+  gap: 8px;
+  align-items: end;
+}
+.hm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: #555;
+}
+.hm-field input {
+  width: 100%;
+  box-sizing: border-box;
+}
+@media (max-width: 720px) {
+  .hm-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.auto-runs {
+  margin-top: 16px;
+}
+.auto-runs h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: #475569;
+}
+.auto-run {
+  border: 1px solid var(--line, #ddd);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+.auto-run-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.auto-run-msg {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+.auto-provider {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 6px 0;
+  border-top: 1px dashed var(--line, #ddd);
+  font-size: 12px;
+}
+.auto-provider-name {
+  font-weight: 600;
+}
+.auto-models {
+  flex-basis: 100%;
+  color: #475569;
+  word-break: break-word;
+}
+.auto-reason {
+  flex-basis: 100%;
+}
+
+.apim-provider {
+  border-top: 1px solid var(--line, #ddd);
+  padding: 10px 0;
+}
+.apim-provider:first-child {
+  border-top: 0;
+}
+.apim-provider-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.apim-provider-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.apim-provider-row input {
+  flex: 1;
+}
+.apim-model-row {
+  border-top: 1px solid var(--line, #ddd);
+  padding: 12px 0;
+}
+.apim-image-endpoint {
+  margin: 10px 0;
+  padding: 10px;
+  border: 1px solid var(--line, #ddd);
+  border-radius: 8px;
+}
+.apim-image-endpoint h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.apim-model-row:first-child {
+  border-top: 0;
+}
+.apim-model-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.apim-model-head strong {
+  margin-right: auto;
+}
+.apim-price-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+.apim-price {
+  width: 100%;
+  box-sizing: border-box;
+}
+.apim-headers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+.apim-header-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.apim-header-row input {
+  flex: 1;
+  min-width: 0;
+}
+.apim-template {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  margin-top: 6px;
+}
+.apim-weekdays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 8px 0;
+}
+.apim-window-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}

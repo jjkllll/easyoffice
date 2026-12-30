@@ -35,7 +35,7 @@ describe('defaultAiSettings', () => {
 })
 
 describe('provider model catalog', () => {
-  it("offers the vendor's own DeepSeek ids, not the Genspark pool spelling", () => {
+  it("offers the vendor's own DeepSeek ids, not the EasyOffice pool spelling", () => {
     const deepseek = AI_PROVIDERS.find((provider) => provider.id === 'deepseek')!
 
     expect(deepseek.models).toContain('deepseek-flash')

@@ -16,9 +16,9 @@ walk(join(ROOT, 'packages', 'i18n', 'src'))
 let files = 0, hits = 0
 for (const f of targets) {
   let t; try { t = readFileSync(f, 'utf8') } catch { continue }
-  const n = (t.match(/Genspark/g) || []).length
+  const n = (t.match(/EasyOffice/g) || []).length
   if (!n) continue
-  writeFileSync(f, t.replace(/Genspark/g, 'EasyOffice'), 'utf8')
+  writeFileSync(f, t.replace(/EasyOffice/g, 'EasyOffice'), 'utf8')
   files++; hits += n
 }
 console.log(JSON.stringify({ files, hits }))
