@@ -135,6 +135,7 @@ export function AiComposer({
   /** idle -> listening (capture running) -> sleeping (mic hot, recognizer idle) */
   const [liveState, setLiveState] = useState<'idle' | 'listening' | 'sleeping'>('idle')
   const sessionRef = useRef<string | null>(null)
+  const sessionBridgeRef = useRef<AiComposerVoiceStream | null>(null)
   const liveStateRef = useRef<'idle' | 'listening' | 'sleeping'>('idle')
   const wakingRef = useRef(false)
   /** last time a chunk carried speech-level audio (idle sleep timer) */
@@ -176,6 +177,7 @@ export function AiComposer({
       return null
     }
     sessionRef.current = started.sessionId
+    sessionBridgeRef.current = bridge
     spokeRef.current = false
     committedRef.current = false
     lastSpeechAt.current = Date.now()
@@ -237,6 +239,7 @@ export function AiComposer({
           autoStartSuppressedRef.current = true
           setLive('idle')
           sessionRef.current = null
+          sessionBridgeRef.current = null
           return
         }
         if (update.text) setPartial(update.text)
@@ -250,12 +253,45 @@ export function AiComposer({
           autoStartSuppressedRef.current = true
           live.stop()
           sessionRef.current = null
+          sessionBridgeRef.current = null
           setLive('idle')
           void voiceRef.current?.stream?.stop(current)
         }
       })
       .catch(() => {})
   })
+
+  // Keep the microphone tied to the current voice capability. Disabling voice
+  // input (or switching between streaming and whole-take engines) must release
+  // the live capture and cancel the recognizer session, not merely stop
+  // consuming its chunks: otherwise the mic stays hot and a re-enabled voice
+  // bridge can resume the old session.
+  const liveApiRef = useRef(live)
+  liveApiRef.current = live
+  const recorderApiRef = useRef(recorder)
+  recorderApiRef.current = recorder
+  const voiceKind: 'none' | 'stream' | 'whole' = !voice
+    ? 'none'
+    : voice.stream
+      ? 'stream'
+      : 'whole'
+  const lastVoiceKindRef = useRef(voiceKind)
+  useEffect(() => {
+    if (lastVoiceKindRef.current === voiceKind) return
+    lastVoiceKindRef.current = voiceKind
+    if (liveApiRef.current.capturing) liveApiRef.current.cancel()
+    if (recorderApiRef.current.recording) recorderApiRef.current.cancel()
+    const sessionId = sessionRef.current
+    if (sessionId) {
+      ;(sessionBridgeRef.current ?? voiceRef.current?.stream)?.cancel(sessionId)
+      sessionRef.current = null
+    }
+    sessionBridgeRef.current = null
+    setPartial('')
+    setVoiceError(null)
+    setVoiceBusy(false)
+    setLive('idle')
+  }, [voiceKind])
 
   const handleMic = async () => {
     if (!voice) return
@@ -272,6 +308,7 @@ export function AiComposer({
         try {
           if (sessionId) {
             const result = await bridge.stop(sessionId)
+            sessionBridgeRef.current = null
             if (result.ok) {
               if (result.text) {
                 committedRef.current = true
@@ -356,7 +393,7 @@ export function AiComposer({
   useEffect(() => {
     return () => {
       const sessionId = sessionRef.current
-      if (sessionId) voiceRef.current?.stream?.cancel(sessionId)
+      if (sessionId) (sessionBridgeRef.current ?? voiceRef.current?.stream)?.cancel(sessionId)
     }
   }, [])
 
@@ -414,6 +451,7 @@ export function AiComposer({
               live.cancel()
               const sessionId = sessionRef.current
               sessionRef.current = null
+              sessionBridgeRef.current = null
               if (sessionId) voice?.stream?.cancel(sessionId)
               setPartial('')
             } else {

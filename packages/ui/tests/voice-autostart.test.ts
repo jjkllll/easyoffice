@@ -193,4 +193,38 @@ describe('AiComposer voice auto-start', () => {
     })
     expect(stream.start).toHaveBeenCalledTimes(1)
   })
+
+  it('releases the microphone and cancels the recognizer session when voice is turned off', async () => {
+    const { stream, textarea } = renderComposer()
+    await act(async () => {
+      textarea.focus()
+      await tick()
+      await tick()
+    })
+    expect(stream.start).toHaveBeenCalledTimes(1)
+    expect(getUserMedia).toHaveBeenCalledTimes(1)
+
+    act(() =>
+      root.render(
+        createElement(AiComposer, {
+          value: '',
+          busy: false,
+          placeholder: '',
+          hintIdle: '',
+          hintBusy: '',
+          sendLabel: 'send',
+          stopLabel: 'stop',
+          onChange: () => {},
+          onSend: () => {},
+          onStop: () => {},
+        }),
+      ),
+    )
+    await act(async () => {
+      await tick()
+    })
+    expect(stream.cancel).toHaveBeenCalledWith('s1')
+    expect(trackStops).toBe(1)
+    expect(host.querySelector('.ai-voice-btn')).toBeNull()
+  })
 })
