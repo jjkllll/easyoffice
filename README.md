@@ -41,9 +41,8 @@ EasyOffice starts from the GenOffice codebase and keeps its core architecture �
 
 ### 2. Bring-your-own-key AI
 
-- The hosted Genspark AI provider, its model proxy and the bundled `gsk` client were removed from the shipping product.
 - AI is **BYOK only**: configure Claude, OpenAI, Gemini, DeepSeek, other commercial providers or any OpenAI-compatible endpoint in **Settings → AI**; web search has a keyless default (Parallel Search MCP).
-- Sign-in UI is retained only for an operator-provided identity backend set by `EASYOFFICE_AUTH_BASE_URL`.
+- Optional sign-in uses an operator-provided identity backend set by `EASYOFFICE_AUTH_BASE_URL`.
 - Auto-update is compiled in but **off** until a build is given `EASYOFFICE_UPDATE_URL`; see [docs/updates.md](docs/updates.md).
 
 ### 3. Local model management and decision routing (new)
@@ -89,7 +88,7 @@ EasyOffice starts from the GenOffice codebase and keeps its core architecture �
 - **Deterministic output per editor:** Sheets writes an **Action items** worksheet (native Excel table; columns 序号 / 行动项 / 负责人 / 截止时间 / 优先级 / 讲话人 / 状态 / 来源片段与时间) and creates a new minutes `.docx`. Docs inserts the minutes (headings, lists and the action-item table) directly into the **currently open document**, preserving existing content. The LLM only extracts JSON; the app itself builds the tables, worksheets and documents.
 - **Speaker labels and voice records:** speakers without a stated name are labelled 讲话人1/2/3; a name explicitly given in the transcript (introduction or direct address) is used and listed in `speakers`. For each named speaker the app saves a 16-bit mono WAV sample of the transcript segment containing that name under `userData/voice-records/<name>/` (new IPC in both Sheets and Docs); Docs also stars the file into the knowledge-base corpus. There is no dedicated diarization model: attribution is inferred from the transcript and the clip is the segment where the name occurs.
 - **Scanned PDF output follows the editor:** the local OCR pipeline now rebuilds the target format per app — Docs imports a PDF through local `pdf2docx` with platform OCR to `.docx`, Sheets converts it to `.xlsx`, and the Slides Open dialog accepts PDF and converts it to an editable `.pptx` with OCR enabled (using a conversion hook provided by the shell).
-- **LLM backend:** meeting extraction calls the configured LLM API through the existing `aiChat` one-shot path (BYOK or a local OpenAI-compatible endpoint); image, chart and handwriting recognition falls back to the multimodal chat model already attached in the conversation. No Genspark dependency, and no new OCR, ASR or multimodal model was added.
+- **LLM backend:** meeting extraction calls the configured LLM API through the existing `aiChat` one-shot path (BYOK or a local OpenAI-compatible endpoint); image, chart and handwriting recognition falls back to the multimodal chat model already attached in the conversation. No new OCR, ASR or multimodal model was added.
 
 ### 8. Home AI Assistant (new)
 

@@ -41,9 +41,8 @@ EasyOffice 基于 GenOffice 代码库，沿用其核心架构 —— Electron、
 
 ### 2. 仅 BYOK 的 AI
 
-- 移除了托管 Genspark AI 服务商、其模型代理和内置的 `gsk` 客户端。
 - AI 仅支持**自带密钥（BYOK）**：在 **设置 → AI** 中配置 Claude、OpenAI、Gemini、DeepSeek 等商业服务商、任意 OpenAI 兼容接口或本地服务；网页搜索默认使用免密钥的 Parallel Search MCP。
-- 登录界面仅保留给运营方自己的身份后端（通过 `EASYOFFICE_AUTH_BASE_URL` 配置）。
+- 可选登录使用运营方自己的身份后端（通过 `EASYOFFICE_AUTH_BASE_URL` 配置）。
 - 自动更新已编译进程序但默认**关闭**，只有构建时设置 `EASYOFFICE_UPDATE_URL` 才启用；见 [docs/updates.md](docs/updates.md)。
 
 ### 3. 本地模型管理与决策路由（新增）
@@ -89,7 +88,7 @@ EasyOffice 基于 GenOffice 代码库，沿用其核心架构 —— Electron、
 - **按编辑器确定性落盘：** Sheets 写入「行动项」工作表（原生 Excel 表格，列为序号 / 行动项 / 负责人 / 截止时间 / 优先级 / 讲话人 / 状态 / 来源片段与时间）并生成新的纪要 `.docx`。Docs 将纪要（标题、列表与行动项表格）直接插入**当前打开的文档**末尾，保留已有内容。LLM 只负责提取 JSON，表格、工作表与文档均由应用自身构建。
 - **讲话人标签与声音记录：** 未说明姓名的讲话人默认记为 讲话人1/2/3；转写稿中明确给出的姓名（自我介绍、被称呼等）会直接使用并列入 `speakers`。对每个命名讲话人，应用会把包含该姓名的转写片段保存为 16 位单声道 WAV，存放到 `userData/voice-records/<姓名>/`（Sheets 与 Docs 均新增 IPC）；Docs 还会把该文件加入知识库星标语料。当前没有专门的说话人分离模型：归属由 LLM 根据转写稿推断，样本是姓名出现的片段。
 - **扫描 PDF 按界面输出对应格式：** 本地 OCR 管线按应用重建目标格式 —— Docs 通过本地 `pdf2docx` 加平台 OCR 导入为 `.docx`，Sheets 转为 `.xlsx`，Slides 的打开对话框接受 PDF 并转为带 OCR 的可编辑 `.pptx`（由 Shell 提供转换钩子）。
-- **LLM 后端：** 会议提取通过现有 `aiChat` 单次调用接口使用已配置的 LLM API（BYOK 或本地 OpenAI 兼容端点）；图片、图表、手写识别回退到对话中已附加的多模态聊天模型。无 Genspark 依赖，也未新增 OCR、ASR 或多模态模型。
+- **LLM 后端：** 会议提取通过现有 `aiChat` 单次调用接口使用已配置的 LLM API（BYOK 或本地 OpenAI 兼容端点）；图片、图表、手写识别回退到对话中已附加的多模态聊天模型。也未新增 OCR、ASR 或多模态模型。
 
 ### 8. 主页 AI 助手（新增）
 
