@@ -44,9 +44,22 @@ interface OfflineRecognizerLike {
   decode(stream: OfflineStreamLike): void
   getResult(stream: OfflineStreamLike): { text?: string }
 }
+interface VadLike {
+  acceptWaveform(samples: Float32Array): void
+  isDetected(): boolean
+}
+interface SpeakerStreamLike {
+  acceptWaveform(input: { samples: Float32Array; sampleRate: number }): void
+}
+interface SpeakerEmbeddingExtractorLike {
+  createStream(): SpeakerStreamLike
+  compute(stream: SpeakerStreamLike): Float32Array
+}
 interface SherpaAddon {
   OnlineRecognizer: new (config: unknown) => OnlineRecognizerLike
   OfflineRecognizer: new (config: unknown) => OfflineRecognizerLike
+  Vad: new (config: unknown, bufferSeconds: number) => VadLike
+  SpeakerEmbeddingExtractor: new (config: unknown) => SpeakerEmbeddingExtractorLike
 }
 
 export const VOICE_TAIL_PADDING_SEC = TAIL_PADDING_SEC

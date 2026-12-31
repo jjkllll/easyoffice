@@ -27,6 +27,7 @@ import { writeJsonAtomic } from '@easyoffice/electron-utils'
 import {
   defaultAiSettings,
   getProviderAdapter,
+  hasSpeechEnergy,
   resolveAiSettings,
   pcmToWav,
   pruneVoiceModelTree,
@@ -46,6 +47,13 @@ import {
 import { gskTranscribe } from '@easyoffice/ai-search'
 import { preloadLocalEngine, transcribeLocally, VoiceEngineError } from './voice-engine'
 import { LocalStreamingSession } from './streaming-session'
+import {
+  addVoiceprintSample,
+  clearVoiceprintProfile,
+  gateTakePcm,
+  resolvePreprocessPaths,
+  voiceprintStatus,
+} from './voice-preprocess'
 import { downloadResumable } from './resumable-download'
 import { extractTarBz2 } from './archive-extract'
 import { lastProbe, resolveVoiceRoute, routeUrl } from './voice-mirror'
@@ -64,6 +72,7 @@ const MAX_WALK_DEPTH = 3
 
 const settingsPath = (): string => join(app.getPath('userData'), 'ai-settings.json')
 const modelRoot = (): string => join(app.getPath('userData'), 'voice-models')
+const voiceprintFile = (): string => join(app.getPath('userData'), 'voiceprint.json')
 const downloadRoot = (): string => join(modelRoot(), '.downloads')
 const modelDir = (id: string): string => join(modelRoot(), id)
 /** Read-only speech model shipped with the installer (docs/bundled-models-design.md). */
@@ -537,18 +546,36 @@ async function runTranscribe(payload: unknown): Promise<VoiceTranscribeResult> {
   const rate = Number(record.sampleRate)
   const sampleRate =
     Number.isFinite(rate) && rate >= 8000 && rate <= 48000 ? Math.round(rate) : 16_000
-  const bytes = Buffer.from(pcmToWav(pcm, sampleRate))
   // the pane sends its unsaved draft so Test exercises what the user sees
   const draft = record.settings === undefined ? null : sanitizeAiSettings(record.settings)
   const settings: AiSettings = draft ?? readSettings()
   const voice = settings.voice
   if (!voice) return { ok: false, code: 'not-configured', error: 'voice settings missing' }
+  let filteredPcm = pcm
+  if (sampleRate === 16_000 && (voice.engine === 'local' || voice.input.speakerGate)) {
+    try {
+      filteredPcm = gateTakePcm({
+        settings: voice.input,
+        bundledRoot: bundledModelRoot(),
+        userRoot: modelRoot(),
+        profileFile: voiceprintFile(),
+        pcm,
+        sampleRate,
+      })
+    } catch {
+      filteredPcm = pcm
+    }
+    if (filteredPcm !== pcm && !hasSpeechEnergy(filteredPcm, sampleRate)) {
+      return { ok: false, code: 'no-speech', error: 'no speech detected' }
+    }
+  }
+  const bytes = Buffer.from(pcmToWav(filteredPcm, sampleRate))
   const started = Date.now()
 
   if (voice.engine === 'local') {
     try {
       const { text, via } = await transcribeLocally(
-        pcm,
+        filteredPcm,
         sampleRate,
         settings,
         modelRoot(),
@@ -710,7 +737,12 @@ export function registerVoiceIpc(): void {
           timer.unref?.()
           return timer
         }
-        const session = LocalStreamingSession.start(settings, modelRoot(), bundledModelRoot())
+        const session = LocalStreamingSession.start(
+          settings,
+          modelRoot(),
+          bundledModelRoot(),
+          voiceprintFile(),
+        )
         streams.set(sessionId, { session, timer: arm() })
         return { ok: true, sessionId }
       } catch (err) {
@@ -786,6 +818,37 @@ export function registerVoiceIpc(): void {
     clearTimeout(entry.timer)
     entry.session.dispose()
     streams.delete(sessionId)
+  })
+
+  ipcMain.handle(HOME_CHANNELS.voiceprintStatus, () =>
+    voiceprintStatus(bundledModelRoot(), modelRoot(), voiceprintFile()),
+  )
+
+  ipcMain.handle(HOME_CHANNELS.voiceprintAdd, (_event, pcmInput: unknown, sampleRate: unknown) => {
+    const pcm = toSamples(pcmInput)
+    if (!pcm || pcm.length === 0) return { ok: false, error: 'no audio received' }
+    const rate = Number(sampleRate)
+    const rateSafe =
+      Number.isFinite(rate) && rate >= 8000 && rate <= 48000 ? Math.round(rate) : 16_000
+    const paths = resolvePreprocessPaths(bundledModelRoot(), modelRoot())
+    if (!paths.speakerModel) return { ok: false, error: 'voiceprint model is not installed' }
+    const added = addVoiceprintSample({
+      profileFile: voiceprintFile(),
+      speakerModel: paths.speakerModel,
+      pcm,
+      sampleRate: rateSafe,
+    })
+    return added.ok
+      ? {
+          ok: true,
+          status: voiceprintStatus(bundledModelRoot(), modelRoot(), voiceprintFile()),
+        }
+      : added
+  })
+
+  ipcMain.handle(HOME_CHANNELS.voiceprintClear, () => {
+    clearVoiceprintProfile(voiceprintFile())
+    return voiceprintStatus(bundledModelRoot(), modelRoot(), voiceprintFile())
   })
 
   // Settings › Voice input: warm the recognizer after launch when asked, so the

@@ -77,6 +77,8 @@ import type {
   VoiceStreamPushResult,
   VoiceStreamStartResult,
   VoiceStreamStopResult,
+  VoiceprintAddResult,
+  VoiceprintStatus,
   VoiceModelState,
   VoiceProgress,
   VoiceTranscribeResult,
@@ -987,6 +989,19 @@ const homeApi: HomeApi = {
   },
   async voiceStreamCancel(sessionId) {
     await ipcRenderer.invoke(HOME_CHANNELS.voiceStreamCancel, sessionId)
+  },
+  async voiceprintStatus() {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.voiceprintStatus)) as VoiceprintStatus
+  },
+  async voiceprintAdd(pcm, sampleRate) {
+    return (await ipcRenderer.invoke(
+      HOME_CHANNELS.voiceprintAdd,
+      pcm,
+      sampleRate,
+    )) as VoiceprintAddResult
+  },
+  async voiceprintClear() {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.voiceprintClear)) as VoiceprintStatus
   },
   async getAiSettings() {
     return (await ipcRenderer.invoke('ai:get-settings')) as AiSettings

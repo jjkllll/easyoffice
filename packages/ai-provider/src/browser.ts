@@ -89,6 +89,7 @@ export type {
   AiVoiceLocalSettings,
   AiVoiceMode,
   AiVoiceRuntime,
+  AiVoiceSpeakerMode,
   AiVoiceSettings,
   VoiceModelFamily,
   VoiceModelMeta,

@@ -393,7 +393,9 @@ export function AiComposer({
           setVoiceError(
             result.code === 'not-configured'
               ? voice.labels.setupNeeded
-              : result.error || voice.labels.failed,
+              : result.code === 'no-speech'
+                ? voice.labels.noSpeech
+                : result.error || voice.labels.failed,
           )
         }
       } catch (err) {

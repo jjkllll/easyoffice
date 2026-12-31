@@ -110,6 +110,14 @@ describe('AiComposer voice auto-start', () => {
     })
     expect(stream.start).toHaveBeenCalledTimes(1)
     expect(getUserMedia).toHaveBeenCalledTimes(1)
+    expect(getUserMedia).toHaveBeenCalledWith({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: false,
+        channelCount: 1,
+      },
+    })
     expect(mic.getAttribute('aria-pressed')).toBe('true')
 
     await act(async () => {

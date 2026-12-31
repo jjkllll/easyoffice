@@ -72,7 +72,12 @@ export function useLiveCapture(onChunk: (pcm: Float32Array) => void): {
     let stream: MediaStream
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: false,
+          channelCount: 1,
+        },
       })
     } catch {
       return false

@@ -41,7 +41,12 @@ export function useVoiceRecorder(): {
     release()
     try {
       const request = navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: false,
+          channelCount: 1,
+        },
       })
       // race the device open against a stall: a prompt nobody answers must not
       // leave the composer waiting forever

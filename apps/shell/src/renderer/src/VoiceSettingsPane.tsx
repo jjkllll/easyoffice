@@ -13,7 +13,7 @@ import {
 } from '@easyoffice/ai-provider/browser'
 import type { VoiceTranscribeResult } from '@easyoffice/ai-provider/browser'
 import { hasSpeechEnergy } from '@easyoffice/ai-provider/browser'
-import type { VoiceCatalogSnapshot } from '../../shared/home-api'
+import type { VoiceCatalogSnapshot, VoiceprintStatus } from '../../shared/home-api'
 import { useVoiceRecorder } from '@easyoffice/ui'
 import { useI18n } from './locale'
 import { voiceLabels } from './voice-labels'
@@ -59,6 +59,9 @@ export function VoiceSettingsPane(): React.JSX.Element {
   const [test, setTest] = useState<VoiceTranscribeResult | null>(null)
   const recorder = useVoiceRecorder()
   const [testError, setTestError] = useState<string | null>(null)
+  const [voiceprint, setVoiceprint] = useState<VoiceprintStatus | null>(null)
+  const [enrolling, setEnrolling] = useState(false)
+  const [enrollError, setEnrollError] = useState<string | null>(null)
   /** catalog state: the detected route plus which models are installed */
   const [catalog, setCatalog] = useState<VoiceCatalogSnapshot | null>(null)
   const dirtyRef = useRef(dirty)
@@ -77,6 +80,14 @@ export function VoiceSettingsPane(): React.JSX.Element {
     void window.aiOffice.getVoiceCatalog?.().then((snapshot) => {
       if (alive) setCatalog(snapshot)
     })
+    const statusPromise = window.aiOffice.voiceprintStatus?.()
+    if (statusPromise) {
+      void statusPromise
+        .then((status) => {
+        if (alive) setVoiceprint(status)
+        })
+        .catch(() => {})
+    }
     // another window saved AI settings: follow while this form is clean
     const off = window.aiOffice.onAiSettingsChanged?.(() => {
       if (!dirtyRef.current) load()
@@ -157,6 +168,73 @@ export function VoiceSettingsPane(): React.JSX.Element {
     cloud: labels.engineCloud,
     local: labels.engineLocal,
   }
+
+  const gateLabels =
+    lang === 'zh' || lang === 'zh-TW'
+      ? {
+          title: '只识别我的声音',
+          desc: '开启后会过滤他人说话和视频声音；需要先录入本人声纹样本。语音处理与声纹都只保存在本机。',
+          toggle: '目标说话人门控',
+          mode: '匹配严格度',
+          strict: '严格（只接受高置信度本人）',
+          loose: '宽松（安静环境更少误拒）',
+          modelMissing: '本机缺少声纹模型，请重新安装应用或导入模型',
+          notEnrolled: '尚未录入声纹',
+          enrolled: (count: number) => `已录入 ${count} 段声纹样本`,
+          enroll: '录入声纹（5 秒）',
+          enrolling: '正在录入…',
+          clear: '清除声纹',
+        }
+      : {
+          title: 'Only recognise my voice',
+          desc: 'Filters other speakers and video audio; enrol your voice first. Audio and voiceprints stay on this device.',
+          toggle: 'Target speaker gate',
+          mode: 'Matching strictness',
+          strict: 'Strict (only high-confidence me)',
+          loose: 'Loose (fewer false rejects in quiet rooms)',
+          modelMissing: 'The local voiceprint model is missing; reinstall the app or add the model.',
+          notEnrolled: 'No voiceprint enrolled yet',
+          enrolled: (count: number) => `${count} voiceprint sample(s) enrolled`,
+          enroll: 'Enrol voice (5 seconds)',
+          enrolling: 'Enrolling…',
+          clear: 'Clear voiceprint',
+        }
+
+  const enrollVoiceprint = async () => {
+    setEnrollError(null)
+    if (!(await recorder.start())) {
+      setEnrollError(labels.micDenied)
+      return
+    }
+    setEnrolling(true)
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 5000))
+      const take = await recorder.stop()
+      if (!take) {
+        setEnrollError(labels.testFail)
+        return
+      }
+      if (!hasSpeechEnergy(take.pcm, take.sampleRate)) {
+        setEnrollError(labels.noSpeech)
+        return
+      }
+      const result = await window.aiOffice.voiceprintAdd(take.pcm, take.sampleRate)
+      if (result.ok) setVoiceprint(result.status)
+      else setEnrollError(result.error)
+    } catch (err) {
+      setEnrollError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setEnrolling(false)
+    }
+  }
+  const clearVoiceprint = async () => {
+    setEnrollError(null)
+    try {
+      setVoiceprint(await window.aiOffice.voiceprintClear())
+    } catch (err) {
+      setEnrollError(err instanceof Error ? err.message : String(err))
+    }
+  }
   const modeLabel: Record<AiVoiceMode, string> = {
     streaming: labels.modeStreaming,
     whole: labels.modeWhole,
@@ -195,7 +273,7 @@ export function VoiceSettingsPane(): React.JSX.Element {
     <div className="set-voice-test">
       <button
         className="set-btn"
-        disabled={testing || (voice.engine === 'local' && !localReady)}
+        disabled={testing || enrolling || (voice.engine === 'local' && !localReady)}
         onClick={() => void runTest()}
       >
         {testing ? labels.testing : labels.test}
@@ -210,7 +288,11 @@ export function VoiceSettingsPane(): React.JSX.Element {
       )}
       {test && !test.ok && (
         <span className="set-ai-status err">
-          {test.code === 'not-configured' ? labels.testFail : test.error}
+          {test.code === 'not-configured'
+            ? labels.testFail
+            : test.code === 'no-speech'
+              ? labels.noSpeech
+              : test.error}
         </span>
       )}
       {testError && <span className="set-ai-status err">{testError}</span>}
@@ -507,6 +589,71 @@ export function VoiceSettingsPane(): React.JSX.Element {
             onClick={() => patchInput({ autoCommit: !voice.input.autoCommit })}
           />
         </div>
+        <section>
+          <h4 className="set-voice-head">{gateLabels.title}</h4>
+          <div className="set-field">
+            <div className="set-field-text">
+              <div className="set-field-stack">
+                <div className="set-field-label">{gateLabels.toggle}</div>
+                <div className="set-field-desc">{gateLabels.desc}</div>
+              </div>
+            </div>
+            <button
+              className="set-switch"
+              role="switch"
+              aria-checked={voice.input.speakerGate}
+              aria-label={gateLabels.toggle}
+              disabled={!voiceprint?.modelAvailable || enrolling}
+              onClick={() => patchInput({ speakerGate: !voice.input.speakerGate })}
+            />
+          </div>
+          <div className="set-field">
+            <div className="set-field-text">
+              <div className="set-field-label">{gateLabels.mode}</div>
+            </div>
+            <Dropdown
+              className="set-dd"
+              value={voice.input.speakerGateMode}
+              ariaLabel={gateLabels.mode}
+              options={[
+                { value: 'strict', label: gateLabels.strict },
+                { value: 'loose', label: gateLabels.loose },
+              ]}
+              onPick={(value) =>
+                patchInput({ speakerGateMode: value as AiVoiceSettings['input']['speakerGateMode'] })
+              }
+            />
+          </div>
+          <div className="set-field">
+            <div className="set-field-text">
+              <div className="set-field-label">
+                {voiceprint?.enrolled
+                  ? gateLabels.enrolled(voiceprint.samples)
+                  : gateLabels.notEnrolled}
+              </div>
+              <div className="set-field-desc">
+                {voiceprint?.modelAvailable ? gateLabels.desc : gateLabels.modelMissing}
+              </div>
+            </div>
+            <div className="set-voice-pick">
+              <button
+                className="set-btn"
+                disabled={enrolling || testing || !voiceprint?.modelAvailable}
+                onClick={() => void enrollVoiceprint()}
+              >
+                {enrolling ? gateLabels.enrolling : gateLabels.enroll}
+              </button>
+              <button
+                className="set-btn"
+                disabled={enrolling || testing || !voiceprint?.enrolled}
+                onClick={() => void clearVoiceprint()}
+              >
+                {gateLabels.clear}
+              </button>
+            </div>
+          </div>
+          {enrollError && <span className="set-ai-status err">{enrollError}</span>}
+        </section>
         <div className="set-field-desc set-ai-note">{labels.inputNotice}</div>
       </section>
     </>

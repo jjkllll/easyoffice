@@ -349,6 +349,17 @@ export type VoiceProgress =
   | { modelId: string; phase: 'cancelled' }
   | { modelId: string; phase: 'error'; error: string }
 
+export interface VoiceprintStatus {
+  modelAvailable: boolean
+  vadAvailable: boolean
+  enrolled: boolean
+  samples: number
+}
+
+export type VoiceprintAddResult =
+  | { ok: true; status: VoiceprintStatus }
+  | { ok: false; error: string }
+
 export type {
   VoiceStreamPushResult,
   VoiceStreamStartResult,
@@ -1221,6 +1232,10 @@ export interface HomeApi {
   /** flush the last sentence and close the session */
   voiceStreamStop(sessionId: string): Promise<VoiceStreamStopResult>
   voiceStreamCancel(sessionId: string): Promise<void>
+  /** local target-speaker gate: read enrollment state, add one voice sample, or clear it */
+  voiceprintStatus(): Promise<VoiceprintStatus>
+  voiceprintAdd(pcm: Float32Array, sampleRate: number): Promise<VoiceprintAddResult>
+  voiceprintClear(): Promise<VoiceprintStatus>
   /** download / extract progress for every open settings window */
   onVoiceProgress(handler: (progress: VoiceProgress) => void): () => void
   /** credential check for a (possibly unsaved) media provider; easyoffice reports the gsk login state */
@@ -1503,6 +1518,9 @@ export const HOME_CHANNELS = {
   voiceStreamPush: 'home:voice-stream-push',
   voiceStreamStop: 'home:voice-stream-stop',
   voiceStreamCancel: 'home:voice-stream-cancel',
+  voiceprintStatus: 'home:voiceprint-status',
+  voiceprintAdd: 'home:voiceprint-add',
+  voiceprintClear: 'home:voiceprint-clear',
   getDefaultSaveDir: 'home:get-default-save-dir',
   getDefaultAppStatus: 'home:get-default-app-status',
   setDefaultApp: 'home:set-default-app',

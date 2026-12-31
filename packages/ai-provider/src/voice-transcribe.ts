@@ -9,7 +9,7 @@ import type { AiSettings } from './types'
  * shows that as a setup hint instead of a generic failure.
  */
 export type VoiceTranscribeErrorCode =
-  'runtime-missing' | 'not-configured' | 'auth' | 'http' | 'network' | 'timeout'
+  'runtime-missing' | 'not-configured' | 'no-speech' | 'auth' | 'http' | 'network' | 'timeout'
 
 export interface VoiceTranscribeAudio {
   /** mono float samples in [-1, 1]; the recorder resamples to 16 kHz */

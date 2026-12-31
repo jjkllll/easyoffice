@@ -19,6 +19,10 @@ export type AiVoiceEngine = (typeof VOICE_ENGINES)[number]
 export const VOICE_MODES = ['streaming', 'whole'] as const
 export type AiVoiceMode = (typeof VOICE_MODES)[number]
 
+/** How strictly the local target-speaker gate compares a new utterance to the enrolled voiceprint. */
+export const VOICE_SPEAKER_MODES = ['strict', 'loose'] as const
+export type AiVoiceSpeakerMode = (typeof VOICE_SPEAKER_MODES)[number]
+
 /** Where a finished transcript goes: the composer draft, or straight to the model. */
 /** Local runtime: the runtime shipped with the app, or a FunASR service the user runs. */
 export const VOICE_RUNTIMES = ['builtin'] as const
@@ -70,6 +74,10 @@ export interface AiVoiceInputSettings {
   endpointSilenceMs: number
   maxSentenceSec: number
   punctuate: boolean
+  /** only pass utterances that match the locally enrolled target speaker */
+  speakerGate: boolean
+  /** strict rejects uncertain voices; loose is for quiet rooms with occasional false rejects */
+  speakerGateMode: AiVoiceSpeakerMode
 }
 
 export interface AiVoiceSettings {
@@ -309,6 +317,8 @@ export function defaultAiVoiceSettings(): AiVoiceSettings {
       endpointSilenceMs: 1200,
       maxSentenceSec: 20,
       punctuate: true,
+      speakerGate: false,
+      speakerGateMode: 'strict',
     },
   }
 }
@@ -428,6 +438,12 @@ export function normalizeAiVoiceSettings(raw: unknown): AiVoiceSettings {
         base.input.maxSentenceSec,
       ),
       punctuate: typeof input.punctuate === 'boolean' ? input.punctuate : base.input.punctuate,
+      speakerGate: typeof input.speakerGate === 'boolean' ? input.speakerGate : base.input.speakerGate,
+      speakerGateMode: pickEnum(
+        input.speakerGateMode,
+        VOICE_SPEAKER_MODES,
+        base.input.speakerGateMode,
+      ),
     },
   }
 }

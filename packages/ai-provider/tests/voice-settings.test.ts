@@ -144,6 +144,21 @@ describe('voice settings normalization', () => {
     ).toMatchObject({ autoStart: true, continuous: true, idleSleepMin: 0 })
   })
 
+  it('normalizes the target-speaker gate switches', () => {
+    expect(defaultAiVoiceSettings().input.speakerGate).toBe(false)
+    expect(defaultAiVoiceSettings().input.speakerGateMode).toBe('strict')
+    const on = normalizeAiVoiceSettings({
+      input: { speakerGate: true, speakerGateMode: 'loose' },
+    })
+    expect(on.input.speakerGate).toBe(true)
+    expect(on.input.speakerGateMode).toBe('loose')
+    const bad = normalizeAiVoiceSettings({
+      input: { speakerGate: 'yes', speakerGateMode: 'unknown' },
+    })
+    expect(bad.input.speakerGate).toBe(false)
+    expect(bad.input.speakerGateMode).toBe('strict')
+  })
+
   it('keeps the auto-send switch a plain boolean and drops retired fields', () => {
     const on = normalizeAiVoiceSettings({ input: { autoCommit: true, commitAction: 'send' } })
     expect(on.input.autoCommit).toBe(true)
