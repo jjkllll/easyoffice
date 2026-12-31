@@ -31,6 +31,7 @@ import {
 } from './text-effects'
 import { symbolGlyph, symbolPuaChar } from '@easyoffice/docx-engine'
 import { symbolFontCovers } from '../font-check'
+import { toggleFormatMark } from './format-toggle'
 
 /**
  * Custom schema mirroring the docx-engine Block model 1:1.
@@ -61,7 +62,12 @@ export const BoldMark = Mark.create({
     return ['strong', 0]
   },
   addKeyboardShortcuts() {
-    return { 'Mod-b': () => this.editor.commands.toggleMark('bold') }
+    return {
+      'Mod-b': () => {
+        toggleFormatMark(this.editor, 'bold')
+        return true
+      },
+    }
   },
 })
 
@@ -74,7 +80,12 @@ export const ItalicMark = Mark.create({
     return ['em', 0]
   },
   addKeyboardShortcuts() {
-    return { 'Mod-i': () => this.editor.commands.toggleMark('italic') }
+    return {
+      'Mod-i': () => {
+        toggleFormatMark(this.editor, 'italic')
+        return true
+      },
+    }
   },
 })
 
@@ -934,7 +945,8 @@ function tblRunOf(attrs: Record<string, unknown>): TblRunProps | undefined {
  * the off-switch back (false → true), because the inherited weight — paragraph
  * style, table first row, docDefaults — would otherwise paint bold while
  * rawRPr keeps saving the original w:b=0. Save output is unaffected
- * (runFromMarks never reads the Off attrs). */
+ * by false: a retired switch is a display-only marker, while true saves as
+ * the explicit w:b/w:i val=0 the toggle wrote. */
 const FORMAT_OFF_PAIRS = [
   { mark: 'bold', off: 'boldOff' },
   { mark: 'italic', off: 'italicOff' },

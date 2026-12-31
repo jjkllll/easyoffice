@@ -5084,6 +5084,10 @@ function runFromMarks(text: string, marks: PmMark[]): Run {
         run.themeRFonts = JSON.parse(String(mark.attrs.themeRFonts)) as Run['themeRFonts']
       }
       if (mark.attrs?.themeColor) run.themeColor = String(mark.attrs.themeColor)
+      // explicit off written by a style-aware bold/italic toggle (w:b / w:i val=0)
+      // or inherited from an imported run: save it so style bold does not return
+      if (mark.attrs?.boldOff === true && !run.bold) run.bold = false
+      if (mark.attrs?.italicOff === true && !run.italic) run.italic = false
     } else if (mark.type === 'rprChange') {
       run.rPrChange = {
         author: String(mark.attrs?.author ?? ''),

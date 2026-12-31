@@ -20,6 +20,7 @@ import {
 import { textHasCjk } from '../line-metrics'
 import { cachedByDoc } from '../doc-cache'
 import { hasLinks } from '../editor/link-fields'
+import { formatSelectionActive } from '../editor/format-toggle'
 
 /**
  * Snapshot of every editor-state read the ribbon (and its tabs) shows at render
@@ -449,8 +450,8 @@ export function computeFormatState(
     cellWidthPx,
     cellVAlign,
     cellTextDirection,
-    bold: ed.isActive('bold'),
-    italic: ed.isActive('italic'),
+    bold: formatSelectionActive(ed, 'bold', styles, docDefaults),
+    italic: formatSelectionActive(ed, 'italic', styles, docDefaults),
     underline: ed.isActive('underline'),
     strike: ed.isActive('strike'),
     vertAlign: str(textAttrs.vertAlign),

@@ -60,6 +60,7 @@ import {
   insertWordArtAt,
 } from '../components/ribbon-tabs'
 import { paraAttrsOf } from '../components/ribbon-format-state'
+import { toggleFormatMark } from '../editor/format-toggle'
 import { CHART_TYPES, type ChartType } from '../components/chart-types'
 import { MERGE_RULES, PLAIN_RULES, ruleNeedsList, type MergeRule } from '../mail-merge/rules'
 import type { ListDialogKind } from '../components/ListDialogs'
@@ -642,6 +643,13 @@ const toggleMark =
   (mark: 'bold' | 'italic' | 'underline' | 'strike'): Handler =>
   (host) => {
     formatTarget(host)?.chain().focus().toggleMark(mark).run()
+  }
+
+const toggleInlineFormat =
+  (mark: 'bold' | 'italic'): Handler =>
+  (host) => {
+    const target = formatTarget(host)
+    if (target) toggleFormatMark(target, mark)
   }
 
 const toggleVertAlign =
@@ -1614,8 +1622,8 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   'insert-comment': (host) => {
     if (host.editor && host.hasDoc) host.newComment()
   },
-  bold: toggleMark('bold'),
-  italic: toggleMark('italic'),
+  bold: toggleInlineFormat('bold'),
+  italic: toggleInlineFormat('italic'),
   underline: toggleMark('underline'),
   strikethrough: toggleMark('strike'),
   'all-caps': toggleCaps('all'),
@@ -2675,8 +2683,7 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
     if (!editor || !host.hasDoc || !editableOrToast(editor)) return
     const text = String(payload ?? '')
     const split = text.indexOf('|')
-    const [blockText, rowText, colText] =
-      split < 0 ? ['', '', ''] : text.slice(0, split).split(',')
+    const [blockText, rowText, colText] = split < 0 ? ['', '', ''] : text.slice(0, split).split(',')
     const instr = split < 0 ? '' : text.slice(split + 1).trim()
     const block = Number(blockText)
     const row = Number(rowText)

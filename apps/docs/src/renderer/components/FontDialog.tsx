@@ -22,6 +22,7 @@ import {
   underlineDecls,
 } from '../editor/run-typography'
 import { useModalKeys } from './modal-keys'
+import { formatSelectionActive, setFormatMark } from '../editor/format-toggle'
 
 /**
  * Word's Font dialog: the Font tab (faces, style, size, color, effects) and the
@@ -324,11 +325,11 @@ export function FontDialog({
   // system section is the candidates-deduped remainder: no builtin is listed twice
   const systemFontFamilies = systemFamiliesBesidesCandidates(fontFamilies, allSystemFontFamilies)
   const textAttrs = editor.getAttributes('docTextStyle')
-  const initialStyle = editor.isActive('bold')
-    ? editor.isActive('italic')
+  const initialStyle = formatSelectionActive(editor, 'bold')
+    ? formatSelectionActive(editor, 'italic')
       ? 'boldItalic'
       : 'bold'
-    : editor.isActive('italic')
+    : formatSelectionActive(editor, 'italic')
       ? 'italic'
       : 'regular'
 
@@ -425,12 +426,6 @@ export function FontDialog({
       chain = chain.command(({ tr }) =>
         setTextStyleWithScale(tr, ranges, styleAttrs, hasOtf ? otfPatch : undefined),
       )
-    if (touched.has('style')) {
-      const wantBold = style === 'bold' || style === 'boldItalic'
-      const wantItalic = style === 'italic' || style === 'boldItalic'
-      chain = wantBold ? chain.setMark('bold') : chain.unsetMark('bold')
-      chain = wantItalic ? chain.setMark('italic') : chain.unsetMark('italic')
-    }
     if (touched.has('underline') || touched.has('underlineColor'))
       chain = chain.command(({ tr }) =>
         setUnderlineMark(tr, ranges, {
@@ -441,7 +436,15 @@ export function FontDialog({
     if (touched.has('strike')) chain = strike ? chain.setMark('strike') : chain.unsetMark('strike')
     if (touched.has('snapToGrid'))
       chain = chain.command(({ tr }) => setRunSnapToGrid(tr, ranges, snapToGrid))
-    withStepName('font-dialog', () => chain.run())
+    const wantBold = style === 'bold' || style === 'boldItalic'
+    const wantItalic = style === 'italic' || style === 'boldItalic'
+    withStepName('font-dialog', () => {
+      chain.run()
+      if (touched.has('style')) {
+        setFormatMark(editor, 'bold', wantBold)
+        setFormatMark(editor, 'italic', wantItalic)
+      }
+    })
     onClose()
   }
 

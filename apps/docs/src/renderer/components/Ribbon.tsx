@@ -61,6 +61,7 @@ import { isRtlUiLang, setSelectionAlign } from '../editor/direction'
 import { selectedBoxIndex } from '../editor/selected-box'
 import { HORIZONTAL, TEXTBOX_DIRECTIONS } from '../editor/textbox-direction'
 import { setInactiveSelectionShown } from '../editor/inactive-selection'
+import { toggleFormatMark } from '../editor/format-toggle'
 import type { PasteMode } from '../editor/paste-options'
 import { formatNumber } from '../editor/numbering'
 import { getActiveSubEditor } from '../editor/active-editor'
@@ -1077,8 +1078,10 @@ function RibbonInner({
   /** Shape Format text buttons: the sub-editor when inside the text, the whole shape otherwise */
   const shapeTextCommand = {
     toggleMark: (name: 'bold' | 'italic' | 'underline', active: boolean) => {
-      if (sub) chain().toggleMark(name).run()
-      else setShapeText((run) => withRunFlag(run, name, !active))
+      if (sub) {
+        if (name === 'underline') chain().toggleMark(name).run()
+        else toggleFormatMark(sub, name)
+      } else setShapeText((run) => withRunFlag(run, name, !active))
     },
     setColor: (hex: string | null) => {
       if (sub) setTextStyle({ color: hex })
