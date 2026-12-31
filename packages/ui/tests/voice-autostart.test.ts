@@ -11,12 +11,26 @@ class FakeAudioContext {
     return { connect() {}, disconnect() {} }
   }
   createScriptProcessor() {
-    return { connect() {}, disconnect() {}, onaudioprocess: null as unknown }
+    const processor = {
+      connect() {},
+      disconnect() {},
+      onaudioprocess: null as
+        | ((event: { inputBuffer: { getChannelData: (channel: number) => Float32Array } }) => void)
+        | null,
+    }
+    lastProcessor = processor
+    return processor
   }
   close() {
     return Promise.resolve()
   }
 }
+
+let lastProcessor: {
+  onaudioprocess: ((event: {
+    inputBuffer: { getChannelData: (channel: number) => Float32Array }
+  }) => void) | null
+} | null = null
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -30,6 +44,7 @@ describe('AiComposer voice auto-start', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     vi.stubGlobal('AudioContext', FakeAudioContext)
     trackStops = 0
+    lastProcessor = null
     getUserMedia = vi.fn(async () => ({
       getTracks: () => [{ stop: () => { trackStops++ } }],
     }))
@@ -226,5 +241,37 @@ describe('AiComposer voice auto-start', () => {
     expect(stream.cancel).toHaveBeenCalledWith('s1')
     expect(trackStops).toBe(1)
     expect(host.querySelector('.ai-voice-btn')).toBeNull()
+  })
+
+  it('ignores a transcript that arrives from the engine after the user stopped the mic', async () => {
+    const { stream, voice, textarea, mic } = renderComposer()
+    await act(async () => {
+      textarea.focus()
+      await tick()
+      await tick()
+    })
+    let resolvePush!: (value: unknown) => void
+    stream.push.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvePush = resolve
+        }) as never,
+    )
+    await act(async () => {
+      lastProcessor?.onaudioprocess?.({
+        inputBuffer: { getChannelData: () => new Float32Array(4000) },
+      })
+      await tick()
+    })
+    expect(stream.push).toHaveBeenCalledTimes(1)
+
+    act(() => mic.click())
+    await act(async () => {
+      resolvePush({ ok: true, text: '', endpoint: 'late transcript' })
+      await tick()
+      await tick()
+    })
+    expect(voice.onText).not.toHaveBeenCalled()
+    expect(stream.stop).toHaveBeenCalledWith('s1')
   })
 })

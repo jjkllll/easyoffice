@@ -136,6 +136,8 @@ export function AiComposer({
   const [liveState, setLiveState] = useState<'idle' | 'listening' | 'sleeping'>('idle')
   const sessionRef = useRef<string | null>(null)
   const sessionBridgeRef = useRef<AiComposerVoiceStream | null>(null)
+  /** bumped on every stop/cancel/voice-mode change; invalidates a late wake or push */
+  const captureEpochRef = useRef(0)
   const liveStateRef = useRef<'idle' | 'listening' | 'sleeping'>('idle')
   const wakingRef = useRef(false)
   /** last time a chunk carried speech-level audio (idle sleep timer) */
@@ -198,11 +200,19 @@ export function AiComposer({
     if (liveStateRef.current === 'sleeping') {
       if (!hasSpeech || wakingRef.current) return
       wakingRef.current = true
+      const epoch = captureEpochRef.current
       void (async () => {
         try {
           const sessionId = await openSession()
           if (!sessionId) {
             setLive('sleeping')
+            return
+          }
+          if (epoch !== captureEpochRef.current) {
+            ;(sessionBridgeRef.current ?? bridge).cancel(sessionId)
+            sessionRef.current = null
+            sessionBridgeRef.current = null
+            setLive('idle')
             return
           }
           spokeRef.current = true
@@ -222,6 +232,7 @@ export function AiComposer({
       // long silence: drop the recognizer and wait for a voice-level chunk
       bridge.cancel(sessionId)
       sessionRef.current = null
+      sessionBridgeRef.current = null
       setPartial('')
       setLive('sleeping')
       return
@@ -234,6 +245,9 @@ export function AiComposer({
         const current = sessionRef.current
         if (!current) return
         const update = await bridge.push(current, pcm, VOICE_SAMPLE_RATE)
+        // A stop/cancel (or a new take) while the IPC was in flight must win:
+        // its late transcript may not be inserted or auto-sent.
+        if (sessionRef.current !== current) return
         if (!update.ok) {
           setVoiceError(update.error)
           autoStartSuppressedRef.current = true
@@ -251,6 +265,7 @@ export function AiComposer({
         if (!voiceRef.current?.continuous) {
           // one sentence per activation unless continuous listening is on
           autoStartSuppressedRef.current = true
+          captureEpochRef.current++
           live.stop()
           sessionRef.current = null
           sessionBridgeRef.current = null
@@ -279,6 +294,7 @@ export function AiComposer({
   useEffect(() => {
     if (lastVoiceKindRef.current === voiceKind) return
     lastVoiceKindRef.current = voiceKind
+    captureEpochRef.current++
     if (liveApiRef.current.capturing) liveApiRef.current.cancel()
     if (recorderApiRef.current.recording) recorderApiRef.current.cancel()
     const sessionId = sessionRef.current
@@ -299,6 +315,7 @@ export function AiComposer({
       const bridge = voice.stream
       if (live.capturing) {
         autoStartSuppressedRef.current = true
+        captureEpochRef.current++
         // stop capturing, then let the engine flush the last sentence
         live.stop()
         const sessionId = sessionRef.current
@@ -338,6 +355,7 @@ export function AiComposer({
         if (!(await live.start())) {
           bridge.cancel(sessionId)
           sessionRef.current = null
+          sessionBridgeRef.current = null
           setLive('idle')
           setVoiceError(voice.labels.noMic)
         }
@@ -391,9 +409,14 @@ export function AiComposer({
   }
 
   useEffect(() => {
+    const epochRef = captureEpochRef
+    const session = sessionRef
+    const sessionBridge = sessionBridgeRef
+    const voiceSnapshot = voiceRef
     return () => {
-      const sessionId = sessionRef.current
-      if (sessionId) (sessionBridgeRef.current ?? voiceRef.current?.stream)?.cancel(sessionId)
+      epochRef.current++
+      const sessionId = session.current
+      if (sessionId) (sessionBridge.current ?? voiceSnapshot.current?.stream)?.cancel(sessionId)
     }
   }, [])
 
@@ -448,6 +471,7 @@ export function AiComposer({
             e.preventDefault()
             if (live.capturing) {
               autoStartSuppressedRef.current = true
+              captureEpochRef.current++
               live.cancel()
               const sessionId = sessionRef.current
               sessionRef.current = null
