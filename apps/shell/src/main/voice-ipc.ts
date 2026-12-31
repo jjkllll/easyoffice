@@ -22,8 +22,14 @@ import {
 } from 'node:fs'
 import { statfs } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { app, desktopCapturer, dialog, ipcMain, session, shell, webContents } from 'electron'
 import { writeJsonAtomic } from '@easyoffice/electron-utils'
+import {
+  markDisplayMediaHandlerInstalled,
+  setVoiceLoopbackPolicy,
+  voiceLoopbackAllowed,
+} from '@easyoffice/electron-utils/display-media-policy'
 import {
   defaultAiSettings,
   getProviderAdapter,
@@ -73,6 +79,49 @@ const MAX_WALK_DEPTH = 3
 const settingsPath = (): string => join(app.getPath('userData'), 'ai-settings.json')
 const modelRoot = (): string => join(app.getPath('userData'), 'voice-models')
 const voiceprintFile = (): string => join(app.getPath('userData'), 'voiceprint.json')
+
+const VOICE_RENDERER_HOSTS = new Set(['docs', 'sheets', 'pdf', 'image', 'markdown', 'html', 'help'])
+
+/** Only the top-level frame of a voice-capable app window may request loopback audio. */
+function isVoiceRendererFrame(frameUrl: string | undefined, packaged: boolean): boolean {
+  if (!frameUrl) return false
+  try {
+    const url = new URL(frameUrl)
+    if (url.protocol === 'easyoffice-app:') return VOICE_RENDERER_HOSTS.has(url.hostname)
+    if (!packaged) {
+      return (
+        (url.protocol === 'http:' || url.protocol === 'https:') &&
+        (url.hostname === 'localhost' || url.hostname === '127.0.0.1')
+      )
+    }
+    if (url.protocol === 'file:') {
+      const rendererRoot = join(app.getAppPath(), 'out', 'renderer')
+      const file = fileURLToPath(url)
+      return file === rendererRoot || file.startsWith(rendererRoot + '\\') || file.startsWith(rendererRoot + '/')
+    }
+  } catch {
+    return false
+  }
+  return false
+}
+
+/** Screen-recording requests may only come from the top-level Slides frame. */
+function isSlidesRendererFrame(frameUrl: string | undefined, packaged: boolean): boolean {
+  if (!frameUrl) return false
+  try {
+    const url = new URL(frameUrl)
+    if (url.protocol === 'easyoffice-app:') return url.hostname === 'slides'
+    if (!packaged) {
+      return (
+        (url.protocol === 'http:' || url.protocol === 'https:') &&
+        (url.hostname === 'localhost' || url.hostname === '127.0.0.1')
+      )
+    }
+  } catch {
+    return false
+  }
+  return false
+}
 const downloadRoot = (): string => join(modelRoot(), '.downloads')
 const modelDir = (id: string): string => join(modelRoot(), id)
 /** Read-only speech model shipped with the installer (docs/bundled-models-design.md). */
@@ -631,33 +680,74 @@ async function runTranscribe(payload: unknown): Promise<VoiceTranscribeResult> {
 // ── IPC registration ────────────────────────────────────────────────
 
 export function registerVoiceIpc(): void {
-  // System playback reference for the optional media-suppression mode. Only
-  // grant the loopback capture while the user has turned that setting on;
-  // otherwise a renderer's getDisplayMedia request is refused as usual.
-  try {
-    session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
-      let enabled: boolean
-      try {
-        enabled = readSettings().voice?.input.loopbackSuppression === true
-      } catch {
-        enabled = false
-      }
-      if (!enabled) {
+  // Voice loopback is narrowly scoped by a policy shared with the single
+  // default-session handler (installed below; Slides standalone installs its
+  // own equivalent when the shell is not present).
+  setVoiceLoopbackPolicy((request) => {
+    if (!request.audioRequested || !request.videoRequested || !request.mainFrame) return false
+    let enabled: boolean
+    try {
+      enabled = readSettings().voice?.input.loopbackSuppression === true
+    } catch {
+      enabled = false
+    }
+    return enabled && isVoiceRendererFrame(request.frameUrl, app.isPackaged)
+  })
+
+  // The default session has one display-media handler. Voice loopback and
+  // Slides screen recording are two mutually exclusive branches of it; the
+  // Slides standalone entry keeps its own handler when this one is not loaded.
+  void app.whenReady().then(() => {
+    try {
+      session.defaultSession.setDisplayMediaRequestHandler(
+      async (request, callback) => {
+        const frame = request.frame
+        const mainFrame = !!frame && frame.top === frame
+        if (request.audioRequested && request.videoRequested) {
+          if (
+            mainFrame &&
+            voiceLoopbackAllowed({
+              audioRequested: true,
+              videoRequested: true,
+              frameUrl: frame?.url,
+              mainFrame,
+            })
+          ) {
+            try {
+              const sources = await desktopCapturer.getSources({ types: ['screen'] })
+              callback(sources[0] ? { video: sources[0], audio: 'loopback' } : {})
+            } catch {
+              callback({})
+            }
+            return
+          }
+          callback({})
+          return
+        }
+        if (
+          !request.audioRequested &&
+          request.videoRequested &&
+          mainFrame &&
+          isSlidesRendererFrame(frame?.url, app.isPackaged)
+        ) {
+          try {
+            const sources = await desktopCapturer.getSources({ types: ['screen', 'window'] })
+            callback(sources[0] ? { video: sources[0] } : {})
+          } catch {
+            callback({})
+          }
+          return
+        }
         callback({})
-        return
-      }
-      try {
-        const sources = await desktopCapturer.getSources({ types: ['screen'] })
-        const screen = sources[0]
-        callback(screen ? { video: screen, audio: 'loopback' } : {})
-      } catch {
-        callback({})
-      }
-    })
-  } catch {
-    // an older/custom session without display-media support: media suppression
-    // is optional and silently falls back to VAD + voiceprint filtering
-  }
+      },
+      { useSystemPicker: true },
+      )
+      markDisplayMediaHandlerInstalled()
+    } catch {
+      // Older Electron without display-media support: both optional capture paths
+      // fall back gracefully (screen recording reports failure; voice uses VAD).
+    }
+  })
 
   ipcMain.handle(HOME_CHANNELS.voiceCatalog, () => catalogSnapshot())
 

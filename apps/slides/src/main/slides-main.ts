@@ -70,6 +70,11 @@ import {
 } from '@easyoffice/electron-utils'
 import { createMainProcessProxyDispatcher } from '@easyoffice/electron-utils/main-proxy'
 import {
+  isDisplayMediaHandlerInstalled,
+  markDisplayMediaHandlerInstalled,
+  voiceLoopbackAllowed,
+} from '@easyoffice/electron-utils/display-media-policy'
+import {
   equationLatex,
   readDeckProperties,
   resolveGroupChildId,
@@ -1770,8 +1775,28 @@ export function registerSlidesIpc(): void {
       })
     })
     try {
+      if (isDisplayMediaHandlerInstalled()) return
       electronSession.defaultSession.setDisplayMediaRequestHandler(
         (request, callback) => {
+          if (
+            request.audioRequested === true &&
+            request.videoRequested === true &&
+            voiceLoopbackAllowed({
+              audioRequested: true,
+              videoRequested: true,
+              frameUrl: request.frame?.url,
+              mainFrame: !!request.frame && request.frame.top === request.frame,
+            })
+          ) {
+            desktopCapturer
+              .getSources({ types: ['screen'] })
+              .then((sources) => {
+                if (sources[0]) callback({ video: sources[0], audio: 'loopback' })
+                else callback({})
+              })
+              .catch(() => callback({}))
+            return
+          }
           // The handler rides the shared default session, so every app's
           // frames reach it; only the Slides renderer may record a screen.
           // On Windows/Linux a grant here is silent (no system picker), and
@@ -1791,6 +1816,7 @@ export function registerSlidesIpc(): void {
         },
         { useSystemPicker: true },
       )
+      markDisplayMediaHandlerInstalled()
     } catch {
       /* Older Electron lacks this API: the screen-record button will get no stream and report failure */
     }
