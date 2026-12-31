@@ -150,7 +150,9 @@ export class VoiceGate {
     if (score >= threshold.accept) return 'accepted'
     if (score <= threshold.reject) return 'rejected'
     if (active.speechSamples >= MAX_PENDING_SAMPLES || final) {
-      return this.mode === 'loose' ? 'accepted' : 'rejected'
+      // Low confidence is never forwarded: a wrong speaker / video voice is
+      // worse than asking the user to repeat in this environment.
+      return 'rejected'
     }
     return 'pending'
   }

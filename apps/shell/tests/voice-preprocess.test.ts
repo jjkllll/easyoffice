@@ -115,6 +115,20 @@ describe('VoiceGate target speaker gating', () => {
     expect(accepted.length).toBe(CHUNK * 4)
   })
 
+  it('rejects an uncertain voice at the end of the pending window', () => {
+    const gate = new VoiceGate({
+      vad: vadFrom([true]),
+      speakerGate: true,
+      mode: 'loose',
+      reference: normalizeEmbedding([1, 0, 0]),
+      // cosine 0.35: above loose reject 0.25, below loose accept 0.42
+      embed: () => normalizeEmbedding([0.35, Math.sqrt(1 - 0.35 * 0.35), 0]),
+    })
+    for (let i = 0; i < 6; i++) {
+      expect(gate.push(speech()).every((v) => v === 0)).toBe(true)
+    }
+  })
+
   it('flushes a pending accepted utterance when the take stops', () => {
     const gate = new VoiceGate({
       vad: vadFrom([true, true]),
