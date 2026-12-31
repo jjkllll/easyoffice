@@ -112,6 +112,34 @@ const RULES: ReadonlyArray<{ skillId: DocsSkillId; label: string; pattern: RegEx
       `^${TITLE_PLAIN}\\s*(?:的)?(?:字体)?\\s*(?:改成|改为|设为|设置成|设置为|换成|用)\\s*${FONT_TOKEN}$`,
     ),
   },
+  {
+    skillId: 'docs.set-alignment',
+    label: '设置对齐方式',
+    pattern: new RegExp(
+      `^${TITLE_PLAIN}\\s*(?:的)?(?:段落|文字)?\\s*(?:设为|设置成|设置为|改为|改成|调整为|调整到)?\\s*(?:左对齐|居中|中间对齐|右对齐|两端对齐|分散对齐)$`,
+    ),
+  },
+  {
+    skillId: 'docs.set-indent',
+    label: '设置段落缩进',
+    pattern: new RegExp(
+      `^${TITLE_PLAIN}\\s*(?:的)?(?:段落|正文)?\\s*(?:首行缩进|左缩进|右缩进)\\s*(?:为|设为|设置成|设置|改成|调整成|调整到)?\\s*\\d+(?:\\.\\d+)?\\s*(?:字符|厘米|毫米|磅|pt|cm|mm)?$`,
+      'i',
+    ),
+  },
+  {
+    skillId: 'docs.set-list',
+    label: '转换列表',
+    pattern: new RegExp(
+      `^${TITLE_PLAIN}\\s*(?:的)?(?:段落|正文)?\\s*(?:改成|改为|设为|设置为|转换成|转换为|变成)\\s*(?:项目符号|无序列表|编号|有序列表)(?:列表)?$`,
+    ),
+  },
+  {
+    skillId: 'docs.set-heading-level',
+    label: '修改标题级别',
+    pattern:
+      /^(?:[一二三四五六1-6]\s*级)?标题\s*(?:改成|改为|设为|调整成|调整到|变成|降为|升为|降到|升到)\s*[一二三四五六1-6]\s*级(?:标题)?$/,
+  },
 ]
 
 /** Selection-only formatting rules; only tried when the editor actually has a selection. */
@@ -180,6 +208,7 @@ function canonicalizeTargets(text: string): string {
       (_match, level: string | undefined) => (level ? `${level.trim()}标题` : '标题'),
     )
     .replace(/(?:所有|全部|各级|各|每[一]?[个]?)(?:的)?(?:正文|普通段落)(?:的)?/g, '标题')
+    .replace(/(?:所有|全部|各级|各|每[一]?[个]?)(?:的)?段落(?:的)?/g, '标题')
     .replace(/全文|整篇(?:文档)?|整个文档|所有内容|全部内容/g, '标题')
 }
 

@@ -84,6 +84,10 @@ describe('Docs collection quick commands', () => {
     expect(matchDocsQuickIntent('所有标题改成红色')?.skillId).toBe('docs.text.format')
     expect(matchDocsQuickIntent('所有小标题取消加粗并改成红色')?.skillId).toBe('docs.text.format')
     expect(matchDocsQuickIntent('所有小标题的粗体去掉')?.skillId).toBe('docs.text.format')
+    expect(matchDocsQuickIntent('所有正文居中')?.skillId).toBe('docs.set-alignment')
+    expect(matchDocsQuickIntent('所有正文首行缩进2字符')?.skillId).toBe('docs.set-indent')
+    expect(matchDocsQuickIntent('所有正文改成项目符号')?.skillId).toBe('docs.set-list')
+    expect(matchDocsQuickIntent('所有二级标题改成三级标题')?.skillId).toBe('docs.set-heading-level')
     expect(matchDocsQuickIntent('加粗、居中')).toBeNull()
   })
 
@@ -146,6 +150,33 @@ describe('Docs collection quick commands', () => {
     expect(bold.get(2)).toBe(false)
     expect(bold.get(3)).toBe(false)
     expect(JSON.stringify(editor.state.doc.toJSON())).toContain('宋体')
+  })
+
+  it('executes paragraph, list and heading-level quick commands silently', () => {
+    const editor = createEditor()
+    const tool = createDecideSkill(deps(editor))
+    const headingResult = tool.executeQuickIntent('所有二级标题改成三级标题')
+    expect(headingResult?.execution.handled).toBe(true)
+    expect(headingResult?.execution.silent).toBe(true)
+    const levels: number[] = []
+    editor.state.doc.descendants((node) => {
+      if (node.type.name === 'docHeading') levels.push(Number(node.attrs.level))
+    })
+    expect(levels.sort()).toEqual([1, 3, 3])
+
+    const indentResult = tool.executeQuickIntent('所有正文首行缩进2字符')
+    expect(indentResult?.execution.handled).toBe(true)
+    expect(indentResult?.execution.silent).toBe(true)
+    expect(JSON.stringify(editor.state.doc.toJSON())).toContain('indentFirstLine')
+
+    const alignResult = tool.executeQuickIntent('所有正文居中')
+    expect(alignResult?.execution.handled).toBe(true)
+    expect(JSON.stringify(editor.state.doc.toJSON())).toContain('center')
+
+    const listResult = tool.executeQuickIntent('所有正文改成项目符号')
+    expect(listResult?.execution.handled).toBe(true)
+    expect(listResult?.execution.silent).toBe(true)
+    expect(JSON.stringify(editor.state.doc.toJSON())).toContain('docListItem')
   })
 
   it('does not fake success when no subheadings exist', () => {

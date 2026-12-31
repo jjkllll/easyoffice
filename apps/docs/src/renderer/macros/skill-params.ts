@@ -11,6 +11,10 @@ export type DocsSkillId =
   | 'docs.set-font'
   | 'docs.set-size'
   | 'docs.set-spacing'
+  | 'docs.set-alignment'
+  | 'docs.set-indent'
+  | 'docs.set-heading-level'
+  | 'docs.set-list'
   | 'docs.text.format'
   | 'docs.find-replace'
 
@@ -130,17 +134,21 @@ function stepFrom(base: number, direction: 1 | -1, steps: number): number {
 export function resolveTarget(intent: string, hasSelection: boolean): DocsOpTarget {
   if (hasSelection && /选中|所选|这段|这几段|选区/.test(intent)) return { scope: 'selection' }
   if (/正文|普通段落/.test(intent)) return { nodeType: 'docParagraph' }
-  if (/小标题/.test(intent)) {
-    const level = headingLevelFromIntent(intent)
+  const targetIntent = intent.replace(
+    /(?:改成|改为|设为|设置成|设置为|调整成|调整到|变成|降为|升为|降到|升到)\s*(?:第\s*)?[一二三四五六1-6]\s*级(?:标题)?/g,
+    '',
+  )
+  if (/小标题/.test(targetIntent)) {
+    const level = headingLevelFromIntent(targetIntent)
     return level !== undefined
       ? { nodeType: 'docHeading', headingLevel: level }
       : { nodeType: 'docHeading', headingLevels: [2, 3, 4, 5, 6] }
   }
-  if (/标题/.test(intent)) {
-    const level = headingLevelFromIntent(intent)
+  if (/标题/.test(targetIntent)) {
+    const level = headingLevelFromIntent(targetIntent)
     if (level !== undefined) return { nodeType: 'docHeading', headingLevel: level }
     // "所有/全部/各级标题" means every heading; plain "标题" keeps legacy level-1 behavior.
-    if (/(?:所有|全部|各级|每[一]?[个]?)(?:的)?标题|标题[^，。；;]{0,6}(?:全部|所有|各级)/.test(intent)) {
+    if (/(?:所有|全部|各级|每[一]?[个]?)(?:的)?标题|标题[^，。；;]{0,6}(?:全部|所有|各级)/.test(targetIntent)) {
       return { nodeType: 'docHeading' }
     }
     return { nodeType: 'docHeading', headingLevel: 1 }
@@ -280,7 +288,7 @@ export function resolveDocsSkill(
         ? params.fontSize
         : typeof params?.fontSize === 'string'
           ? SIZE_NAMES[params.fontSize.trim()] ??
-            Number(/^(d+(?:.d+)?)s*(?:pt|磅)?$/i.exec(params.fontSize.trim())?.[1])
+            Number(/^(\d+(?:\.\d+)?)\s*(?:pt|磅)?$/i.exec(params.fontSize.trim())?.[1])
           : undefined
     if (overrideSize !== undefined && Number.isFinite(overrideSize) && overrideSize >= 6 && overrideSize <= 96) {
       return {
@@ -329,6 +337,129 @@ export function resolveDocsSkill(
       needsInput: [
         { name: 'size', label: '字号', options: ['小四 12pt', '四号 14pt', '三号 16pt'] },
       ],
+    }
+  }
+
+  if (skillId === 'docs.set-alignment') {
+    const raw = typeof params?.align === 'string' ? params.align.trim().toLowerCase() : ''
+    const allowed = ['left', 'center', 'right', 'justify'] as const
+    const align =
+      allowed.find((value) => value === raw) ??
+      (/居中|中间|center/.test(intent)
+        ? 'center'
+        : /右对齐|靠右|right/.test(intent)
+          ? 'right'
+          : /两端|分散|justify/.test(intent)
+            ? 'justify'
+            : /左对齐|靠左|left/.test(intent)
+              ? 'left'
+              : undefined)
+    if (!align) {
+      return {
+        ops: [],
+        explanation: '',
+        needsInput: [{ name: 'align', label: '对齐方式', options: ['左对齐', '居中', '右对齐', '两端对齐'] }],
+      }
+    }
+    const label =
+      align === 'center' ? '居中' : align === 'right' ? '右对齐' : align === 'justify' ? '两端对齐' : '左对齐'
+    return {
+      ops: [{ op: 'setParagraphFormat', target, align }],
+      explanation: `把${describeTarget(target)}设为${label}`,
+    }
+  }
+
+  if (skillId === 'docs.set-indent') {
+    const patch: Record<string, string | number> = {}
+    for (const key of ['indentFirstLine', 'indentLeft', 'indentRight'] as const) {
+      const value = params?.[key]
+      if (typeof value === 'number' && Number.isFinite(value)) patch[key] = value
+      else if (typeof value === 'string' && value.trim()) patch[key] = value.trim()
+    }
+    if (Object.keys(patch).length === 0) {
+      const patterns: Array<[string, RegExp]> = [
+        [
+          'indentFirstLine',
+          /(?:首行缩进|首行)\s*(?:为|设为|设置成|设置|改成|调整成|调整到)?\s*(\d+(?:\.\d+)?)\s*(字符|厘米|毫米|磅|pt|cm|mm)?/i,
+        ],
+        [
+          'indentLeft',
+          /(?:左缩进|左侧缩进)\s*(?:为|设为|设置成|设置|改成|调整成|调整到)?\s*(\d+(?:\.\d+)?)\s*(字符|厘米|毫米|磅|pt|cm|mm)?/i,
+        ],
+        [
+          'indentRight',
+          /(?:右缩进|右侧缩进)\s*(?:为|设为|设置成|设置|改成|调整成|调整到)?\s*(\d+(?:\.\d+)?)\s*(字符|厘米|毫米|磅|pt|cm|mm)?/i,
+        ],
+      ]
+      for (const [key, pattern] of patterns) {
+        const hit = pattern.exec(intent)
+        if (hit) patch[key] = `${hit[1]}${hit[2] ?? '字符'}`
+      }
+    }
+    if (Object.keys(patch).length === 0) {
+      return {
+        ops: [],
+        explanation: '',
+        needsInput: [
+          {
+            name: 'indent',
+            label: '缩进量',
+            options: ['首行缩进 2 字符', '左缩进 2 字符', '右缩进 1 厘米'],
+          },
+        ],
+      }
+    }
+    return {
+      ops: [{ op: 'setParagraphFormat', target, ...patch }],
+      explanation: `调整${describeTarget(target)}的缩进（${Object.keys(patch).join('、')}）`,
+    }
+  }
+
+  if (skillId === 'docs.set-heading-level') {
+    const action = /(?:改成|改为|设为|设置成|设置为|调整成|调整到|变成|降为|升为|降到|升到)\s*(?:第\s*)?([一二三四五六1-6])\s*级/.exec(intent)
+    const rawLevel = params?.level
+    let level = typeof rawLevel === 'number' && Number.isInteger(rawLevel) ? rawLevel : undefined
+    if (level === undefined && action) {
+      level = /^[1-6]$/.test(action[1]!) ? Number(action[1]) : '一二三四五六'.indexOf(action[1]!) + 1
+    }
+    if (level === undefined || level < 0 || level > 6) {
+      return {
+        ops: [],
+        explanation: '',
+        needsInput: [
+          { name: 'level', label: '目标标题级别', options: ['1 级', '2 级', '3 级', '正文'] },
+        ],
+      }
+    }
+    return {
+      ops: [{ op: 'setHeadingLevel', target, level }],
+      explanation: level === 0 ? `把${describeTarget(target)}改为正文段落` : `把${describeTarget(target)}改为 ${level} 级标题`,
+    }
+  }
+
+  if (skillId === 'docs.set-list') {
+    const rawKind = typeof params?.kind === 'string' ? params.kind.trim().toLowerCase() : ''
+    const kind =
+      rawKind === 'bullet' || rawKind === 'number'
+        ? rawKind
+        : /项目符号|无序列表|\bbullet\b/i.test(intent)
+          ? 'bullet'
+          : /编号|有序列表|\bnumber\b/i.test(intent)
+            ? 'number'
+            : undefined
+    if (!kind) {
+      return {
+        ops: [],
+        explanation: '',
+        needsInput: [
+          { name: 'list', label: '列表类型', options: ['项目符号', '编号'] },
+        ],
+      }
+    }
+    const label = kind === 'bullet' ? '项目符号列表' : '编号列表'
+    return {
+      ops: [{ op: 'setList', target, kind }],
+      explanation: `把${describeTarget(target)}转换为${label}`,
     }
   }
 
