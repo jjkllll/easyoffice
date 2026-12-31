@@ -104,6 +104,8 @@ export const OPS_GUIDE = [
   '- Read the "document block list" before issuing ops; address "paragraph N / a section" only by block indexes from the list — never guess;',
   '- Only give the fields the user explicitly asked to change;',
   '- Protected blocks such as images cannot be modified by style ops (skipped); to change table content use read_blocks to get the <table> and rewrite it wholesale with replace_blocks (keeps widths, borders, shading, cell formatting; untouched cells keep content).',
+  '- Style-inherited text weight/slant: bold:false / italic:false cancels the style bold/italic explicitly (heading and Title styles stay). For other style-derived formatting, null only removes direct formatting and the style returns — to cancel the visible style effect set an explicit neutral value (align:"left", lineSpacing:1, indentLeft/indentRight/indentFirstLine:0, color:"#000000").',
+  '- Style-derived underline/strike cannot be turned off by setFont underline:false / strike:false (only direct marks go away and the style returns). Do not claim that the visible underline/strike was removed; tell the user this limitation instead.',
   '',
   'Known error cases (must avoid):',
   'BC-1 Giving fields the user did not ask for, wiping existing formatting;',

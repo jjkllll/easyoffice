@@ -120,11 +120,39 @@ const RULES: ReadonlyArray<{ skillId: DocsSkillId; label: string; pattern: RegEx
     ),
   },
   {
+    skillId: 'docs.set-alignment',
+    label: '设置对齐方式',
+    pattern: new RegExp(
+      `^${TITLE_PLAIN}\\s*(?:的)?(?:段落|文字)?\\s*(?:${REMOVE}\\s*(?:居中|中间对齐|右对齐|两端对齐|分散对齐|对齐)(?:方式)?|(?:恢复|改回)(?:为)?默认(?:对齐)?)$`,
+    ),
+  },
+  {
     skillId: 'docs.set-indent',
     label: '设置段落缩进',
     pattern: new RegExp(
       `^${TITLE_PLAIN}\\s*(?:的)?(?:段落|正文)?\\s*(?:首行缩进|左缩进|右缩进)\\s*(?:为|设为|设置成|设置|改成|调整成|调整到)?\\s*\\d+(?:\\.\\d+)?\\s*(?:字符|厘米|毫米|磅|pt|cm|mm)?$`,
       'i',
+    ),
+  },
+  {
+    skillId: 'docs.set-indent',
+    label: '设置段落缩进',
+    pattern: new RegExp(
+      `^${TITLE_PLAIN}\\s*(?:的)?(?:段落|正文)?\\s*${REMOVE}\\s*(?:首行缩进|左缩进|右缩进)$`,
+    ),
+  },
+  {
+    skillId: 'docs.set-alignment',
+    label: '设置对齐方式',
+    pattern: new RegExp(
+      `^${REMOVE}\\s*${TITLE_PLAIN}\\s*(?:的)?(?:段落|文字)?\\s*(?:居中|中间对齐|右对齐|两端对齐|分散对齐|对齐)(?:方式)?$`,
+    ),
+  },
+  {
+    skillId: 'docs.set-indent',
+    label: '设置段落缩进',
+    pattern: new RegExp(
+      `^${REMOVE}\\s*${TITLE_PLAIN}\\s*(?:的)?(?:段落|正文)?\\s*(?:首行缩进|左缩进|右缩进)$`,
     ),
   },
   {

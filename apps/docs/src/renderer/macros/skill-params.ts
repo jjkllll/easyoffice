@@ -343,17 +343,22 @@ export function resolveDocsSkill(
   if (skillId === 'docs.set-alignment') {
     const raw = typeof params?.align === 'string' ? params.align.trim().toLowerCase() : ''
     const allowed = ['left', 'center', 'right', 'justify'] as const
+    const cancel =
+      /(?:取消|去掉|清除|不要)\s*(?:居中|中间对齐|右对齐|两端对齐|分散对齐|对齐)(?:方式)?/.test(intent) ||
+      /(?:恢复|改回)(?:为)?\s*默认(?:对齐)?/.test(intent)
     const align =
       allowed.find((value) => value === raw) ??
-      (/居中|中间|center/.test(intent)
-        ? 'center'
-        : /右对齐|靠右|right/.test(intent)
-          ? 'right'
-          : /两端|分散|justify/.test(intent)
-            ? 'justify'
-            : /左对齐|靠左|left/.test(intent)
-              ? 'left'
-              : undefined)
+      (cancel
+        ? 'left'
+        : /居中|中间|center/.test(intent)
+          ? 'center'
+          : /右对齐|靠右|right/.test(intent)
+            ? 'right'
+            : /两端|分散|justify/.test(intent)
+              ? 'justify'
+              : /左对齐|靠左|left/.test(intent)
+                ? 'left'
+                : undefined)
     if (!align) {
       return {
         ops: [],
@@ -375,6 +380,16 @@ export function resolveDocsSkill(
       const value = params?.[key]
       if (typeof value === 'number' && Number.isFinite(value)) patch[key] = value
       else if (typeof value === 'string' && value.trim()) patch[key] = value.trim()
+    }
+    if (Object.keys(patch).length === 0) {
+      const clears: Array<[string, RegExp]> = [
+        ['indentFirstLine', /(?:取消|去掉|清除|不要)\s*(?:首行缩进|首行)/],
+        ['indentLeft', /(?:取消|去掉|清除|不要)\s*(?:左缩进|左侧缩进)/],
+        ['indentRight', /(?:取消|去掉|清除|不要)\s*(?:右缩进|右侧缩进)/],
+      ]
+      for (const [key, pattern] of clears) {
+        if (pattern.test(intent)) patch[key] = 0
+      }
     }
     if (Object.keys(patch).length === 0) {
       const patterns: Array<[string, RegExp]> = [

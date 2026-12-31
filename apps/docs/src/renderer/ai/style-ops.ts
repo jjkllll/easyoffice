@@ -349,7 +349,12 @@ export function findStyle(styles: AiStyleInfo[], key: string): AiStyleInfo | und
 
 interface OpHelpers {
   validateShape(op: Op, def: OpDef, where: string): string | null
-  matchTarget(doc: PmDocNode, target: Target, sel: SelRange): TopBlock[]
+  matchTarget(
+    doc: PmDocNode,
+    target: Target,
+    sel: SelRange,
+    styles?: OpContext['styles'],
+  ): TopBlock[]
   changedAttrs(ctx: OpContext, attrs: Record<string, unknown>): Record<string, unknown>
   paragraphsIn(b: TopBlock, scoped: SelRange | null): Array<{ node: PmDocNode; pos: number }>
   scopedRange(target: Target, sel: SelRange): SelRange | null
@@ -384,7 +389,7 @@ export function styleOpDefs(h: OpHelpers): OpDef[] {
           `applyStyle: ${style.styleId} is a ${style.type} style; only paragraph styles apply to blocks`,
         )
       const target = op.target as Target
-      const matched = h.matchTarget(tr.doc, target, sel)
+      const matched = h.matchTarget(tr.doc, target, sel, ctx.styles)
       const scoped = h.scopedRange(target, sel)
       let changed = 0
       let skippedProtected = 0
@@ -414,7 +419,10 @@ export function styleOpDefs(h: OpHelpers): OpDef[] {
           )
             continue
           const attrs: Record<string, unknown> = { ...p.node.attrs, styleId: style.styleId }
-          if (asHeading) attrs.level = level
+          if (asHeading) {
+            attrs.level = level
+            attrs.outlineOnly = null
+          }
           tr.setNodeMarkup(p.pos, sameType ? undefined : type, h.changedAttrs(ctx, attrs))
           changed++
         }

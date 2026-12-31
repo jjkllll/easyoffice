@@ -202,6 +202,56 @@ describe('define_style', () => {
 })
 
 describe('applyStyle op', () => {
+  it('matches a style-based heading paragraph through the paragraph-style catalog', async () => {
+    const editor = createEditor([
+      para('Styled heading', { styleId: 'Heading1' }),
+      para('Body'),
+    ])
+    const { extras } = catalog()
+    const exec = await run(
+      editor,
+      'apply_ops',
+      {
+        ops: [
+          {
+            op: 'applyStyle',
+            target: { nodeType: 'docHeading', headingLevel: 1 },
+            styleId: 'Quote',
+          },
+        ],
+      },
+      extras,
+    )
+    expect(exec.isError).toBeUndefined()
+    const doc = editor.getJSON() as PmNode
+    expect(doc.content![0]).toMatchObject({ type: 'docParagraph', attrs: { styleId: 'Quote' } })
+    expect(doc.content![1]).toMatchObject({ type: 'docParagraph', attrs: { docxIndex: null } })
+    expect(doc.content![1].attrs?.styleId ?? null).toBeNull()
+  })
+
+  it('clears outlineOnly when a heading style makes the block a real heading', async () => {
+    const editor = createEditor([
+      {
+        type: 'docHeading',
+        attrs: { docxIndex: null, level: 2, outlineOnly: true },
+        content: [text('Outline only')],
+      },
+    ])
+    const { extras } = catalog()
+    const exec = await run(
+      editor,
+      'apply_ops',
+      { ops: [{ op: 'applyStyle', target: { blockIndexes: [0] }, styleId: 'Heading2' }] },
+      extras,
+    )
+    expect(exec.isError).toBeUndefined()
+    const node = (editor.getJSON() as PmNode).content![0]
+    expect(node).toMatchObject({
+      type: 'docHeading',
+      attrs: { level: 2, styleId: 'Heading2', outlineOnly: null },
+    })
+  })
+
   it('switches block types with heading styles and keeps the styleId on save', async () => {
     const editor = createEditor([
       heading('Title', 1),

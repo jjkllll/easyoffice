@@ -90,6 +90,10 @@ describe('Docs collection quick commands', () => {
     expect(matchDocsQuickIntent('所有正文首行缩进2字符')?.skillId).toBe('docs.set-indent')
     expect(matchDocsQuickIntent('所有正文改成项目符号')?.skillId).toBe('docs.set-list')
     expect(matchDocsQuickIntent('所有二级标题改成三级标题')?.skillId).toBe('docs.set-heading-level')
+    expect(matchDocsQuickIntent('所有正文取消居中')?.skillId).toBe('docs.set-alignment')
+    expect(matchDocsQuickIntent('取消所有小标题的居中')?.skillId).toBe('docs.set-alignment')
+    expect(matchDocsQuickIntent('所有正文取消首行缩进')?.skillId).toBe('docs.set-indent')
+    expect(matchDocsQuickIntent('取消所有小标题的首行缩进')?.skillId).toBe('docs.set-indent')
     expect(matchDocsQuickIntent('加粗、居中')).toBeNull()
   })
 
@@ -255,6 +259,22 @@ describe('Docs collection quick commands', () => {
     expect(listResult?.execution.handled).toBe(true)
     expect(listResult?.execution.silent).toBe(true)
     expect(JSON.stringify(editor.state.doc.toJSON())).toContain('docListItem')
+  })
+
+  it('cancels alignment and indentation with explicit neutral values', () => {
+    const editor = createEditor()
+    const tool = createDecideSkill(deps(editor))
+    expect(tool.executeQuickIntent('所有正文居中')?.execution.handled).toBe(true)
+    const centered = tool.executeQuickIntent('所有正文取消居中')
+    expect(centered?.execution.handled).toBe(true)
+    expect(centered?.execution.silent).toBe(true)
+    expect(editor.state.doc.child(3).attrs.align).toBe('left')
+
+    expect(tool.executeQuickIntent('所有正文首行缩进2字符')?.execution.handled).toBe(true)
+    const cleared = tool.executeQuickIntent('所有正文取消首行缩进')
+    expect(cleared?.execution.handled).toBe(true)
+    expect(editor.state.doc.child(3).attrs.indentFirstLine).toBe(0)
+    expect(editor.state.doc.child(3).attrs.indentFirstLineChars).toBeNull()
   })
 
   it('does not fake success when no subheadings exist', () => {

@@ -93,6 +93,14 @@ function fixtureDoc(): JsonNode[] {
   ]
 }
 
+const headingStyles = () => ({
+  list: () => [
+    { styleId: 'Heading1', name: 'Heading 1', type: 'paragraph' as const, headingLevel: 1 },
+    { styleId: 'Heading2', name: 'Heading 2', type: 'paragraph' as const, headingLevel: 2 },
+  ],
+  upsert: () => null,
+})
+
 function textStyleOf(
   editor: Editor,
   blockIndex: number,
@@ -143,6 +151,23 @@ describe('setFont', () => {
     expect(outcome.results[0]).toMatchObject({ matched: 1, changed: 1 })
     expect(textStyleOf(editor, 0)).toMatchObject({ sizeHalfPoints: 36 })
     expect(textStyleOf(editor, 1)).toBeNull()
+  })
+
+  it('does not treat style-based headings as body paragraphs', () => {
+    const editor = createEditor([
+      para([text('Styled title')], { styleId: 'Heading1' }),
+      para([text('Body text')]),
+    ])
+    const styles = headingStyles()
+    const outcome = executeOps(
+      editor,
+      [{ op: 'setFont', target: { nodeType: 'docParagraph' }, color: 'FF0000' }],
+      { styles },
+    )
+    expect(outcome.ok).toBe(true)
+    expect(outcome.results[0]).toMatchObject({ matched: 1, changed: 1 })
+    expect(textStyleOf(editor, 0)).toBeNull()
+    expect(textStyleOf(editor, 1)).toMatchObject({ color: 'FF0000' })
   })
 
   it('null clears one attr, keeping the others; mark removed when all attrs empty', () => {
@@ -313,6 +338,99 @@ describe('setHeadingLevel', () => {
     const node = editor.state.doc.child(3)
     expect(node.type.name).toBe('docHeading')
     expect(node.attrs.level).toBe(2)
+  })
+
+  it('demotes a style-based heading paragraph to body text', () => {
+    const editor = createEditor([
+      para([text('Styled title')], { styleId: 'Heading1' }),
+      para([text('Body')]),
+    ])
+    const styles = headingStyles()
+    const outcome = executeOps(
+      editor,
+      [
+        {
+          op: 'setHeadingLevel',
+          target: { nodeType: 'docHeading', headingLevel: 1 },
+          level: 0,
+        },
+      ],
+      { styles },
+    )
+    expect(outcome.ok).toBe(true)
+    expect(outcome.results[0]).toMatchObject({ matched: 1, changed: 1 })
+    const node = editor.state.doc.child(0)
+    expect(node.type.name).toBe('docParagraph')
+    expect(node.attrs.styleId).toBeNull()
+    expect(node.textContent).toBe('Styled title')
+  })
+
+  it('clears an outline-only marker when setting a real heading level', () => {
+    const editor = createEditor([
+      heading([text('Outline-only')], 2, { outlineOnly: true, styleId: 'Normal' }),
+    ])
+    const outcome = executeOps(editor, [
+      { op: 'setHeadingLevel', target: { blockIndexes: [0] }, level: 3 },
+    ])
+    expect(outcome.ok).toBe(true)
+    const node = editor.state.doc.child(0)
+    expect(node.type.name).toBe('docHeading')
+    expect(node.attrs.level).toBe(3)
+    expect(node.attrs.outlineOnly).toBeNull()
+    expect(node.attrs.styleId).toBeNull()
+  })
+})
+
+describe('style-based heading targets', () => {
+  it('deleteBlocks deletes a heading-style paragraph when targeting headings', () => {
+    const editor = createEditor([
+      para([text('Styled title')], { styleId: 'Heading1' }),
+      para([text('Body')]),
+    ])
+    const styles = headingStyles()
+    const outcome = executeOps(
+      editor,
+      [{ op: 'deleteBlocks', target: { nodeType: 'docHeading' } }],
+      { styles },
+    )
+    expect(outcome.ok).toBe(true)
+    expect(outcome.results[0]).toMatchObject({ matched: 1, changed: 1 })
+    expect(editor.state.doc.childCount).toBe(1)
+    expect(editor.state.doc.child(0).textContent).toBe('Body')
+  })
+
+  it('setList keeps a heading-style paragraph as a heading even when addressed directly', () => {
+    const editor = createEditor([
+      para([text('Styled title')], { styleId: 'Heading1' }),
+      para([text('Body')]),
+    ])
+    const styles = headingStyles()
+    const outcome = executeOps(
+      editor,
+      [{ op: 'setList', target: { blockIndexes: [0] }, kind: 'bullet' }],
+      { styles },
+    )
+    expect(outcome.ok).toBe(true)
+    expect(outcome.results[0]).toMatchObject({ matched: 1, changed: 0 })
+    expect(editor.state.doc.child(0).type.name).toBe('docParagraph')
+    expect(editor.state.doc.child(0).attrs.styleId).toBe('Heading1')
+  })
+
+  it('setOutlineLevel leaves a style-based heading paragraph to its style', () => {
+    const editor = createEditor([
+      para([text('Styled title')], { styleId: 'Heading1' }),
+      para([text('Body')]),
+    ])
+    const styles = headingStyles()
+    const outcome = executeOps(
+      editor,
+      [{ op: 'setOutlineLevel', target: { blockIndexes: [0] }, level: 2 }],
+      { styles, source: 'ui' },
+    )
+    expect(outcome.ok).toBe(true)
+    expect(outcome.results[0]).toMatchObject({ matched: 1, changed: 0 })
+    expect(editor.state.doc.child(0).type.name).toBe('docParagraph')
+    expect(editor.state.doc.child(0).attrs.styleId).toBe('Heading1')
   })
 })
 

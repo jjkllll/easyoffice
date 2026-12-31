@@ -497,17 +497,7 @@ function matchTarget(
 ): TopBlock[] {
   // A heading can be a docHeading node OR a styled paragraph/list item
   // (Word's Heading 1 style); resolve the style's heading level once.
-  const styleHeadings = styles
-    ? new Map(
-        styles
-          .list()
-          .filter(
-            (s): s is typeof s & { headingLevel: number } =>
-              s.type === 'paragraph' && typeof s.headingLevel === 'number' && s.headingLevel > 0,
-          )
-          .map((s) => [s.styleId, s.headingLevel]),
-      )
-    : null
+  const styleHeadings = styleHeadingLevels(styles)
   return topLevelBlocks(doc).filter((b) => {
     if (target.blockIndexes && !target.blockIndexes.includes(b.index)) return false
     const isDocHeading = b.node.type.name === 'docHeading'
@@ -520,6 +510,11 @@ function matchTarget(
       if (b.node.type.name !== 'docTable') return false
     } else if (target.nodeType === 'docHeading') {
       if (!isDocHeading && styleLevel === undefined) return false
+    } else if (target.nodeType === 'docParagraph') {
+      // A paragraph that carries a heading style is a heading (Word's
+      // Heading 2 paragraph style), not body text: keep it out of body-target
+      // operations such as setList/setParagraphFormat.
+      if (b.node.type.name !== 'docParagraph' || styleLevel !== undefined) return false
     } else if (target.nodeType && b.node.type.name !== target.nodeType) {
       return false
     }
@@ -556,6 +551,30 @@ function matchTarget(
     }
     return true
   })
+}
+
+/** styleId -> heading level for Word heading styles; shared by target matching and heading/list ops */
+function styleHeadingLevels(styles?: AiStyleAccess): Map<string, number> | null {
+  return styles
+    ? new Map(
+        styles
+          .list()
+          .filter(
+            (s): s is typeof s & { headingLevel: number } =>
+              s.type === 'paragraph' && typeof s.headingLevel === 'number' && s.headingLevel > 0,
+          )
+          .map((s) => [s.styleId, s.headingLevel]),
+      )
+    : null
+}
+
+/** a paragraph/list node whose paragraph style makes it a heading, even without a docHeading node */
+function styledHeadingLevel(
+  node: PmDocNode,
+  styleHeadings: Map<string, number> | null,
+): number | undefined {
+  const styleId = typeof node.attrs.styleId === 'string' ? node.attrs.styleId : ''
+  return styleId ? styleHeadings?.get(styleId) : undefined
 }
 
 /** the range a selection-style target resolves against: an explicit range, else the (frozen or live) selection */
@@ -916,6 +935,7 @@ function runSetHeadingLevel(op: Op, env: RunEnv): OpResult {
   const { tr, schema, ctx, sel } = env
   const level = Number(op.level)
   const matched = matchTarget(tr.doc, targetOf(op), sel, ctx.styles)
+  const styleHeadings = styleHeadingLevels(ctx.styles)
   let changed = 0
   let skippedProtected = 0
   for (const b of matched) {
@@ -924,12 +944,21 @@ function runSetHeadingLevel(op: Op, env: RunEnv): OpResult {
       continue
     }
     const isHeading = b.node.type.name === 'docHeading'
-    if (level === 0 && b.node.type.name === 'docParagraph') continue
+    if (
+      level === 0 &&
+      b.node.type.name === 'docParagraph' &&
+      styledHeadingLevel(b.node, styleHeadings) === undefined
+    )
+      continue
     if (level > 0 && isHeading && Number(b.node.attrs.level) === level) continue
     const type = level === 0 ? schema.nodes.docParagraph : schema.nodes.docHeading
     // styleId is tied to the old block role; generate.ts picks heading styles by level
     const attrs: Record<string, unknown> = { ...b.node.attrs, styleId: null }
-    if (level > 0) attrs.level = level
+    if (level > 0) {
+      attrs.level = level
+      // an explicit heading level supersedes an outline-only heading marker
+      attrs.outlineOnly = null
+    }
     tr.setNodeMarkup(b.pos, type, changedAttrs(ctx, attrs))
     changed++
   }
@@ -942,6 +971,7 @@ function runSetOutlineLevel(op: Op, env: RunEnv): OpResult {
   const level = Number(op.level)
   const target = targetOf(op)
   const matched = matchTarget(tr.doc, target, sel, ctx.styles)
+  const styleHeadings = styleHeadingLevels(ctx.styles)
   const scoped = scopedRange(target, sel)
   let changed = 0
   let skippedProtected = 0
@@ -954,6 +984,8 @@ function runSetOutlineLevel(op: Op, env: RunEnv): OpResult {
       const name = p.node.type.name
       const isHeading = name === 'docHeading'
       // a styled heading's level belongs to its style; list items have no level slot
+      if (name === 'docParagraph' && styledHeadingLevel(p.node, styleHeadings) !== undefined)
+        continue
       if (isHeading ? !p.node.attrs.outlineOnly : name !== 'docParagraph') continue
       if (level === 0) {
         if (!isHeading) continue
@@ -1312,7 +1344,7 @@ function runSetMatchedFont(op: Op, env: RunEnv): OpResult {
 function runDeleteBlocks(op: Op, env: RunEnv): OpResult {
   const { tr, schema, sel } = env
   const blocks = topLevelBlocks(tr.doc)
-  const matchedAll = matchTarget(tr.doc, targetOf(op), sel)
+  const matchedAll = matchTarget(tr.doc, targetOf(op), sel, env.ctx.styles)
   // a block that is already a pending deletion cannot be deleted again;
   // skip and report so the model does not retry forever
   const matched = matchedAll.filter((b) => !isTrackedDeleted(b.node))
@@ -1376,6 +1408,7 @@ function runMoveBlocks(op: Op, env: RunEnv): OpResult {
 function runSetList(op: Op, env: RunEnv): OpResult {
   const { tr, schema, ctx, sel } = env
   const matched = matchTarget(tr.doc, targetOf(op), sel, ctx.styles)
+  const styleHeadings = styleHeadingLevels(ctx.styles)
   const kind = op.kind === 'number' ? 'ordered' : 'bullet'
   const numId = ctx.numIds?.[kind] ?? null
   let changed = 0
@@ -1386,7 +1419,12 @@ function runSetList(op: Op, env: RunEnv): OpResult {
       continue
     }
     // headings keep their role; converting them to list items would drop the level
-    if (b.node.type.name === 'docHeading') continue
+    if (
+      b.node.type.name === 'docHeading' ||
+      (b.node.type.name === 'docParagraph' &&
+        styledHeadingLevel(b.node, styleHeadings) !== undefined)
+    )
+      continue
     if (b.node.type.name === 'docListItem') {
       if (b.node.attrs.kind === kind) continue
       tr.setNodeMarkup(
