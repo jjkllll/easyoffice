@@ -32,6 +32,8 @@ export interface SkillSpec {
   label: string
   /** one short line: when to use it (this is the only other thing the model sees) */
   when: string
+  /** optional hint for structured params the LLM quick route may return */
+  params?: string
   /** how the executor runs it */
   exec: 'ops' | 'macro' | 'narrate'
   risk: SkillRisk
@@ -56,6 +58,7 @@ export const SKILL_PACKS: readonly SkillSpec[] = [
     app: 'docs',
     label: '设置字体',
     when: '用户要求把文字改成某个字体（宋体、黑体、楷体…）',
+    params: '{"target"?: "selection"|"document"|"all-headings"|"all-subheadings"|"level-1".."level-6"|"body", "fontFamily": string (exact font name such as "宋体")}',
     exec: 'ops',
     risk: 'write',
     needs: ['document'],
@@ -66,6 +69,7 @@ export const SKILL_PACKS: readonly SkillSpec[] = [
     app: 'docs',
     label: '设置字号',
     when: '用户要求把标题或文字的字号放大、缩小一档，或指定字号（小四、三号、14 磅…）',
+    params: '{"target"?: "selection"|"document"|"all-headings"|"all-subheadings"|"level-1".."level-6"|"body", "fontSize": number (pt) or named size such as "小三"}',
     exec: 'ops',
     risk: 'write',
     needs: ['document'],
@@ -76,6 +80,7 @@ export const SKILL_PACKS: readonly SkillSpec[] = [
     app: 'docs',
     label: '设置行距',
     when: '用户要求调整行距、段前段后间距（1.5 倍行距、单倍、双倍…）',
+    params: '{"target"?: "selection"|"document"|"all-headings"|"all-subheadings"|"level-1".."level-6"|"body", "lineSpacing": number (multiple of single spacing)}',
     exec: 'ops',
     risk: 'write',
     needs: ['document'],
@@ -86,6 +91,7 @@ export const SKILL_PACKS: readonly SkillSpec[] = [
     app: 'docs',
     label: '设置文字样式',
     when: '用户要求把选中文字或指定段落加粗、斜体、下划线、删除线或改成某种颜色（不涉及字体、字号、行距）',
+    params: '{"target"?: "selection"|"document"|"all-headings"|"all-subheadings"|"level-1".."level-6"|"body", "bold"?: boolean, "italic"?: boolean, "underline"?: boolean, "strike"?: boolean, "color"?: "#RRGGBB"}',
     exec: 'ops',
     risk: 'write',
     needs: ['document'],
@@ -96,6 +102,7 @@ export const SKILL_PACKS: readonly SkillSpec[] = [
     app: 'docs',
     label: '查找并替换',
     when: '用户要求把文档中明确给出的某段文字统一替换成另一段（如“把甲方改成乙方”）',
+    params: '{"target"?: "selection"|"document", "find": string, "replace": string}',
     exec: 'ops',
     risk: 'write',
     needs: ['document'],
@@ -106,6 +113,7 @@ export const SKILL_PACKS: readonly SkillSpec[] = [
     app: 'docs',
     label: '套用段落样式',
     when: '用户明确要求套用文档中已有的命名段落样式（如“标题 1”），并说明范围；不是改字号',
+    params: '{"target"?: "selection"|"document", "styleName": string}',
     exec: 'ops',
     risk: 'write',
     needs: ['document'],

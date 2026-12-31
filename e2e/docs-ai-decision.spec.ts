@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -11,7 +11,21 @@ const headingFixture = resolve(
   '../apps/docs/tests/pagination-corpus/docx/04-headings-keepnext.docx',
 )
 
-async function launchWithDecision(shadow: boolean, fixturePath = fixture) {
+async function docJson(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const w = window as unknown as {
+      __aidocs?: { editor?: { state: { doc: { toJSON(): unknown } } } }
+    }
+    return JSON.stringify(w.__aidocs?.editor?.state.doc.toJSON() ?? '')
+  })
+}
+
+async function expectSilentDocChange(page: Page, before: string): Promise<void> {
+  await expect.poll(() => docJson(page), { timeout: 30_000 }).not.toBe(before)
+  await expect(page.locator('.ai-chat .ai-msg-assistant')).toHaveCount(0)
+}
+
+async function launchWithDecision(shadow: boolean, fixturePath = fixture, decision = true) {
   const userDataDir = mkdtempSync(join(tmpdir(), 'easyoffice-e2e-docs-decision-'))
   const settings = defaultAiSettings()
   settings.provider = 'custom'
@@ -20,19 +34,21 @@ async function launchWithDecision(shadow: boolean, fixturePath = fixture) {
     model: 'stub-model',
     baseUrl: 'http://127.0.0.1:9/v1',
   }
-  settings.localLlm = {
-    priority: 'cloud-first',
-    decision: {
-      enabled: true,
-      shadow,
-      modelId: 'kev-4b-q4km',
-      route: 'tool-turns',
-      fallbackToMain: true,
-      context: 8192,
-      maxTokens: 1024,
-      temperature: 0.2,
-      jsonMode: true,
-    },
+  if (decision) {
+    settings.localLlm = {
+      priority: 'cloud-first',
+      decision: {
+        enabled: true,
+        shadow,
+        modelId: 'kev-4b-q4km',
+        route: 'tool-turns',
+        fallbackToMain: true,
+        context: 8192,
+        maxTokens: 1024,
+        temperature: 0.2,
+        jsonMode: true,
+      },
+    }
   }
   writeFileSync(
     join(userDataDir, 'ai-settings.json'),
@@ -127,8 +143,9 @@ test('Docs pre-route executes a simple deterministic command without the main LL
   try {
     await stubDecision(launched.app, {})
     await composer.fill('把正文改成小三号字')
+    const before = await docJson(editor)
     await composer.press('Enter')
-    await expect(editor.locator('.ai-chat')).toContainText('已执行', { timeout: 20_000 })
+    await expectSilentDocChange(editor, before)
     const result = await launched.app.evaluate(() => {
       const g = globalThis as unknown as { __aiCalls: number; __routeCalls: unknown[] }
       return { ai: g.__aiCalls, routes: g.__routeCalls }
@@ -191,9 +208,9 @@ test('Docs zero-model quick command enlarges a title without decision or main LL
   try {
     await stubDecision(launched.app, {})
     await composer.fill('放大标题')
+    const before = await docJson(editor)
     await composer.press('Enter')
-    await expect(editor.locator('.ai-chat')).toContainText('已执行', { timeout: 20_000 })
-    await expect(editor.locator('.ai-chat')).toContainText('放大一档')
+    await expectSilentDocChange(editor, before)
     const result = await launched.app.evaluate(() => {
       const g = globalThis as unknown as { __aiCalls: number; __routeCalls: unknown[] }
       return { ai: g.__aiCalls, routes: g.__routeCalls }
@@ -214,8 +231,9 @@ test('Docs one-shot LLM route takes over a simple command after the local route 
       routerReply: '{"skill":"docs.text.format"}',
     })
     await composer.fill('把正文改成红色')
+    const before = await docJson(editor)
     await composer.press('Enter')
-    await expect(editor.locator('.ai-chat')).toContainText('已执行', { timeout: 30_000 })
+    await expectSilentDocChange(editor, before)
     const result = await launched.app.evaluate(() => {
       const g = globalThis as unknown as { __aiCalls: number; __routeCalls: unknown[] }
       return { ai: g.__aiCalls, routes: g.__routeCalls }
@@ -224,5 +242,78 @@ test('Docs one-shot LLM route takes over a simple command after the local route 
     expect(result.routes.length).toBe(1)
   } finally {
     await closeAndSaveVideo(launched, 'docs-quick-llm-route')
+  }
+})
+
+test('Docs recalls compact task memory semantically through the local embedding bridge', async () => {
+  test.setTimeout(120_000)
+  const { launched, editor, composer } = await launchWithDecision(false, fixture, false)
+  try {
+    await editor.evaluate((path) => {
+      localStorage.setItem(
+        'easyoffice.docs.taskMemory.v1:' + path,
+        JSON.stringify([
+          {
+            goal: '统计华东销售',
+            status: 'completed',
+            lastReply: '华东销售额 12345',
+            actions: ['query_sql'],
+            failedActions: 0,
+            turns: 2,
+            updatedAt: 1000,
+          },
+        ]),
+      )
+    }, fixture)
+    await launched.app.evaluate(({ ipcMain }) => {
+      const g = globalThis as unknown as {
+        __capturedAi?: { messages?: Array<{ role?: string; text?: string }> }
+        __embedCalls?: Array<{ kind?: string; texts?: string[] }>
+      }
+      g.__embedCalls = []
+      ipcMain.removeHandler('kb:embed-memory')
+      ipcMain.handle('kb:embed-memory', (_event, raw: unknown) => {
+        const input = raw as { texts?: unknown; kind?: unknown }
+        g.__embedCalls!.push({
+          kind: typeof input.kind === 'string' ? input.kind : '',
+          texts: Array.isArray(input.texts)
+            ? input.texts.filter((text): text is string => typeof text === 'string')
+            : [],
+        })
+        return (Array.isArray(input.texts) ? input.texts : []).map(() => [1, 0])
+      })
+      ipcMain.removeHandler('ai:stream')
+      ipcMain.handle('ai:stream', (event, request: { requestId: string; messages?: unknown[] }) => {
+        g.__capturedAi = request
+        const send = (chunk: Record<string, unknown>) => {
+          if (!event.sender.isDestroyed())
+            event.sender.send('ai:stream-chunk', { requestId: request.requestId, ...chunk })
+        }
+        setTimeout(() => {
+          send({ type: 'delta', text: 'MEMORY_OK' })
+          send({ type: 'done' })
+        }, 20)
+      })
+    })
+    await composer.fill('上次那个结果是什么')
+    await composer.press('Enter')
+    await expect(editor.locator('.ai-chat')).toContainText('MEMORY_OK', { timeout: 30_000 })
+    const captured = await launched.app.evaluate(() => {
+      const g = globalThis as unknown as {
+        __capturedAi?: { messages?: Array<{ role?: string; text?: string }> }
+        __embedCalls?: Array<{ kind?: string; texts?: string[] }>
+      }
+      return {
+        user: g.__capturedAi?.messages?.filter((message) => message.role === 'user').at(-1)?.text ?? '',
+        calls: g.__embedCalls ?? [],
+      }
+    })
+    expect(captured.user).toContain('<task-memory>')
+    expect(captured.user).toContain('统计华东销售')
+    expect(captured.user).toContain('华东销售额 12345')
+    expect(captured.calls.map((call) => call.kind)).toEqual(['query', 'doc'])
+    expect(captured.calls[0]?.texts?.[0]).toContain('上次那个结果')
+  } finally {
+    await closeAndSaveVideo(launched, 'docs-ai-memory')
   }
 })

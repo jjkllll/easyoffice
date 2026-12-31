@@ -35,6 +35,8 @@ export interface AgentRunResult {
   truncated?: boolean
   /** tokens billed across all turns of the run; absent when the provider never reported usage */
   usage?: AgentTokenUsage
+  /** deterministic simple command handled silently; the UI should not render an assistant reply */
+  silent?: boolean
 }
 
 export interface AgentLoopEvents<TSnapshot> {
@@ -1135,6 +1137,7 @@ export class AgentLoop<TSnapshot = unknown> {
         text: pre.output,
         cancelled: false,
         turnLimit: false,
+        ...(pre.silent ? { silent: true } : {}),
       })
       return
     }

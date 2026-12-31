@@ -113,6 +113,8 @@ export interface PreRouteExecution {
   summary?: string
   isError?: boolean
   mutated?: boolean
+  /** deterministic simple command: execute silently, without an assistant reply */
+  silent?: boolean
   /** activity name shown in tool chips (defaults to decide) */
   toolName?: string
   /** app snapshot captured right before the mutation, for one-click rollback */

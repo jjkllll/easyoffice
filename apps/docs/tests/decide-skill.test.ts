@@ -218,4 +218,14 @@ describe('Docs decide skill', () => {
     expect(r.handled).toBe(true)
     expect(editor.state.doc.textContent).toContain('Hi world')
   })
+
+  it('executes selection formatting quick commands without any model decision', () => {
+    const editor = createEditor()
+    editor.commands.setTextSelection({ from: 1, to: 6 })
+    const tool = createDecideSkill(deps(editor, async () => skillResult()))
+    const quick = tool.executeQuickIntent('把选中的文字加粗')
+    expect(quick?.command.skillId).toBe('docs.text.format')
+    expect(quick?.execution.handled).toBe(true)
+    expect(JSON.stringify(editor.getJSON()).toLowerCase()).toContain('"bold"')
+  })
 })

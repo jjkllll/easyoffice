@@ -27,6 +27,7 @@ import {
   preRouteQuickAllowed,
   streamText,
   type AgentImage,
+  type AgentRequestMetrics,
   type KbSummary,
   type MindMapTreeNode,
 } from '@easyoffice/agent-core'
@@ -60,7 +61,23 @@ import {
 import type { AiPageSetupAccess } from './page-setup'
 import type { AiNotesAccess } from './note-ops'
 import { createDocsSkill } from './docs-skill'
-import { resetPacks, setTurnText } from './prompt-packs'
+import {
+  createPromptState,
+  resetPacks,
+  setEphemeralGuides,
+  setPackTtl,
+  setTurnText,
+  type PromptState,
+} from './prompt-packs'
+import {
+  clearStoredTaskState,
+  readStoredTaskState,
+  rebindTaskMemory,
+  recallTaskMemoryWithSemantic,
+  rememberTaskState,
+  shouldRecallTaskMemory,
+} from './task-memory'
+import { formatRequestMetrics, rebindRequestMetrics, recordRequestMetrics } from './request-metrics'
 import '@easyoffice/ui/macro-bar.css'
 import { candidateSkills, isLocalEndpointFailure } from '@easyoffice/local-models'
 import { MacroBar } from '../macros/MacroBar'
@@ -704,12 +721,25 @@ export function AiPanel({
   const runUsageRef = useRef<AiTokenUsageView | undefined>(undefined)
   /** tokens billed across the panel's session (the composer chip) */
   const [sessionUsage, setSessionUsage] = useState<AiTokenUsageView | undefined>(undefined)
+  const [lastRequestMetrics, setLastRequestMetrics] = useState<AgentRequestMetrics | null>(null)
+  const filePathRef = useRef(filePath)
+  filePathRef.current = filePath
+  /** stable local scope before the first save; records move to the real path afterwards */
+  const tempChatIdRef = useRef('')
+  if (!tempChatIdRef.current) tempChatIdRef.current = `unsaved-${Date.now()}`
+  const taskMemoryScope = (): string => filePathRef.current ?? tempChatIdRef.current
 
   // ── Chat-history persistence ────────────────────────────────────────────
   useEffect(() => {
+    try {
+      const stored = readStoredTaskState(window.localStorage, taskMemoryScope())
+      if (stored) loopRef.current?.restoreTaskState(stored)
+    } catch {
+      // local task state is optional
+    }
     const api = (window as Window & { projectApi?: typeof window.projectApi }).projectApi
     if (!api) return
-    const tempChatId = `unsaved-${Date.now()}`
+    const tempChatId = tempChatIdRef.current
     void api
       .resolveChat({ filePath: filePath ?? null, tempChatId })
       .then((ids) => {
@@ -751,9 +781,16 @@ export function AiPanel({
 
   /** After an unsaved document's first save yields a real path, bind the unsaved-* history to that file (recoverable by path on reopen) */
   useEffect(() => {
+    if (!filePath) return
+    try {
+      rebindTaskMemory(window.localStorage, tempChatIdRef.current, filePath)
+      rebindRequestMetrics(window.localStorage, tempChatIdRef.current, filePath)
+    } catch {
+      // local task records are best-effort
+    }
     const ids = chatRefIds.current
     const api = (window as Window & { projectApi?: typeof window.projectApi }).projectApi
-    if (!api || !ids || !filePath || !ids.chatId.startsWith('unsaved-')) return
+    if (!api || !ids || !ids.chatId.startsWith('unsaved-')) return
     void api
       .rebindChat({ projectId: ids.projectId, tempChatId: ids.chatId, newFilePath: filePath })
       .then((r) => {
@@ -950,6 +987,8 @@ export function AiPanel({
   const decisionUnavailableRef = useRef(false)
 
   const loopRef = useRef<AgentLoop<PmNode> | null>(null)
+  const promptStateRef = useRef<PromptState | null>(null)
+  if (!promptStateRef.current) promptStateRef.current = createPromptState()
   if (!loopRef.current) {
     const numIds = (): NumIds => ({
       bullet: findNumId(blocksRef.current, 'bullet') ?? numIdFallbackRef.current?.bullet ?? null,
@@ -998,6 +1037,7 @@ export function AiPanel({
         () =>
           settingsRef.current.localLlm?.decision?.enabled === true &&
           !decisionUnavailableRef.current,
+        promptStateRef.current,
       ),
       createFilesSkill(availableAttachments),
       createSkillsSkill(),
@@ -1037,10 +1077,41 @@ export function AiPanel({
         settingsRef.current.localLlm?.decision?.enabled === true &&
         !decisionUnavailableRef.current,
     )
+    // Docs context is request-only: guides that are active for a turn must be
+    // re-sent with that turn instead of being remembered as "already loaded".
+    setEphemeralGuides(true, promptStateRef.current)
+    // A loaded capability pack keeps its tools for the current task plus three
+    // following user turns; it can always be loaded again via load_guide.
+    setPackTtl(3, promptStateRef.current)
     loopRef.current = new AgentLoop<PmNode>({
       transport: transportRef.current,
       systemSuffix: aiLangDirective,
       skill: loopSkill,
+      ephemeralContext: true,
+      dropStaleImages: true,
+      taskStateContext: true,
+      includeTaskState: (instruction, state) =>
+        state.status === 'partial' || shouldRecallTaskMemory(instruction),
+      recallContext: async (instruction) => {
+        try {
+          return await recallTaskMemoryWithSemantic(
+            window.localStorage,
+            taskMemoryScope(),
+            instruction,
+            async (texts, kind) => {
+              const embed = window.desktop?.kbEmbedMemory
+              if (typeof embed !== 'function') return []
+              const vectors = await embed([...texts], kind)
+              return vectors ?? []
+            },
+            loopRef.current?.currentTaskState ?? null,
+          )
+        } catch {
+          return ''
+        }
+      },
+      toolReceipts: { keepRecentRuns: 1, maxChars: 800 },
+      compaction: { maxTokens: 16_000, keepRecentTokens: 4_000 },
       preRoute: async (instruction, signal, captureSnapshot) => {
         decisionUnavailableRef.current = false
         const editor = editorRef.current
@@ -1060,6 +1131,7 @@ export function AiPanel({
           transport: transportRef.current,
           candidates: candidateSkills('docs', context),
           simple: looksLikeSimpleDocsCommand(instruction),
+          hedgeMs: 400,
           ...(captureSnapshot ? { captureSnapshot } : {}),
           ...(signal ? { signal } : {}),
         })
@@ -1129,7 +1201,34 @@ export function AiPanel({
           setSessionUsage((prev) => addTokenUsage(prev, usage))
           patchLastAssistant({ usage: runUsageRef.current })
         },
-        onDone: ({ text, cancelled, turnLimit, truncated }) => {
+        onTaskState: (state) => {
+          try {
+            rememberTaskState(window.localStorage, taskMemoryScope(), state)
+          } catch {
+            // persistence is best-effort
+          }
+        },
+        onRequestMetrics: (metrics) => {
+          setLastRequestMetrics(metrics)
+          try {
+            recordRequestMetrics(window.localStorage, taskMemoryScope(), metrics)
+          } catch {
+            // diagnostics are best-effort
+          }
+        },
+        onDone: ({ text, cancelled, turnLimit, truncated, silent }) => {
+          if (silent && !cancelled) {
+            // Deterministic simple commands act on the document and do not
+            // produce an assistant reply; drop the placeholder bubble.
+            setChat((prev) => {
+              const next = [...prev]
+              if (next.at(-1)?.role === 'assistant') next.pop()
+              return next
+            })
+            setBusy(false)
+            window.dispatchEvent(new Event('ai-docs-run-done'))
+            return
+          }
           // module-level t: the loop instance is created only once; the component's t goes stale with the first-render closure
           const baseText = turnLimit
             ? [text, tModule('aiTurnLimit')].filter(Boolean).join('\n\n')
@@ -1416,7 +1515,7 @@ export function AiPanel({
         pendingSendRef.current = null
         // the capability packs are chosen from the words of this request (the
         // skill's getters get no arguments), plus the document's own state
-        setTurnText(instruction)
+        setTurnText(instruction, promptStateRef.current!)
         return loop.run(await withSkillBodies(instruction, sentSkills), images)
       })
   }
@@ -1499,7 +1598,7 @@ export function AiPanel({
   }
 
   const newChat = () => {
-    resetPacks()
+    resetPacks(promptStateRef.current!)
     msgQueue.clear()
     if (pendingSendRef.current) {
       pendingSendRef.current.aborted = true
@@ -1507,6 +1606,13 @@ export function AiPanel({
     }
     abandonWriter()
     loopRef.current?.reset()
+    loopRef.current?.restoreTaskState(null)
+    try {
+      clearStoredTaskState(window.localStorage, taskMemoryScope())
+    } catch {
+      // ignore
+    }
+    setLastRequestMetrics(null)
     setBusy(false)
     setChat([])
     // Restored history is painted above the live turn: without this the
@@ -2223,7 +2329,13 @@ export function AiPanel({
           footerStart={
             <>
               <AiModelPicker bridge={MODEL_BRIDGE} lang={lang} />
-              {sessionUsage && <AiUsageChip usage={sessionUsage} session lang={lang} />}
+              <span
+                title={
+                  lastRequestMetrics ? formatRequestMetrics(lastRequestMetrics) : undefined
+                }
+              >
+                {sessionUsage && <AiUsageChip usage={sessionUsage} session lang={lang} />}
+              </span>
               <AiSkillsMenu
                 lang={lang}
                 listSkills={listSkillsForMenu}

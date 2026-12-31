@@ -319,6 +319,8 @@ const api: DesktopApi = {
   kbSearch: (query: { q: string; limit?: number; scope?: 'auto' | 'local' | 'lan' }) =>
     ipcRenderer.invoke('kb:search', query),
   kbRead: (path: string, offset: number) => ipcRenderer.invoke('kb:read', { path, offset }),
+  kbEmbedMemory: (texts: string[], kind: 'query' | 'doc') =>
+    ipcRenderer.invoke('kb:embed-memory', { texts, kind }),
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   openNewTab: (openPath?: string | null) => ipcRenderer.invoke('win:new', openPath ?? null),
   openSourcePath: (path: string) => ipcRenderer.invoke('home:open-path', path),

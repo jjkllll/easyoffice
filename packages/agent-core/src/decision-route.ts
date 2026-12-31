@@ -19,6 +19,8 @@ export interface DecisionRouteResult {
   latencyMs: number
   /** structured prompt plan answered by the same decision-model call */
   plan?: PromptPlan | null
+  /** optional LLM quick-route parameters, validated by the app executor before use */
+  params?: Record<string, unknown>
 }
 
 export interface DecisionBridge {
@@ -60,6 +62,8 @@ export interface DecisionSkillExecution {
   summary?: string
   isError?: boolean
   mutated?: boolean
+  /** deterministic simple command handled silently */
+  silent?: boolean
   handled?: boolean
 }
 
@@ -212,6 +216,7 @@ export async function preRouteAssess(input: {
       ...(execution.summary ? { summary: execution.summary } : {}),
       ...(execution.isError ? { isError: true } : {}),
       ...(execution.mutated ? { mutated: true } : {}),
+      ...(execution.silent ? { silent: true } : {}),
       ...(execution.mutated && snapshot !== undefined ? { snapshotBefore: snapshot } : {}),
       ...(plan ? { plan } : {}),
     }
@@ -262,6 +267,7 @@ export async function preRouteWithDecision(input: {
       ...(execution.summary ? { summary: execution.summary } : {}),
       ...(execution.isError ? { isError: true } : {}),
       ...(execution.mutated ? { mutated: true } : {}),
+      ...(execution.silent ? { silent: true } : {}),
       ...(execution.mutated && snapshot !== undefined ? { snapshotBefore: snapshot } : {}),
     }
   } catch {

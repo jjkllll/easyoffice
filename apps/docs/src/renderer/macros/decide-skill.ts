@@ -4,8 +4,13 @@ import type { AgentToolCall, AgentTransport } from '@easyoffice/agent-core'
 import { DECISION_ROUTE_TIMEOUT_MS } from '@easyoffice/agent-core'
 
 export { withDecideTool } from '@easyoffice/agent-core'
-import { resolveDocsSkill, resolveTarget, type DocsSkillId } from './skill-params'
-import { matchDocsQuickIntent, type QuickDocsCommand } from './quick-command'
+import {
+  resolveDocsSkill,
+  resolveTarget,
+  type DocsOpTarget,
+  type DocsSkillId,
+} from './skill-params'
+import { matchDocsQuickCommands, type QuickDocsCommand } from './quick-command'
 import type { AiDocExtras } from '../ai/tools'
 
 /**
@@ -23,6 +28,7 @@ export interface DecideRouteResult {
   confidence: number
   alternatives: Array<{ id: string; label: string; probability: number }>
   latencyMs: number
+  params?: Record<string, unknown>
 }
 
 export interface DecideDeps {
@@ -52,6 +58,8 @@ export interface DecideExecution {
   mutated?: boolean
   /** true when the decision model actually handled the request (direct path may skip LLM) */
   handled?: boolean
+  /** deterministic simple command: execute silently, without an assistant reply */
+  silent?: boolean
 }
 
 /** Match + execution for a zero-model Docs quick command. */
@@ -129,8 +137,9 @@ function targetSize(
   intent: string,
   hasSelection: boolean,
   styleLevels: Map<string, number>,
+  targetOverride?: DocsOpTarget,
 ): number | undefined {
-  const target = resolveTarget(intent, hasSelection)
+  const target = targetOverride ?? resolveTarget(intent, hasSelection)
   if (target.nodeType) {
     let found: number | undefined
     editor.state.doc.descendants((node, pos) => {
@@ -144,6 +153,10 @@ function targetSize(
           const level = isHeading ? Number(node.attrs.level) : styleLevel
           if (level !== target.headingLevel) return true
         }
+        if (target.headingLevels !== undefined) {
+          const level = isHeading ? Number(node.attrs.level) : styleLevel
+          if (level === undefined || !target.headingLevels.includes(level)) return true
+        }
       } else if (node.type.name !== target.nodeType) {
         return true
       }
@@ -153,6 +166,21 @@ function targetSize(
     if (found !== undefined) return found
   }
   return currentSize(editor)
+}
+
+function targetFromParams(
+  raw: Record<string, unknown> | undefined,
+  hasSelection: boolean,
+): DocsOpTarget | undefined {
+  const value = raw?.target
+  if (typeof value !== 'string') return undefined
+  if (value === 'selection') return hasSelection ? { scope: 'selection' } : undefined
+  if (value === 'document') return { scope: 'document' }
+  if (value === 'all-headings') return { nodeType: 'docHeading' }
+  if (value === 'all-subheadings') return { nodeType: 'docHeading', headingLevels: [2, 3, 4, 5, 6] }
+  if (value === 'body') return { nodeType: 'docParagraph' }
+  const level = /^level-([1-6])$/.exec(value)
+  return level ? { nodeType: 'docHeading', headingLevel: Number(level[1]) } : undefined
 }
 
 /** A named paragraph style the user's own words identify; otherwise undefined. */
@@ -202,22 +230,38 @@ function executeResolvedDocsSkill(
   skillId: string,
   intent: string,
   label: string,
+  params?: Record<string, unknown>,
 ): DecideExecution {
   const editor = deps.editor()
   const hasSelection = !editor.state.selection.empty
   if (skillId === 'docs.apply-style') {
     const extras = deps.extras?.()
-    const style = namedParagraphStyle(extras, intent)
+    const wanted = typeof params?.styleName === 'string' ? params.styleName.trim().toLowerCase() : ''
+    const style =
+      (wanted
+        ? (extras?.styles?.list() ?? []).find(
+            (entry) =>
+              entry.type === 'paragraph' &&
+              ((entry.name ?? '').trim().toLowerCase() === wanted ||
+                (entry.styleId ?? '').trim().toLowerCase() === wanted),
+          )
+        : undefined) ?? namedParagraphStyle(extras, intent)
     if (!style) {
       return fallback(
         '本地决策模型选择了套用样式，但文档样式中没有可从原话解析的段落样式名：请向用户确认样式名，或按常规方式完成。',
       )
     }
-    const target = hasSelection
-      ? ({ scope: 'selection' } as const)
-      : /全文|所有|全部|整个文档|整个|全部段落/.test(intent)
-        ? ({ scope: 'document' } as const)
-        : undefined
+    const override = targetFromParams(params, hasSelection)
+    const target =
+      override?.scope === 'selection'
+        ? ({ scope: 'selection' } as const)
+        : override?.scope === 'document'
+          ? ({ scope: 'document' } as const)
+          : hasSelection
+            ? ({ scope: 'selection' } as const)
+            : /全文|所有|全部|整个文档|整个|全部段落/.test(intent)
+              ? ({ scope: 'document' } as const)
+              : undefined
     if (!target) {
       return fallback(
         '套用样式需要明确的选区或“全文/所有段落”范围：请向用户确认目标范围，或按常规方式完成。',
@@ -242,6 +286,7 @@ function executeResolvedDocsSkill(
       summary: label,
       mutated: true,
       handled: true,
+      silent: true,
     }
   }
   if (!WIRED_SKILLS.has(skillId)) {
@@ -250,10 +295,19 @@ function executeResolvedDocsSkill(
     )
   }
   const extras = deps.extras?.()
-  const baseSize = targetSize(editor, intent, hasSelection, styleHeadingLevels(extras))
+  const targetOverride = targetFromParams(params, hasSelection)
+  const baseSize = targetSize(
+    editor,
+    intent,
+    hasSelection,
+    styleHeadingLevels(extras),
+    targetOverride,
+  )
   const resolved = resolveDocsSkill(skillId as DocsSkillId, intent, {
     hasSelection,
     ...(baseSize !== undefined ? { currentSizePt: baseSize } : {}),
+    ...(targetOverride ? { target: targetOverride } : {}),
+    ...(params ? { params } : {}),
   })
   if (resolved.needsInput && resolved.needsInput.length > 0) {
     const asked = resolved.needsInput
@@ -284,6 +338,7 @@ function executeResolvedDocsSkill(
     summary: label,
     mutated: true,
     handled: true,
+    silent: true,
   }
 }
 
@@ -346,7 +401,7 @@ async function executeIntent(
   if (routed.outcome !== 'skill' || !routed.skill) {
     return fallback(`决策路由未接管（${routed.reason}）：请按常规方式自己选择工具完成这个请求。`)
   }
-  return executeResolvedDocsSkill(deps, routed.skill.id, intent, routed.skill.label)
+  return executeResolvedDocsSkill(deps, routed.skill.id, intent, routed.skill.label, routed.params)
 }
 
 export function createDecideSkill(deps: DecideDeps): {
@@ -371,12 +426,71 @@ export function createDecideSkill(deps: DecideDeps): {
     },
     executeQuickIntent: (intent, beforeExecute) => {
       const text = intent.trim()
-      const command = matchDocsQuickIntent(text)
-      if (!command) return null
+      const hasSelection = !deps.editor().state.selection.empty
+      const commands = matchDocsQuickCommands(text, { hasSelection })
+      if (commands.length === 0) return null
       beforeExecute?.()
+      const first = commands[0]!
+      if (commands.length === 1) {
+        return {
+          command: first,
+          execution: executeResolvedDocsSkill(deps, first.skillId, text, first.label),
+        }
+      }
+      const editor = deps.editor()
+      const extras = deps.extras?.()
+      const resolved = commands.map((command) => {
+        const clause = command.intent ?? text
+        const baseSize = targetSize(editor, clause, hasSelection, styleHeadingLevels(extras))
+        return resolveDocsSkill(command.skillId, clause, {
+          hasSelection,
+          ...(baseSize !== undefined ? { currentSizePt: baseSize } : {}),
+        })
+      })
+      const missing = resolved.find((entry) => entry.ops.length === 0 || (entry.needsInput?.length ?? 0) > 0)
+      if (missing) {
+        const detail =
+          missing.needsInput
+            ?.map((field) => `${field.label}：${field.options.join(' / ')}`)
+            .join('；') ?? 'no target'
+        return {
+          command: first,
+          execution: fallback(`还缺参数，请向用户确认——${detail}`, 'needs input'),
+        }
+      }
+      const outcome = executeOps(
+        editor,
+        resolved.flatMap((entry) => entry.ops),
+        {
+          source: 'macro',
+          ...(extras?.styles ? { styles: extras.styles } : {}),
+        },
+      )
+      if (!outcome.ok) {
+        return {
+          command: first,
+          execution: fallback(`执行失败：${outcome.error ?? outcome.summary}`),
+        }
+      }
+      const changed = outcome.results.reduce((sum, result) => sum + (result.changed ?? 0), 0)
+      if (changed === 0) {
+        return {
+          command: first,
+          execution: fallback(
+            `没有修改任何内容——文档里没有找到可执行「${commands.map((command) => command.label).join('、')}」的目标。请选中要修改的段落，或说明具体范围。`,
+            'no target',
+          ),
+        }
+      }
       return {
-        command,
-        execution: executeResolvedDocsSkill(deps, command.skillId, text, command.label),
+        command: first,
+        execution: {
+          output: `已执行：${resolved.map((entry) => entry.explanation).join('；')}（改动 ${changed} 处，可一次撤销）。`,
+          summary: first.label,
+          mutated: true,
+          handled: true,
+          silent: true,
+        },
       }
     },
     executeIntent: (intent, routed) => executeIntent(deps, intent, routed),

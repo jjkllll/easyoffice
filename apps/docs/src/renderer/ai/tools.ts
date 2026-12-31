@@ -23,6 +23,7 @@ import { MIND_MAP_LIMITS, MIND_MAP_TOOL, parseMindMapTree } from '@easyoffice/ag
 import { COMMANDS } from '../../shared/commands'
 import type { PrintJobRequest, PrintOutcome } from '../print-job'
 import { executeOps, opNames } from './ops'
+import { insertAttachmentText } from './attachment-insert'
 import { replaceAllInDoc, type ReplaceRequest } from './text-replace'
 import { clipExcerpt, repliesOf, resolveCommentAnchor } from './comment-ops'
 import { redactTextBetween } from './redact-view'
@@ -122,7 +123,7 @@ import {
  * into three safe primitives plus the deterministic command engine.
  */
 
-const READ_MAX_CHARS = 24_000
+const READ_MAX_CHARS = 12_000
 
 export const AGENT_TOOLS: AgentToolDef[] = [
   {
@@ -166,6 +167,21 @@ export const AGENT_TOOLS: AgentToolDef[] = [
         payload: { type: 'string', description: 'optional value the command reads' },
       },
       required: ['id'],
+    },
+  },
+  {
+    name: 'undo_operations',
+    description:
+      'Undo the last N document edit operations in one call, equivalent to pressing Undo N times (one call replaces multiple run_command("undo") rounds). Reports how many steps were actually undone. Chat messages and history entries are not removed.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        count: {
+          type: 'integer',
+          description: 'number of undo steps, default 1 (positive integer)',
+        },
+      },
+      required: [],
     },
   },
   {
@@ -227,6 +243,31 @@ export const AGENT_TOOLS: AgentToolDef[] = [
         },
       },
       required: ['html'],
+    },
+  },
+  {
+    name: 'insert_attachment_content',
+    description:
+      'Insert the text content of an attached document directly into the open document without the model reading and retyping it. Reads the attachment locally, copies its paragraphs/headings/lists in one deterministic edit after the target block, and uses the current document formatting (anchor paragraph style/font for body text, current Heading N / list styles). Use this for requests like "把附件内容添加到某段后面" instead of read_attachment + insert_content/write_document.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        attachmentIndex: {
+          type: 'integer',
+          description: '0-based attachment index from the attachment list',
+        },
+        afterBlockIndex: {
+          type: 'integer',
+          description:
+            'insert after this block index; -1 = start of document; omitted = after the block containing the cursor',
+        },
+        afterText: {
+          type: 'string',
+          description:
+            'alternative to afterBlockIndex: insert after the first block whose text contains this substring',
+        },
+      },
+      required: ['attachmentIndex'],
     },
   },
   {
@@ -699,7 +740,8 @@ export const AGENT_TOOLS: AgentToolDef[] = [
         },
         series: {
           type: 'array',
-          description: 'data series; values match categories length, null for missing; pie uses only the first series',
+          description:
+            'data series; values match categories length, null for missing; pie uses only the first series',
           items: {
             type: 'object',
             properties: {
@@ -797,7 +839,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     name: 'create_document',
     description:
       'Create a new standalone file in the default save folder and open it in a new tab; the current document is not modified. ' +
-      "type docx (default) and pdf take the same restricted HTML as insert_content; md takes Markdown; html takes a complete standalone page. For docx, optional images (attachmentIndex) and charts (insert_chart shape) are added after the content; afterBlockIndex is 0-based in the supplied content and omitted appends at the end.",
+      'type docx (default) and pdf take the same restricted HTML as insert_content; md takes Markdown; html takes a complete standalone page. For docx, optional images (attachmentIndex) and charts (insert_chart shape) are added after the content; afterBlockIndex is 0-based in the supplied content and omitted appends at the end.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -819,7 +861,10 @@ export const AGENT_TOOLS: AgentToolDef[] = [
             type: 'object',
             properties: {
               attachmentIndex: { type: 'integer', description: '0-based image attachment index' },
-              afterBlockIndex: { type: 'integer', description: 'insert after this content block; omit = append' },
+              afterBlockIndex: {
+                type: 'integer',
+                description: 'insert after this content block; omit = append',
+              },
               maxWidthPx: { type: 'integer', description: 'max width px (default 480)' },
             },
             required: ['attachmentIndex'],
@@ -827,7 +872,8 @@ export const AGENT_TOOLS: AgentToolDef[] = [
         },
         charts: {
           type: 'array',
-          description: 'docx only: native Word charts to add after the content (same fields as insert_chart)',
+          description:
+            'docx only: native Word charts to add after the content (same fields as insert_chart)',
           items: {
             type: 'object',
             properties: {
@@ -845,7 +891,10 @@ export const AGENT_TOOLS: AgentToolDef[] = [
                   required: ['values'],
                 },
               },
-              afterBlockIndex: { type: 'integer', description: 'insert after this content block; omit = append' },
+              afterBlockIndex: {
+                type: 'integer',
+                description: 'insert after this content block; omit = append',
+              },
             },
             required: ['kind', 'categories', 'series'],
           },
@@ -1148,6 +1197,29 @@ async function attachmentImageSource(
   return { base64: result.base64, mime: result.mime, name: att.name, ext: att.ext }
 }
 
+const MAX_ATTACHMENT_TEXT_CHARS = 500_000
+
+/** read every page of an attachment's extracted text (no model round-trips) */
+async function readAttachmentTextFully(att: AttachmentMeta): Promise<string> {
+  const chunks: string[] = []
+  let offset = 0
+  let total = Number.POSITIVE_INFINITY
+  for (let guard = 0; guard < 100; guard++) {
+    const result = await window.desktop.readAttachment(att.path, offset, 48_000)
+    if (!result.ok) throw new Error(result.error ?? `could not read attachment ${att.name}`)
+    const text = result.text ?? ''
+    if (typeof result.totalChars === 'number') total = result.totalChars
+    chunks.push(text)
+    offset += text.length
+    if (offset > MAX_ATTACHMENT_TEXT_CHARS)
+      throw new Error(
+        `attachment "${att.name}" text exceeds ${MAX_ATTACHMENT_TEXT_CHARS} characters; ask the user to split it`,
+      )
+    if (text.length === 0 || offset >= total) break
+  }
+  return chunks.join('')
+}
+
 /** Async tools: web search / image search / insert web image. */
 async function executeAsyncTool(
   editor: Editor,
@@ -1155,8 +1227,49 @@ async function executeAsyncTool(
   signal?: AbortSignal,
   getAttachments?: () => readonly AttachmentMeta[],
   track?: AiTrack,
+  numIds?: NumIds,
+  scope?: SelectionScope | null,
 ): Promise<ToolExecution> {
   switch (call.name) {
+    case 'insert_attachment_content': {
+      const label = '插入附件内容'
+      const list = getAttachments?.() ?? []
+      const index = Number(call.input.attachmentIndex)
+      const att = Number.isInteger(index) ? list[index] : undefined
+      if (!att) return fail(label, 'invalid attachmentIndex (0-based, see the attachment list)')
+      if (ATTACHMENT_IMAGE_EXTS.has(att.ext))
+        return fail(
+          label,
+          `${att.name} is an image attachment; use insert_image or image_to_document instead`,
+        )
+      let text: string
+      try {
+        text = await readAttachmentTextFully(att)
+      } catch (e) {
+        return fail(label, e instanceof Error ? e.message : String(e))
+      }
+      if (signal?.aborted) return fail(label, 'stopped by the user; nothing was inserted')
+      if (editor.isDestroyed) return fail(label, 'the document was closed')
+      if (editedExternally(editor)) return fail(label, STALE_DOC_ERROR)
+      const res = insertAttachmentText(
+        editor,
+        text,
+        call.input,
+        numIds ?? { bullet: null, ordered: null },
+        track,
+        scope,
+      )
+      if (!res.ok) return fail(label, res.error)
+      markDocSeen(editor)
+      return {
+        output:
+          `Copied attachment "${att.name}" directly into the document: ${res.blocks} block(s), ${res.chars} characters, ` +
+          (res.blank ? 'inserted as the whole document.' : `inserted after block ${res.after}.`) +
+          ' Body paragraphs/list items use the target paragraph current formatting; headings/lists use the current document own styles. The model did not retype the content. Block indexes changed; use get_document_context if you need current indexes. Reply with one short sentence; do not paste the content.',
+        mutated: true,
+        summary: t('aiSumInsertedBlocks', { count: res.blocks }),
+      }
+    }
     case 'web_search': {
       const query = String(call.input.query ?? '').trim()
       if (!query) return fail(t('aiSumWebSearch'), 'query must not be empty')
@@ -1830,6 +1943,7 @@ export function executeTool(
   if (
     call.name === 'web_search' ||
     call.name === 'image_search' ||
+    call.name === 'insert_attachment_content' ||
     call.name === 'insert_image' ||
     call.name === 'crop_image' ||
     call.name === 'image_to_document' ||
@@ -1838,7 +1952,7 @@ export function executeTool(
     call.name === 'analyze_media' ||
     call.name === 'create_document'
   ) {
-    return executeAsyncTool(editor, call, signal, getAttachments, track)
+    return executeAsyncTool(editor, call, signal, getAttachments, track, numIds, scope)
   }
   if (call.name === 'write_document')
     return writeDocument(editor, call, numIds, track, signal, writer, pageSetup)
@@ -2053,6 +2167,32 @@ function executeSyncTool(
         output: `已执行命令 ${id}${payload !== undefined ? `（参数：${payload}）` : ''}。`,
         mutated: true,
         summary: `执行 ${id}`,
+      }
+    }
+
+    case 'undo_operations': {
+      const label = '撤销操作'
+      const raw = Number(call.input.count ?? 1)
+      if (!Number.isInteger(raw) || raw < 1) return fail(label, 'count must be a positive integer')
+      const count = Math.min(raw, 100)
+      const docBefore = editor.state.doc
+      let undone = 0
+      for (let i = 0; i < count; i++) {
+        if (!editor.can().undo()) break
+        if (!editor.commands.undo()) break
+        undone++
+      }
+      if (undone === 0)
+        return {
+          output: '没有可撤销的操作，文档未改动。',
+          mutated: false,
+          summary: '撤销：无可撤销操作',
+        }
+      const changed = !editor.state.doc.eq(docBefore)
+      return {
+        output: `已撤销 ${undone} 次操作${undone < count ? `（历史中只有 ${undone} 步可撤销）` : ''}；文档已回退。`,
+        mutated: changed,
+        summary: `撤销 ${undone} 次操作`,
       }
     }
 

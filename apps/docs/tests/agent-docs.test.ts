@@ -6,6 +6,7 @@ import { createDocsSkill } from '../src/renderer/ai/docs-skill'
 import { buildDocContext, countWords, documentTextForWordCount } from '../src/renderer/ai/protocol'
 import { executeTool } from '../src/renderer/ai/tools'
 import { appendStreamedNodes } from '../src/renderer/file-actions'
+import { resetPacks, setTurnText } from '../src/renderer/ai/prompt-packs'
 
 /**
  * End-to-end through the local stack: AgentLoop -> docs skill -> tools ->
@@ -27,6 +28,100 @@ const heading = (t: string, level = 1): JsonNode => ({
   type: 'docHeading',
   attrs: { docxIndex: null, level },
   content: [text(t)],
+})
+
+describe('adaptive Docs context', () => {
+  it('omits the block list and selection body for a selection formatting command', () => {
+    resetPacks()
+    const editor = createEditor([heading('Title'), para('Alpha beta gamma delta')])
+    const block0Size = editor.state.doc.child(0).nodeSize
+    editor.commands.setTextSelection({ from: block0Size + 2, to: block0Size + 6 })
+    setTurnText('把选中的文字加粗')
+    try {
+      const skill = createDocsSkill(() => editor, () => NUM_IDS)
+      const context = skill.buildContext!()
+      expect(context).toContain('Current selection: block 1')
+      expect(context).toContain('selection text omitted for this formatting-focused request')
+      expect(context).not.toContain('Document block list:')
+      expect(context).not.toContain('<sel>')
+      expect(context).not.toContain('Content selected by the user')
+    } finally {
+      resetPacks()
+    }
+  })
+
+  it('keeps selection content but omits the block list for a selection rewrite', () => {
+    resetPacks()
+    const editor = createEditor([heading('Title'), para('Alpha beta gamma delta')])
+    const block0Size = editor.state.doc.child(0).nodeSize
+    editor.commands.setTextSelection({ from: block0Size + 2, to: block0Size + 6 })
+    setTurnText('把这段文字润色一下')
+    try {
+      const skill = createDocsSkill(() => editor, () => NUM_IDS)
+      const context = skill.buildContext!()
+      expect(context).toContain('Current selection: block 1')
+      expect(context).toContain('Content selected by the user')
+      expect(context).toContain('<sel>')
+      expect(context).not.toContain('Document block list:')
+    } finally {
+      resetPacks()
+    }
+  })
+
+  it('keeps the block list and drops the selection context for a whole-document command', () => {
+    resetPacks()
+    const editor = createEditor([heading('Title'), para('Alpha beta gamma delta')])
+    const block0Size = editor.state.doc.child(0).nodeSize
+    editor.commands.setTextSelection({ from: block0Size + 2, to: block0Size + 6 })
+    setTurnText('把全文行距改为1.5')
+    try {
+      const skill = createDocsSkill(() => editor, () => NUM_IDS)
+      const context = skill.buildContext!()
+      expect(context).toContain('Document block list:')
+      expect(context).not.toContain('Content selected by the user')
+    } finally {
+      resetPacks()
+    }
+  })
+
+  it('widens the next turn after get_document_context, then returns to the lean context', async () => {
+    resetPacks()
+    const editor = createEditor([heading('Title'), para('Alpha beta gamma delta')])
+    const block0Size = editor.state.doc.child(0).nodeSize
+    editor.commands.setTextSelection({ from: block0Size + 2, to: block0Size + 6 })
+    setTurnText('把选中的文字加粗')
+    try {
+      const skill = createDocsSkill(() => editor, () => NUM_IDS)
+      const lean = skill.buildContext!()
+      expect(lean).not.toContain('Document block list:')
+      await skill.executeTool({ id: 'ctx', name: 'get_document_context', input: {} })
+      const escalated = skill.buildContext!()
+      expect(escalated).toContain('Document block list:')
+      expect(escalated).toContain('<sel>')
+      const backToLean = skill.buildContext!()
+      expect(backToLean).not.toContain('Document block list:')
+      expect(backToLean).toContain('selection text omitted for this formatting-focused request')
+    } finally {
+      resetPacks()
+    }
+  })
+
+  it('emits a compact content-free document delta after a tool mutation', async () => {
+    const editor = createEditor([heading('Title'), para('Original body')])
+    const skill = createDocsSkill(() => editor, () => NUM_IDS)
+    skill.buildContext!()
+    const inserted = await skill.executeTool({
+      id: 'insert',
+      name: 'insert_content',
+      input: { html: '<p>Added secret text</p>', afterBlockIndex: 0 },
+    })
+    expect(inserted.isError).toBeFalsy()
+    const delta = skill.buildMutationContext!()
+    expect(delta).toContain('<document-delta>')
+    expect(delta).toContain('3 blocks now (was 2)')
+    expect(delta).toContain('get_document_context')
+    expect(delta).not.toContain('Added secret text')
+  })
 })
 const para = (t: string): JsonNode => ({
   type: 'docParagraph',
@@ -224,30 +319,35 @@ describe('content read/write tools', () => {
     // one paragraph well past the 24k read cap
     const long = 'A'.repeat(30_000)
     const editor = createEditor([heading('Long chapter', 1), para(long)])
-    const first = await executeTool(
-      editor,
-      { id: 't1', name: 'read_blocks', input: { startBlockIndex: 0, endBlockIndex: 1 } },
-      NUM_IDS,
-    )
-    expect(first.isError).toBeUndefined()
-    const match = first.output.match(/offset=(\d+)/)
-    expect(first.output).toContain('truncated')
-    expect(match).not.toBeNull()
-    const offset = Number(match![1])
-    const second = await executeTool(
-      editor,
-      {
-        id: 't2',
-        name: 'read_blocks',
-        input: { startBlockIndex: 0, endBlockIndex: 1, offset },
-      },
-      NUM_IDS,
-    )
-    expect(second.isError).toBeUndefined()
-    expect(second.output).toContain('end of range')
-    const stitched =
-      first.output.slice(0, first.output.lastIndexOf('\n…(truncated')) +
-      second.output.slice(0, second.output.lastIndexOf('\n(end of range'))
+    let offset = 0
+    let pagesRead = 0
+    let finished = false
+    let stitched = ''
+    while (!finished && pagesRead < 5) {
+      const page = await executeTool(
+        editor,
+        {
+          id: `t${pagesRead + 1}`,
+          name: 'read_blocks',
+          input: { startBlockIndex: 0, endBlockIndex: 1, offset },
+        },
+        NUM_IDS,
+      )
+      expect(page.isError).toBeUndefined()
+      if (page.output.includes('end of range')) {
+        stitched += page.output
+        finished = true
+      } else {
+        expect(page.output).toContain('truncated')
+        const next = page.output.match(/offset=(\d+)/)
+        expect(next).not.toBeNull()
+        stitched += page.output.slice(0, page.output.lastIndexOf('\n…(truncated'))
+        offset = Number(next![1])
+      }
+      pagesRead += 1
+    }
+    expect(pagesRead).toBeGreaterThan(1)
+    expect(finished).toBe(true)
     expect(stitched).toContain('<h1>Long chapter</h1>')
     expect(stitched).toContain(long)
     // an offset beyond the content is an explicit error, not an empty read

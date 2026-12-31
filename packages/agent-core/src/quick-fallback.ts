@@ -8,7 +8,6 @@ import { preRouteAllowed } from './pre-route-eligibility'
 import { preRouteAssess } from './decision-route'
 import type {
   DecisionBridge,
-  DecisionRouteResult,
   DecisionSkillExecution,
   DecisionSkillTool,
 } from './decision-route'
@@ -16,13 +15,15 @@ import type { PreRouteAssessment } from './prompt-plan'
 import type { PreRouteEligibility } from './pre-route-eligibility'
 import type { AgentTransport, PreRouteExecution } from './types'
 
-export const QUICK_LLM_ROUTE_TIMEOUT_MS = 2_000
-const MAX_ROUTER_TEXT_CHARS = 400
+export const QUICK_LLM_ROUTE_TIMEOUT_MS = 3_000
+const MAX_ROUTER_TEXT_CHARS = 1_200
 
 export interface QuickRouteCandidate {
   id: string
   label: string
   when: string
+  /** optional hint describing valid structured params for this skill */
+  params?: string
 }
 
 /** Tool shape accepted by the shared editor pre-route orchestration. */
@@ -39,6 +40,7 @@ export type QuickIntentTool = DecisionSkillTool & {
 export interface QuickLlmChoice {
   skillId: string
   label: string
+  params?: Record<string, unknown>
 }
 
 export interface QuickFallbackOutcome {
@@ -51,14 +53,17 @@ const ROUTER_SYSTEM = [
   'You are a routing classifier for EasyOffice. Choose at most one skill id from the candidate list that matches the user request.',
   'Choose none if the request is a question, chat, analysis, summary, rewriting, content generation, or is ambiguous.',
   'You only route: do not answer, do not execute, do not explain.',
-  'Reply with only a JSON object, no markdown: {"skill":"<id or none>"}',
+  'Reply with only a JSON object, no markdown: {"skill":"<id or none>","params":{...}}.',
+  'Include params only when the request explicitly states those values and a candidate params hint lists them; never invent parameters. Omit params when unsure.',
 ].join('\n')
 
 function routerPrompt(intent: string, candidates: readonly QuickRouteCandidate[]): string {
   return [
     'User request: ' + intent,
     'Candidate skills (id: when):',
-    ...candidates.map((skill) => `- ${skill.id}: ${skill.when}`),
+    ...candidates.map(
+      (skill) => `- ${skill.id}: ${skill.when}${skill.params ? ' params: ' + skill.params : ''}`,
+    ),
     '- none: none of the above',
   ].join('\n')
 }
@@ -85,7 +90,19 @@ export function parseQuickLlmChoice(
   const skill = (parsed as { skill?: unknown }).skill
   if (typeof skill !== 'string' || skill === 'none') return null
   const match = candidates.find((entry) => entry.id === skill)
-  return match ? { skillId: match.id, label: match.label } : null
+  if (!match) return null
+  const rawParams = (parsed as { params?: unknown }).params
+  const params =
+    rawParams && typeof rawParams === 'object' && !Array.isArray(rawParams)
+      ? Object.fromEntries(
+          Object.entries(rawParams as Record<string, unknown>).filter(
+            ([key]) => key !== '__proto__' && key !== 'prototype' && key !== 'constructor',
+          ),
+        )
+      : undefined
+  return params && Object.keys(params).length > 0
+    ? { skillId: match.id, label: match.label, params }
+    : { skillId: match.id, label: match.label }
 }
 
 /** One tiny no-tool classification call; bounded output, one attempt, abortable. */
@@ -212,6 +229,7 @@ export function preRouteResultFrom(
     summary?: string
     isError?: boolean
     mutated?: boolean
+    silent?: boolean
   },
   snapshotBefore?: unknown,
 ): PreRouteExecution {
@@ -220,6 +238,7 @@ export function preRouteResultFrom(
     ...(execution.summary ? { summary: execution.summary } : {}),
     ...(execution.isError ? { isError: true } : {}),
     ...(execution.mutated ? { mutated: true } : {}),
+    ...(execution.silent ? { silent: true } : {}),
     ...(execution.mutated && snapshotBefore !== undefined ? { snapshotBefore } : {}),
   }
 }
@@ -247,8 +266,119 @@ export async function preRouteWithLlmFallback(input: {
   llmTimeoutMs?: number
   /** whether the sentence carries several action clauses (default: auto) */
   compound?: boolean
+  /** start the LLM quick route in parallel if the local route has not answered after this many ms */
+  hedgeMs?: number
 }): Promise<QuickFallbackOutcome> {
   const compound = input.compound ?? hasMultipleActions(input.intent)
+  const simple = input.simple ?? looksLikeSimpleCommand(input.intent)
+  const canLlm =
+    simple &&
+    !compound &&
+    input.enabled &&
+    input.shadow !== true &&
+    input.signal?.aborted !== true &&
+    Boolean(input.transport) &&
+    Boolean(input.tool?.executeIntent) &&
+    Boolean(input.candidates?.length)
+  const candidates = input.candidates ?? []
+  const runLlmRoute = (signal?: AbortSignal) =>
+    routeQuickSkillsWithLlm({
+      transport: input.transport!,
+      intent: input.intent,
+      candidates,
+      ...(signal ? { signal } : {}),
+      ...(input.llmTimeoutMs !== undefined ? { timeoutMs: input.llmTimeoutMs } : {}),
+    })
+  const executeChoice = async (choice: {
+    skillId: string
+    label: string
+    params?: Record<string, unknown>
+  }): Promise<QuickFallbackOutcome> => {
+    const snapshotBefore = input.captureSnapshot?.()
+    const execution = await input.tool!.executeIntent!(
+      input.intent,
+      {
+        outcome: 'skill',
+        reason: 'llm-router',
+        skill: { id: choice.skillId, label: choice.label },
+        confidence: 1,
+        alternatives: [],
+        latencyMs: 0,
+        ...(choice.params ? { params: choice.params } : {}),
+      },
+    )
+    if (execution.handled) {
+      return { result: preRouteResultFrom(execution, snapshotBefore), decisionUnavailable: false }
+    }
+    return { result: null, decisionUnavailable: true }
+  }
+  if (canLlm && input.hedgeMs !== undefined && input.hedgeMs > 0) {
+    // Race only routing: the local route remains able to execute itself until
+    // an LLM choice wins, at which point canExecuteSkill turns false.
+    let llmWon = false
+    const assess = () =>
+      preRouteAssess({
+        app: input.app,
+        intent: input.intent,
+        ...(input.context ? { context: input.context } : {}),
+        ...(input.tool ? { tool: input.tool } : {}),
+        ...(input.shadow ? { shadow: true } : {}),
+        ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+        ...(input.bridge ? { bridge: input.bridge } : {}),
+        ...(input.captureSnapshot ? { captureSnapshot: input.captureSnapshot } : {}),
+        canExecuteSkill: () => !compound && !llmWon,
+      })
+    const localPromise = assess()
+    const localEvent = localPromise.then((assessed) => ({ kind: 'local' as const, assessed }))
+    const first = await Promise.race([
+      localEvent,
+      new Promise<{ kind: 'delay' }>((resolve) =>
+        setTimeout(() => resolve({ kind: 'delay' }), Math.max(1, Math.floor(input.hedgeMs!))),
+      ),
+    ])
+    if (first.kind === 'local') {
+      const assessed = first.assessed
+      const assessment =
+        assessed && 'execution' in assessed && assessed.execution === null ? assessed : null
+      if (assessed && !assessment) return { result: assessed, decisionUnavailable: false }
+      const choice = await runLlmRoute(input.signal)
+      if (choice) {
+        llmWon = true
+        return await executeChoice(choice)
+      }
+      return { result: assessed ?? null, decisionUnavailable: true }
+    }
+    const controller = new AbortController()
+    const abort = () => controller.abort()
+    input.signal?.addEventListener('abort', abort, { once: true })
+    const llmPromise = runLlmRoute(controller.signal).then((choice) => {
+      if (choice) llmWon = true
+      return choice
+    })
+    const second = await Promise.race([
+      localEvent,
+      llmPromise.then((choice) => ({ kind: 'llm' as const, choice })),
+    ])
+    input.signal?.removeEventListener('abort', abort)
+    if (second.kind === 'local') {
+      const assessed = second.assessed
+      const assessment =
+        assessed && 'execution' in assessed && assessed.execution === null ? assessed : null
+      if (assessed && !assessment) {
+        controller.abort()
+        return { result: assessed, decisionUnavailable: false }
+      }
+      const choice = await llmPromise
+      if (choice) return await executeChoice(choice)
+      return { result: assessed ?? null, decisionUnavailable: true }
+    }
+    if (second.choice) return await executeChoice(second.choice)
+    const assessed = await localPromise
+    const assessment =
+      assessed && 'execution' in assessed && assessed.execution === null ? assessed : null
+    if (assessed && !assessment) return { result: assessed, decisionUnavailable: false }
+    return { result: assessed ?? null, decisionUnavailable: true }
+  }
   const assessed = await preRouteAssess({
     app: input.app,
     intent: input.intent,
@@ -262,43 +392,9 @@ export async function preRouteWithLlmFallback(input: {
   })
   const assessment = assessed && 'execution' in assessed && assessed.execution === null ? assessed : null
   if (assessed && !assessment) return { result: assessed, decisionUnavailable: false }
-  const simple = input.simple ?? looksLikeSimpleCommand(input.intent)
-  const canLlm =
-    simple &&
-    !compound &&
-    input.enabled &&
-    input.shadow !== true &&
-    input.signal?.aborted !== true &&
-    Boolean(input.transport) &&
-    Boolean(input.tool?.executeIntent) &&
-    Boolean(input.candidates?.length)
   if (canLlm) {
-    const candidates = input.candidates!
-    const choice = await routeQuickSkillsWithLlm({
-      transport: input.transport!,
-      intent: input.intent,
-      candidates,
-      ...(input.signal ? { signal: input.signal } : {}),
-      ...(input.llmTimeoutMs !== undefined ? { timeoutMs: input.llmTimeoutMs } : {}),
-    })
-    if (choice) {
-      const snapshotBefore = input.captureSnapshot?.()
-      const execution = await input.tool!.executeIntent!(
-        input.intent,
-        {
-          outcome: 'skill',
-          reason: 'llm-router',
-          skill: { id: choice.skillId, label: choice.label },
-          confidence: 1,
-          alternatives: [],
-          latencyMs: 0,
-        },
-      )
-      if (execution.handled) {
-        return { result: preRouteResultFrom(execution, snapshotBefore), decisionUnavailable: false }
-      }
-      return { result: null, decisionUnavailable: true }
-    }
+    const choice = await runLlmRoute(input.signal)
+    if (choice) return await executeChoice(choice)
     return { result: null, decisionUnavailable: true }
   }
   if (!assessed && simple && input.enabled && input.shadow !== true) {
@@ -328,6 +424,8 @@ export interface EditorPreRouteInput {
   simple?: boolean
   timeoutMs?: number
   llmTimeoutMs?: number
+  /** start the LLM quick route after this many ms if local decision is still pending */
+  hedgeMs?: number
 }
 
 /**
@@ -373,5 +471,6 @@ export async function preRouteEditorTurn(
     ...(input.signal ? { signal: input.signal } : {}),
     ...(input.simple !== undefined ? { simple: input.simple } : {}),
     ...(input.llmTimeoutMs !== undefined ? { llmTimeoutMs: input.llmTimeoutMs } : {}),
+    ...(input.hedgeMs !== undefined ? { hedgeMs: input.hedgeMs } : {}),
   })
 }

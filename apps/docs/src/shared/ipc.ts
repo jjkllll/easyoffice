@@ -944,6 +944,15 @@ export interface DesktopApi {
     path: string,
     offset: number,
   ): Promise<{ text: string; totalChars: number; offset: number }>
+  /**
+   * Optional local-only embedding for compact Docs task-memory receipts.
+   * Null means no installed local embedding slot/provider; callers fall back
+   * to keyword recall. Never sends task summaries to a remote provider.
+   */
+  kbEmbedMemory?(
+    texts: string[],
+    kind: 'query' | 'doc',
+  ): Promise<number[][] | null>
 
   /** absolute path of a File dropped onto the window (Electron webUtils) */
   getPathForFile(file: File): string

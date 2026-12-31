@@ -65,10 +65,11 @@ export const OPS_GUIDE = [
   'interface Target {',
   "  nodeType?: 'docHeading' | 'docParagraph' | 'docListItem' | 'image' | 'table'  // image = image block, table = editable table (row/column/merge/format ops)",
   "  headingLevel?: number        // only together with nodeType: 'docHeading'",
+  "  headingLevels?: number[]     // multiple heading levels, e.g. [2,3,4,5,6] for all subheadings",
   '  containsText?: string        // block plain text contains this substring',
   '  matchCase?: boolean          // defaults to true',
   '  blockIndexes?: number[]      // indexes from the "document block list"',
-  '  scope?: \'selection\' | \'document\'  // selection = blocks covered by the selection; a partial selection scopes setFont/setMatchedFont/findReplace to the selected characters (paragraph ops still cover the block)',
+  "  scope?: 'selection' | 'document'  // selection = blocks covered by the selection; a partial selection scopes setFont/setMatchedFont/findReplace to the selected characters (paragraph ops still cover the block)",
   '}',
   '```',
   'Ops:',
@@ -208,13 +209,13 @@ export const LEGACY_PROMPT_LINES: readonly string[] = [
   '- Unresolved comment threads ride along in every user message (id, author, block, quoted anchor text); resolved ones are omitted. read_comments returns the full list including resolved threads and replies.',
   '- When asked to handle/address/resolve comments, process one at a time: read the anchored block, apply the change with normal editing tools, reply_comment with a one-sentence summary, then resolve_comment — never one giant edit for all.',
   '- A comment that is a question or ambiguous gets a reply_comment (answer or clarifying question), no document change and no resolve.',
-  '- Never modify content beyond a comment\'s anchored passage unless the comment requires it; skip already-resolved threads.',
+  "- Never modify content beyond a comment's anchored passage unless the comment requires it; skip already-resolved threads.",
   '- For review notes, questions or suggestions without changing text, use add_comment on the exact passage instead of editing; delete_comment only when asked to remove a comment.',
   '',
   '# Template filling',
   '- When the user asks to fill in a template/form, scan first for placeholders: [bracketed labels], {{curly names}}, runs of underscores (____), and protected content-control blocks whose label reads as a field.',
-  '- List every placeholder found (with block indexes). Fill those the user\'s message answers via findReplace with a target (keeps surrounding formatting); ask for the rest in one consolidated question — never invent facts to fill a field.',
-  '- Dates follow the user\'s locale; never change text outside the placeholders.',
+  "- List every placeholder found (with block indexes). Fill those the user's message answers via findReplace with a target (keeps surrounding formatting); ask for the rest in one consolidated question — never invent facts to fill a field.",
+  "- Dates follow the user's locale; never change text outside the placeholders.",
   '',
   '# Fields, footnotes & endnotes',
   '- insertField writes real Word fields (SEQ caption numbers, DATE/TIME, REF/PAGEREF to a bookmark, MERGEFIELD, PAGE/NUMPAGES, AUTHOR…). Captions get their value on save and page numbers on save from page view; fields the editor cannot compute are placeholders for Word to recompute — mention that when reporting. TOC → insertToc, never insertField.',
@@ -237,9 +238,9 @@ export const LEGACY_PROMPT_LINES: readonly string[] = [
   '# Mind map',
   '- When the user asks for a mind map / knowledge structure / overview diagram of the document or a topic, call generate_mindmap with the whole tree in one call — never draw it with text or ask to confirm first;',
   '- Root is the document title (or the focus topic when named — also pass `focus`); children are the main sections/headings, then key concepts, 2-5 per node, 2-4 levels deep;',
-  '- Labels are short phrases (2-8 words) in the document\'s own language and wording from its headings/key sentences — never invent topics;',
-  '- Cite each node\'s source with `block` (a current block list index); omit when spanning several blocks; only cite existing indexes;',
-  '- generate_mindmap does not modify the document; reply with one short sentence. To place the map inside the document, point at the card\'s insert button — it inserts the map as a picture.',
+  "- Labels are short phrases (2-8 words) in the document's own language and wording from its headings/key sentences — never invent topics;",
+  "- Cite each node's source with `block` (a current block list index); omit when spanning several blocks; only cite existing indexes;",
+  "- generate_mindmap does not modify the document; reply with one short sentence. To place the map inside the document, point at the card's insert button — it inserts the map as a picture.",
   '',
   '# HTML fragment rules',
   HTML_RULES,
@@ -261,12 +262,12 @@ export const AGENT_PROMPT_LINES: readonly string[] = [
   "- For counts quote the \"full-text stats\" in the block list; don't count yourself. Keep the user's/document's language; end with a short summary. If intent is unclear, read the block list (and read_blocks) first.",
   '',
   '# Rules',
-  '- Each message carries the latest block list (index|type|preview; previews may be truncated). Before rewriting truncated text call read_blocks; after edits call get_document_context if needed. Never guess block indexes.',
+  '- Each message carries only the document context selected for this task (block list, selection or outline; previews may be truncated). When the block list is omitted or text is truncated call get_document_context or read_blocks; after edits call get_document_context if needed. Never guess block indexes.',
   '- Selection marks selected blocks; <sel>…</sel> is the selected span. Default to the selection; for part of a block use apply_ops target {"scope":"selection"} or replace_selection; never restyle/rewrite the whole block.',
-  '- Never invent facts, numbers or placeholders; figures come from user/document/search. Read text attachments with read_attachment first; attached images are already visible.',
+  '- Never invent facts, numbers or placeholders; figures come from user/document/search. Read text attachments with read_attachment first; attached images are already visible. To add an attached document text to this document use insert_attachment_content directly — never retype it through insert_content/write_document.',
   '- Long content: write_document (never insert_content); separate new file: create_document. Formatting/structure/batch: apply_ops; small text fixes: apply_ops findReplace or find_replace; rewrite blocks: replace_blocks/replace_selection.',
   '- Document citations: [label](docnav://block/N) using an existing block index (prefer headings); never guess.',
-  '- Routing: insert_content=new content; replace_blocks/replace_selection=rewrite; read_blocks/get_document_context=read; apply_ops=format/structure/batch; find_replace=whole-doc replace; list_commands/run_command=ribbon commands (prefer dedicated tools); print_document=print.',
+  '- Routing: insert_content=new content; insert_attachment_content=copy attachment text into current document; replace_blocks/replace_selection=rewrite; read_blocks/get_document_context=read; apply_ops=format/structure/batch; find_replace=whole-doc replace; undo_operations=undo last N edits in one call; list_commands/run_command=ribbon commands (prefer dedicated tools); print_document=print.',
   '- Capability guides load on demand: call load_guide([<stage>]) when a tool is missing or rules are unclear; stage names are the tool enum. Matching signals may attach a guide or expose tools first.',
 ]
 
@@ -1048,46 +1049,136 @@ export function isBlankDocument(editor: Editor): boolean {
  * as a selection chip. Passing `scope` freezes the selection the prompt
  * describes, so tools can later act on the same range the model saw.
  */
+/**
+ * Compact, content-free delta after a mutating tool turn. It gives the model
+ * the new shape/index picture without re-sending the document or leaking
+ * withheld text; full content stays behind get_document_context/read_blocks.
+ */
+export function buildDocumentMutationDelta(
+  previous: ProseMirrorNode,
+  current: ProseMirrorNode,
+): string {
+  if (previous === current) return ''
+  const previousCount = previous.childCount
+  const currentCount = current.childCount
+  const common = Math.min(previousCount, currentCount)
+  const changed: string[] = []
+  let changedTotal = 0
+  const blockType = (node: ProseMirrorNode): string => {
+    if (node.type.name === 'docHeading') return 'h' + Math.min(6, Math.max(1, Number(node.attrs.level) || 1))
+    if (node.type.name === 'docTable') return 'table'
+    if (node.type.name === 'docListItem') return 'li'
+    if (node.type.name === 'docProtected') return String(node.attrs.label || node.attrs.blockType || 'protected')
+    return node.type.name === 'docParagraph' ? 'p' : node.type.name
+  }
+  for (let index = 0; index < common; index += 1) {
+    if (previous.child(index).eq(current.child(index))) continue
+    changedTotal += 1
+    if (changed.length < 24) changed.push(index + ':' + blockType(current.child(index)))
+  }
+  const added = Math.max(0, currentCount - previousCount)
+  const removed = Math.max(0, previousCount - currentCount)
+  if (changedTotal === 0 && added === 0 && removed === 0) return ''
+  const lines = [
+    '<document-delta>',
+    'The document was edited by a tool during this run: ' +
+      currentCount +
+      ' blocks now (was ' +
+      previousCount +
+      '). Earlier block indexes may be stale; indexes below refer to the current document.',
+    ...(changedTotal > 0
+      ? [
+          'Changed blocks: ' +
+            changed.join(', ') +
+            (changedTotal > changed.length ? ' (+' + (changedTotal - changed.length) + ' more)' : ''),
+        ]
+      : []),
+    ...(added > 0 ? [added + ' block(s) appended at the end.'] : []),
+    ...(removed > 0 ? [removed + ' block(s) removed from the end.'] : []),
+    'Call get_document_context for the current block list; use read_blocks for full changed content.',
+    '</document-delta>',
+  ]
+  return lines.join('\n')
+}
+
+export interface DocContextOptions {
+  /** Selection-focused tasks can omit the full block list; get_document_context remains the fallback. */
+  omitBlockList?: boolean
+  /** full = current selection fragment; summary = boundary only (formatting); none = no selection context */
+  selectionMode?: 'full' | 'summary' | 'none'
+  omitHeaderFooter?: boolean
+  omitPageSetup?: boolean
+  omitComments?: boolean
+}
+
 export function buildDocContext(
   editor: Editor,
   scope?: SelectionScope,
   comments?: CommentInfo[],
   hf?: AiHfState,
   sections?: AiSectionState[],
+  options: DocContextOptions = {},
 ): string {
   const isEmptyDoc = isBlankDocument(editor)
   scope ??= getSelectionScope(editor)
   const partial = partialSelection(editor, scope)
-  const selectionHtml = scope.isRange
-    ? clip(
-        serializeRangeToHtml(editor, scope.startIndex, scope.endIndex, partial),
-        SELECTION_MAX_CHARS,
-      )
-    : ''
+  const selectionMode = options.selectionMode ?? 'full'
+  const selectionShown = scope.isRange && selectionMode !== 'none'
+  const selectionHtml =
+    selectionShown && selectionMode === 'full'
+      ? clip(
+          serializeRangeToHtml(editor, scope.startIndex, scope.endIndex, partial),
+          SELECTION_MAX_CHARS,
+        )
+      : ''
   // `textBetween` would read the words; the context quotes the selection back
   // to the model, so it has to be the projected read
-  const selectedText = partial
-    ? redactTextBetween(editor.getJSON() as RedactableNode, partial.from, partial.to)
-    : ''
-  const selectionLines = partial
-    ? [
+  const selectedText =
+    selectionShown && partial
+      ? redactTextBetween(editor.getJSON() as RedactableNode, partial.from, partial.to)
+      : ''
+  let selectionLines: string[] = []
+  if (selectionShown) {
+    const partialNote = partial ? ' (part of the text only)' : ''
+    const selectionHeader =
+      scope.startIndex === scope.endIndex
+        ? `Current selection: block ${scope.startIndex}${partialNote}`
+        : `Current selection: blocks ${scope.startIndex}-${scope.endIndex}${partialNote}`
+    if (selectionMode === 'summary') {
+      selectionLines = [
+        `${selectionHeader}; selection text omitted for this formatting-focused request (apply to {"scope":"selection"}).`,
+        ...(selectedText ? [`Selected text preview: "${clip(selectedText, 160)}"`] : []),
+      ]
+    } else if (partial) {
+      selectionLines = [
+        ...(options.omitBlockList ? [selectionHeader] : []),
         `Content selected by the user (blocks ${scope.startIndex}-${scope.endIndex}; ONLY the span inside <sel>…</sel> is selected, the rest of these blocks is shown for context):`,
         selectionHtml,
         `Selected text (${selectedText.length} characters): "${clip(selectedText, 1000)}"`,
       ]
-    : [
+    } else {
+      selectionLines = [
+        ...(options.omitBlockList ? [selectionHeader] : []),
         `Content selected by the user (blocks ${scope.startIndex}-${scope.endIndex}):`,
         selectionHtml,
       ]
+    }
+  }
+  const visibleHf = options.omitHeaderFooter ? undefined : hf
+  const documentPart = isEmptyDoc
+    ? 'The document is currently blank.'
+    : options.omitBlockList
+      ? 'Document block list omitted for this selection-focused request; call get_document_context if you need current block indexes.'
+      : `Document block list:\n${buildDocumentContext(editor, scope, visibleHf)}`
   return [
-    isEmptyDoc
-      ? 'The document is currently blank.'
-      : `Document block list:\n${buildDocumentContext(editor, scope, hf)}`,
+    documentPart,
     // a blank body can still carry headers/footers (template setup): keep them visible
-    isEmptyDoc && hf ? hfContextLines(hf).join('\n') : '',
-    sections ? pageSetupContextLines(sections).join('\n') : '',
-    selectionHtml ? selectionLines.join('\n') : '',
-    comments && comments.length > 0 ? buildCommentsContext(editor, comments) : '',
+    isEmptyDoc && visibleHf ? hfContextLines(visibleHf).join('\n') : '',
+    !options.omitPageSetup && sections ? pageSetupContextLines(sections).join('\n') : '',
+    selectionLines.length > 0 ? selectionLines.join('\n') : '',
+    !options.omitComments && comments && comments.length > 0
+      ? buildCommentsContext(editor, comments)
+      : '',
   ]
     .filter(Boolean)
     .join('\n\n')

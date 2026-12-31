@@ -76,6 +76,13 @@ describe('shared quick fallback', () => {
     expect(parseQuickLlmChoice('{"skill":"none"}', CANDIDATES)).toBeNull()
     expect(parseQuickLlmChoice('{"skill":"pdf.rotate-all"}', CANDIDATES)).toBeNull()
     expect(parseQuickLlmChoice('plain text', CANDIDATES)).toBeNull()
+    expect(
+      parseQuickLlmChoice('{"skill":"sheets.freeze-header","params":{"bold":false}}', CANDIDATES),
+    ).toEqual({
+      skillId: 'sheets.freeze-header',
+      label: '冻结首行',
+      params: { bold: false },
+    })
   })
 
   it('routes once through the LLM, executes the chosen skill, and snapshots before mutation', async () => {
@@ -106,6 +113,38 @@ describe('shared quick fallback', () => {
       mutated: true,
       snapshotBefore: { doc: 'before' },
     })
+  })
+
+  it('passes validated LLM params to the deterministic executor', async () => {
+    const executeIntent = vi.fn(async (_intent: string, routed: { params?: Record<string, unknown> }) => ({
+      output: 'done',
+      handled: true,
+      mutated: true,
+      ...(routed.params ? { params: routed.params } : {}),
+    }))
+    const outcomes = await preRouteWithLlmFallback({
+      app: 'docs',
+      intent: '把选中的文字取消加粗',
+      tool: { executeIntent },
+      enabled: true,
+      transport: transportWith('{"skill":"docs.text.format","params":{"bold":false}}'),
+      candidates: [
+        {
+          id: 'docs.text.format',
+          label: '设置文字样式',
+          when: 'format text',
+          params: '{"bold"?: boolean}',
+        },
+      ],
+    })
+    expect(outcomes.result).toMatchObject({ output: 'done', mutated: true })
+    expect(executeIntent).toHaveBeenCalledWith(
+      '把选中的文字取消加粗',
+      expect.objectContaining({
+        skill: { id: 'docs.text.format', label: '设置文字样式' },
+        params: { bold: false },
+      }),
+    )
   })
 
   it('marks the run decision-unavailable when the one-shot route fails for a simple command', async () => {
@@ -264,5 +303,79 @@ describe('shared quick fallback', () => {
     expect(route).toHaveBeenCalledTimes(1)
     expect(executeIntent).not.toHaveBeenCalled()
     expect(outcome.result).toBeNull()
+  })
+
+  it('hedges local decision against the LLM route and executes only once', async () => {
+    const executeIntent = vi.fn(async (_intent: string, routed: { reason: string }) => {
+      return {
+        output: 'executed',
+        summary: 'done',
+        handled: true,
+        mutated: true,
+        reason: routed.reason,
+      }
+    })
+    const route = vi.fn(async (): Promise<DecisionRouteResult> => {
+      await new Promise((resolve) => setTimeout(resolve, 80))
+      return {
+        outcome: 'skill',
+        reason: 'local',
+        skill: { id: 'sheets.freeze-header', label: '冻结首行' },
+        confidence: 0.95,
+        alternatives: [],
+        latencyMs: 80,
+      }
+    })
+    const outcome = await preRouteWithLlmFallback({
+      app: 'sheets',
+      intent: '冻结首行表头',
+      tool: { executeIntent },
+      enabled: true,
+      transport: transportWith('{"skill":"sheets.freeze-header"}'),
+      candidates: CANDIDATES,
+      bridge: { decisionReady: async () => true, route },
+      hedgeMs: 20,
+      timeoutMs: 1_000,
+    })
+    expect(outcome.result).toMatchObject({ output: 'executed' })
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    expect(executeIntent).toHaveBeenCalledTimes(1)
+    expect(executeIntent.mock.calls[0]?.[1]).toMatchObject({ reason: 'llm-router' })
+  })
+
+  it('lets a fast local route win before the hedge starts the LLM', async () => {
+    const order: string[] = []
+    const { tool, executeIntent } = makeTool(order)
+    const stream = vi.fn()
+    const transport: AgentTransport = {
+      stream: (request, callbacks) => {
+        stream(request, callbacks)
+        return { cancel: () => {} }
+      },
+    }
+    const route = vi.fn(
+      async (): Promise<DecisionRouteResult> => ({
+        outcome: 'skill',
+        reason: 'local',
+        skill: { id: 'sheets.freeze-header', label: '冻结首行' },
+        confidence: 0.95,
+        alternatives: [],
+        latencyMs: 1,
+      }),
+    )
+    const outcome = await preRouteWithLlmFallback({
+      app: 'sheets',
+      intent: '冻结首行表头',
+      tool,
+      enabled: true,
+      transport,
+      candidates: CANDIDATES,
+      bridge: { decisionReady: async () => true, route },
+      hedgeMs: 50,
+      timeoutMs: 1_000,
+    })
+    expect(outcome.result).toMatchObject({ output: 'executed:sheets.freeze-header' })
+    expect(executeIntent).toHaveBeenCalledTimes(1)
+    expect(stream).not.toHaveBeenCalled()
   })
 })

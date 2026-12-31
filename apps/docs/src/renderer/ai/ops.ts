@@ -33,6 +33,8 @@ export interface Target {
   nodeType?: 'docHeading' | 'docParagraph' | 'docListItem' | 'image' | 'table'
   /** Restrict heading level (only with nodeType: 'docHeading') */
   headingLevel?: number
+  /** Restrict to several heading levels (e.g. all subheadings 2–6) */
+  headingLevels?: number[]
   /** The block's plain text contains this substring (case-sensitive unless matchCase: false) */
   containsText?: string
   matchCase?: boolean
@@ -234,6 +236,21 @@ function validateTarget(target: unknown, where: string): string | null {
   ) {
     return `${where}: headingLevel must be an integer between 1 and 6`
   }
+  if (tg.headingLevels !== undefined) {
+    if (
+      !Array.isArray(tg.headingLevels) ||
+      tg.headingLevels.length === 0 ||
+      tg.headingLevels.some(
+        (level) => !Number.isInteger(level) || level < 1 || level > 6,
+      ) ||
+      new Set(tg.headingLevels).size !== tg.headingLevels.length
+    ) {
+      return `${where}: headingLevels must be a non-empty array of distinct integers between 1 and 6`
+    }
+    if (tg.headingLevel !== undefined) {
+      return `${where}: use either headingLevel or headingLevels, not both`
+    }
+  }
   if (
     tg.blockIndexes !== undefined &&
     (!Array.isArray(tg.blockIndexes) || tg.blockIndexes.some((i) => !Number.isInteger(i) || i < 0))
@@ -252,6 +269,7 @@ function validateTarget(target: unknown, where: string): string | null {
   const hasCondition =
     tg.nodeType !== undefined ||
     tg.headingLevel !== undefined ||
+    tg.headingLevels !== undefined ||
     typeof tg.containsText === 'string' ||
     (Array.isArray(tg.blockIndexes) && tg.blockIndexes.length > 0) ||
     tg.scope === 'selection' ||
@@ -501,6 +519,10 @@ function matchTarget(
     if (target.headingLevel !== undefined) {
       if (!isDocHeading && styleLevel === undefined) return false
       if (headingLevel !== target.headingLevel) return false
+    }
+    if (target.headingLevels !== undefined) {
+      if (!isDocHeading && styleLevel === undefined) return false
+      if (headingLevel === undefined || !target.headingLevels.includes(headingLevel)) return false
     }
     if (target.containsText) {
       const text = blockText(b.node)

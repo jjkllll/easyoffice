@@ -11,10 +11,13 @@ import {
   guideForMany,
   loadPack,
   loadedStagesNote,
+  getTurnText,
   pendingCapabilityGuides,
   packsFor,
   resetPacks,
   setTurnText,
+  setEphemeralGuides,
+  setPackTtl,
   toolsFor,
 } from '../src/renderer/ai/prompt-packs'
 import { AGENT_TOOLS } from '../src/renderer/ai/tools'
@@ -274,5 +277,39 @@ describe('pack signals', () => {
     expect(combined.match(/Target \(all conditions/g)?.length).toBe(1)
     expect(combined).toContain('setFont')
     expect(combined).toContain('insertTableRow')
+  })
+
+  it('re-sends an active guide each turn when context delivery is ephemeral', () => {
+    resetPacks()
+    setEphemeralGuides(true)
+    try {
+      setTurnText('插入一张图片')
+      expect(pendingCapabilityGuides(packsFor())).toContain('capability-guide id="image"')
+      setTurnText('插入一张图片')
+      expect(pendingCapabilityGuides(packsFor())).toContain('capability-guide id="image"')
+      expect(getTurnText()).toBe('插入一张图片')
+    } finally {
+      setEphemeralGuides(false)
+      resetPacks()
+    }
+  })
+
+  it('expires loaded pack tools after the configured number of turns', () => {
+    resetPacks()
+    setPackTtl(2)
+    try {
+      setTurnText('first')
+      loadPack('ops-table')
+      expect(packsFor().has('ops-table')).toBe(true)
+      setTurnText('second')
+      expect(packsFor().has('ops-table')).toBe(true)
+      setTurnText('third')
+      expect(packsFor().has('ops-table')).toBe(true)
+      setTurnText('fourth')
+      expect(packsFor().has('ops-table')).toBe(false)
+    } finally {
+      setPackTtl(0)
+      resetPacks()
+    }
   })
 })

@@ -190,14 +190,9 @@ function buildOpsGuides(): {
     recBy[pack].push(line)
   }
   const guide = (pack: 'ops-format' | 'ops-structure' | 'ops-table' | 'ops-fields'): string =>
-    [
-      'Ops in this stage:',
-      '```',
-      ...sigBy[pack],
-      '```',
-      'Common recipes:',
-      ...recBy[pack],
-    ].join('\n')
+    ['Ops in this stage:', '```', ...sigBy[pack], '```', 'Common recipes:', ...recBy[pack]].join(
+      '\n',
+    )
   const format = [guide('ops-format'), legacy('Sizes, measurements and wording')]
     .filter(Boolean)
     .join('\n\n')
@@ -214,11 +209,27 @@ function buildOpsGuides(): {
 
 /** Old Tool usage bullets, assigned to the stage that owns them. */
 function toolUsageBullets(): Record<
-  'ops-format' | 'ops-structure' | 'ops-table' | 'ops-fields' | 'write' | 'search' | 'image' | 'chart' | 'revisions',
+  | 'ops-format'
+  | 'ops-structure'
+  | 'ops-table'
+  | 'ops-fields'
+  | 'write'
+  | 'search'
+  | 'image'
+  | 'chart'
+  | 'revisions',
   string[]
 > {
   const out: Record<
-    'ops-format' | 'ops-structure' | 'ops-table' | 'ops-fields' | 'write' | 'search' | 'image' | 'chart' | 'revisions',
+    | 'ops-format'
+    | 'ops-structure'
+    | 'ops-table'
+    | 'ops-fields'
+    | 'write'
+    | 'search'
+    | 'image'
+    | 'chart'
+    | 'revisions',
     string[]
   > = {
     'ops-format': [],
@@ -314,7 +325,10 @@ const GUIDES: Record<PromptPack, string> = {
 }
 
 const OPS_PACKS: ReadonlySet<PromptPack> = new Set([
-  'ops-format', 'ops-structure', 'ops-table', 'ops-fields',
+  'ops-format',
+  'ops-structure',
+  'ops-table',
+  'ops-fields',
 ])
 
 /** The stage guide text (empty for core); ops stages include the shared apply_ops preamble. */
@@ -386,6 +400,8 @@ const TOOL_PACK: Record<string, ToolPack> = {
   // usable from both a layout request and an image-attachment request
   insert_picture: ['layout', 'image'],
   generate_mindmap: 'mindmap',
+  undo_operations: 'revisions',
+  insert_attachment_content: 'attachments',
 }
 
 export function packOfTool(name: string): PromptPack {
@@ -432,48 +448,94 @@ export const LOAD_GUIDE_TOOL = {
 /** Backwards-compatible export name. */
 export const LOAD_CAPABILITIES_TOOL = LOAD_GUIDE_TOOL
 
-/**
- * Per-turn signals: module state because the agent loop reads skill.systemPrompt /
- * buildContext before each request and gives them no arguments; the panel writes
- * the user's text here right before it runs.
- */
-let turnText = ''
-const loaded = new Set<PromptPack>()
-let deliveredGuides = new Set<PromptPack>()
-/** Guides auto-delivered into turn context this session (keyword-triggered ones are not repeated). */
-const deliveredSession = new Set<PromptPack>()
-/** state-triggered stages: last signature whose guide was already delivered */
-const deliveredState = new Map<PromptPack, string>()
+/** All mutable prompt-routing state for one Docs conversation/panel. */
+export interface PromptState {
+  turnText: string
+  loaded: Set<PromptPack>
+  loadedTurn: Map<PromptPack, number>
+  sessionTurn: number
+  /** 0 = loaded packs stay for the session; >0 = active for this many following turns. */
+  packTtlTurns: number
+  deliveredGuides: Set<PromptPack>
+  /** Guides auto-delivered into turn context this session (keyword-triggered ones are not repeated). */
+  deliveredSession: Set<PromptPack>
+  /** state-triggered stages: last signature whose guide was already delivered */
+  deliveredState: Map<PromptPack, string>
+  /** When Docs delivers context request-only (ephemeral), active guides must be resent each turn. */
+  ephemeralGuides: boolean
+}
 
-export function setTurnText(text: string): void {
-  turnText = text
+export function createPromptState(): PromptState {
+  return {
+    turnText: '',
+    loaded: new Set(),
+    loadedTurn: new Map(),
+    sessionTurn: 0,
+    packTtlTurns: 0,
+    deliveredGuides: new Set(),
+    deliveredSession: new Set(),
+    deliveredState: new Map(),
+    ephemeralGuides: false,
+  }
+}
+
+/** Compatibility state for direct prompt-pack callers/tests; Docs panels own their own state. */
+export const DEFAULT_PROMPT_STATE = createPromptState()
+
+export function getTurnText(state: PromptState = DEFAULT_PROMPT_STATE): string {
+  return state.turnText
+}
+
+export function setEphemeralGuides(enabled: boolean, state: PromptState = DEFAULT_PROMPT_STATE): void {
+  state.ephemeralGuides = enabled
+}
+
+/** Limit how long a load_guide pack keeps its tools in the request schema. */
+export function setPackTtl(turns: number, state: PromptState = DEFAULT_PROMPT_STATE): void {
+  state.packTtlTurns = Math.max(0, Math.floor(turns))
+}
+
+function packActive(pack: PromptPack, state: PromptState): boolean {
+  if (!state.loaded.has(pack)) return false
+  if (state.packTtlTurns <= 0) return true
+  const since = state.loadedTurn.get(pack)
+  return since !== undefined && state.sessionTurn - since <= state.packTtlTurns
+}
+
+export function setTurnText(text: string, state: PromptState = DEFAULT_PROMPT_STATE): void {
+  state.turnText = text
+  state.sessionTurn += 1
   // Each user turn gets fresh delivery tracking; keyword guides stay sticky for the session via deliveredSession.
-  deliveredGuides = new Set()
+  state.deliveredGuides = new Set()
 }
 
-/** The model asked for a stage: it stays on for the session. */
-export function loadPack(pack: PromptPack): void {
-  loaded.add(pack)
+/** The model asked for a stage: it stays active until TTL expiry. */
+export function loadPack(pack: PromptPack, state: PromptState = DEFAULT_PROMPT_STATE): void {
+  state.loaded.add(pack)
+  state.loadedTurn.set(pack, state.sessionTurn)
   // load_capabilities returns the guide as its tool output; don't inject it twice.
-  deliveredGuides.add(pack)
+  state.deliveredGuides.add(pack)
 }
 
-export function loadedPacks(): PromptPack[] {
-  return [...loaded]
+export function loadedPacks(state: PromptState = DEFAULT_PROMPT_STATE): PromptPack[] {
+  return [...state.loaded].filter((pack) => packActive(pack, state))
 }
 
-export function resetPacks(): void {
-  loaded.clear()
-  deliveredGuides = new Set()
-  deliveredSession.clear()
-  deliveredState.clear()
-  turnText = ''
+export function resetPacks(state: PromptState = DEFAULT_PROMPT_STATE): void {
+  state.loaded.clear()
+  state.loadedTurn.clear()
+  state.sessionTurn = 0
+  state.deliveredGuides = new Set()
+  state.deliveredSession.clear()
+  state.deliveredState.clear()
+  state.turnText = ''
 }
 
 /** Keywords per stage: cheap, deterministic, and only ever *add* a pack. */
 const PACK_KEYWORDS: Record<Exclude<PromptPack, 'core'>, RegExp> = {
   comments: /评论|批注|留言|comment|feedback/i,
-  revisions: /修订|修改痕迹|改动|revision|track changes|changed/i,
+  revisions:
+    /修订|修改痕迹|改动|撤销|撤消|撤回|回退|取消.{0,10}(?:操作|步骤|步|次)|revision|track changes|changed|undo|revert|rollback/i,
   notes: /脚注|尾注|题注|域|footnote|endnote|caption|\bfield\b/i,
   hdrftr: /页眉|页脚|header|footer/i,
   template:
@@ -507,6 +569,8 @@ export interface PackSignals {
   hasHeaderFooter?: boolean
   /** the conversation carries image attachments */
   hasImages?: boolean
+  /** the conversation carries file attachments (any type) */
+  hasAttachments?: boolean
   /** state signatures: a state-triggered guide is delivered only when its signature changes */
   stateSignatures?: Partial<Record<'comments' | 'hdrftr' | 'image', string>>
 }
@@ -515,9 +579,15 @@ export interface PackSignals {
  * Which stages this turn needs: core always, plus whatever the text or the
  * document state asks for, plus anything the model loaded earlier.
  */
-export function packsFor(signals: PackSignals = {}): Set<PromptPack> {
-  const text = signals.text ?? turnText
-  const packs = new Set<PromptPack>(['core', ...loaded])
+export function packsFor(
+  signals: PackSignals = {},
+  state: PromptState = DEFAULT_PROMPT_STATE,
+): Set<PromptPack> {
+  const text = signals.text ?? state.turnText
+  const packs = new Set<PromptPack>([
+    'core',
+    ...[...state.loaded].filter((pack) => packActive(pack, state)),
+  ])
   for (const [pack, pattern] of Object.entries(PACK_KEYWORDS) as Array<
     [Exclude<PromptPack, 'core'>, RegExp]
   >) {
@@ -526,6 +596,7 @@ export function packsFor(signals: PackSignals = {}): Set<PromptPack> {
   if (signals.hasComments) packs.add('comments')
   if (signals.hasHeaderFooter) packs.add('hdrftr')
   if (signals.hasImages) packs.add('image')
+  if (signals.hasAttachments) packs.add('attachments')
   if (signals.stateSignatures?.comments !== undefined) packs.add('comments')
   if (signals.stateSignatures?.hdrftr !== undefined) packs.add('hdrftr')
   if (signals.stateSignatures?.image !== undefined) packs.add('image')
@@ -541,24 +612,39 @@ export function packsFor(signals: PackSignals = {}): Set<PromptPack> {
 export function pendingCapabilityGuides(
   packs: ReadonlySet<PromptPack>,
   signals: Pick<PackSignals, 'stateSignatures'> = {},
+  state: PromptState = DEFAULT_PROMPT_STATE,
 ): string {
   const blocks: string[] = []
   let opsCommonAdded = false
   const stateSignatures = signals.stateSignatures
   for (const pack of ALL_PACKS) {
     if (pack === 'core' || !packs.has(pack)) continue
-    if (loaded.has(pack)) continue
+    if (packActive(pack, state)) continue
+    if (state.ephemeralGuides) {
+      // Request-only context is discarded after the run, so an active guide is
+      // delivered again whenever its capability is active in this turn.
+      const body = (GUIDES[pack] ?? '').trim()
+      if (!body) continue
+      if (OPS_PACKS.has(pack)) {
+        const text = opsCommonAdded ? body : joinSections(OPS_COMMON_GUIDE, body)
+        opsCommonAdded = true
+        blocks.push(`<capability-guide id="${pack}">\n${text}\n</capability-guide>`)
+      } else {
+        blocks.push(`<capability-guide id="${pack}">\n${body}\n</capability-guide>`)
+      }
+      continue
+    }
     const stateKey = pack === 'comments' || pack === 'hdrftr' || pack === 'image' ? pack : null
     const stateSignature = stateKey ? stateSignatures?.[stateKey] : undefined
     if (stateSignature !== undefined) {
-      if (deliveredState.get(pack) === stateSignature) continue
-      deliveredState.set(pack, stateSignature)
+      if (state.deliveredState.get(pack) === stateSignature) continue
+      state.deliveredState.set(pack, stateSignature)
     } else {
-      if (deliveredSession.has(pack)) continue
-      if (deliveredGuides.has(pack)) continue
+      if (state.deliveredSession.has(pack)) continue
+      if (state.deliveredGuides.has(pack)) continue
     }
-    deliveredGuides.add(pack)
-    deliveredSession.add(pack)
+    state.deliveredGuides.add(pack)
+    state.deliveredSession.add(pack)
     const body = (GUIDES[pack] ?? '').trim()
     if (!body) continue
     if (OPS_PACKS.has(pack)) {
@@ -573,9 +659,9 @@ export function pendingCapabilityGuides(
 }
 
 /** One compact line listing stages whose full guides were loaded earlier this session. */
-export function loadedStagesNote(): string {
+export function loadedStagesNote(state: PromptState = DEFAULT_PROMPT_STATE): string {
   const stages = ALL_PACKS.filter(
-    (pack) => pack !== 'core' && (loaded.has(pack) || deliveredSession.has(pack)),
+    (pack) => pack !== 'core' && (packActive(pack, state) || state.deliveredSession.has(pack)),
   )
   if (stages.length === 0) return ''
   return `<loaded-stages>${stages.join(', ')} (rules loaded earlier; call load_guide again if needed)</loaded-stages>`

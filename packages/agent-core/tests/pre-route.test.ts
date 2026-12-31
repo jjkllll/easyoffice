@@ -75,6 +75,21 @@ describe('AgentLoop pre-route', () => {
     expect(loop.messages.map((m) => m.role)).toEqual(['user', 'assistant'])
   })
 
+  it('propagates the silent flag for a deterministic simple command', async () => {
+    const { transport, requests } = makeTransport()
+    let silent: boolean | undefined
+    const loop = new AgentLoop({
+      transport,
+      skill: makeSkill(),
+      preRoute: () => ({ output: '已执行', summary: 'done', mutated: true, silent: true }),
+      events: { onDone: (result) => { silent = result.silent } },
+    })
+    loop.run('所有小标题取消加粗')
+    await flush()
+    expect(requests).toHaveLength(0)
+    expect(silent).toBe(true)
+  })
+
   it('falls through to the transport when the pre-route returns null', async () => {
     const { transport, requests } = makeTransport()
     const done: string[] = []

@@ -12,6 +12,8 @@ import { FONT_NAMES, type DocsSkillId } from './skill-params'
 export interface QuickDocsCommand {
   skillId: DocsSkillId
   label: string
+  /** original clause for a batched two-command quick request */
+  intent?: string
 }
 
 const TITLE =
@@ -27,6 +29,8 @@ const REMOVE = '(?:取消|去掉|不要|清除)'
 const COLOR =
   '(?:深蓝|浅蓝|深绿|浅绿|红色|红|蓝色|蓝|绿色|绿|黄色|黄|橙色|橙|紫色|紫|粉色|粉|灰色|灰|黑色|黑|白色|白)'
 const FONT_TOKEN = `(?:${FONT_NAMES.join('|')})`
+const SELECTION =
+  '(?:(?:选中|所选)(?:的)?(?:文字|内容|文本)|(?:这段|这几段)(?:文字|内容)?)'
 
 const RULES: ReadonlyArray<{ skillId: DocsSkillId; label: string; pattern: RegExp }> = [
   {
@@ -110,19 +114,155 @@ const RULES: ReadonlyArray<{ skillId: DocsSkillId; label: string; pattern: RegEx
   },
 ]
 
+/** Selection-only formatting rules; only tried when the editor actually has a selection. */
+const SELECTION_RULES: ReadonlyArray<{ skillId: DocsSkillId; label: string; pattern: RegExp }> = [
+  {
+    skillId: 'docs.text.format',
+    label: '设置文字样式',
+    pattern: new RegExp(`^${SELECTION}\\s*(?:的)?(?:样式)?\\s*(?:改成|改为|设为|变成)?\\s*${TEXT_STYLE}$`),
+  },
+  {
+    skillId: 'docs.text.format',
+    label: '设置文字样式',
+    pattern: new RegExp(`^${SELECTION}\\s*(?:的)?${REMOVE}\\s*${TEXT_STYLE}$`),
+  },
+  {
+    skillId: 'docs.text.format',
+    label: '设置文字样式',
+    pattern: new RegExp(`^${REMOVE}\\s*${SELECTION}\\s*(?:的)?\\s*${TEXT_STYLE}$`),
+  },
+  {
+    skillId: 'docs.text.format',
+    label: '设置文字样式',
+    pattern: new RegExp(`^${TEXT_STYLE}\\s*${SELECTION}$`),
+  },
+  {
+    skillId: 'docs.text.format',
+    label: '设置文字样式',
+    pattern: new RegExp(`^${REMOVE}\\s*${TEXT_STYLE}\\s*${SELECTION}$`),
+  },
+  {
+    skillId: 'docs.text.format',
+    label: '设置文字样式',
+    pattern: new RegExp(`^${SELECTION}\\s*(?:的)?(?:文字|字体)?(?:颜色)?\\s*(?:改成|改为|设为|设置成|设置为|调成|变成)\\s*${COLOR}$`),
+  },
+  {
+    skillId: 'docs.set-size',
+    label: '设置字号',
+    pattern: new RegExp(`^${SELECTION}\\s*(?:的)?(?:字号|文字)?\\s*(?:改成|改为|设为|设置成|设置为|调整成|调整到|调成|调到|变成)\\s*${SIZE_TOKEN}$`),
+  },
+  {
+    skillId: 'docs.set-font',
+    label: '设置字体',
+    pattern: new RegExp(`^${SELECTION}\\s*(?:的)?(?:字体)?\\s*(?:改成|改为|设为|设置成|设置为|换成|用)\\s*${FONT_TOKEN}$`),
+  },
+]
+
 function normalize(intent: string): string {
   let text = intent.trim().replace(/[。.!！]+$/g, '').trim()
   text = text.replace(/^(?:(?:请|麻烦|帮我|帮忙|给我|请你|麻烦你)\s*)+/g, '')
+  text = text.replace(/^(?:(?:先|然后|接着|再|并且|同时)\s*)+/g, '')
   text = text.replace(/^(?:把|将)\s*/g, '')
   return text.replace(/\s+/g, ' ').trim()
 }
 
-/** Whole-sentence title-size command, or null when any interpretation is needed. */
-export function matchDocsQuickIntent(intent: string): QuickDocsCommand | null {
-  const text = normalize(intent)
-  if (!text) return null
+/**
+ * Map collection targets to the legacy "标题" placeholder only for the
+ * whole-sentence matcher. Execution still receives the original intent, so
+ * resolveTarget chooses the real collection (all subheadings, all headings,
+ * body paragraphs, or the whole document).
+ */
+function canonicalizeTargets(text: string): string {
+  return text
+    .replace(/(?:所有|全部|各级|各|每[一]?[个]?)?(?:的)?小标题(?:的)?/g, '标题')
+    .replace(
+      /(?:所有|全部|各级|各|每[一]?[个]?)(?:的)?([一二三四五六1-6]\s*级)?标题(?:的)?/g,
+      (_match, level: string | undefined) => (level ? `${level.trim()}标题` : '标题'),
+    )
+    .replace(/(?:所有|全部|各级|各|每[一]?[个]?)(?:的)?(?:正文|普通段落)(?:的)?/g, '标题')
+    .replace(/全文|整篇(?:文档)?|整个文档|所有内容|全部内容/g, '标题')
+}
+
+function matchRule(text: string): QuickDocsCommand | null {
   const rule = RULES.find((entry) => entry.pattern.test(text))
   return rule ? { skillId: rule.skillId, label: rule.label } : null
+}
+
+const STYLE_ACTION_ONLY =
+  /^(?:取消|去掉|清除|不要|不加|加|改成|改为|设为|设置成|设置为|调成|变成|并|且|同时|和|再|的|文字|字体|颜色|样式|加粗|粗体|斜体|下划线|删除线|深蓝|浅蓝|红色|红|蓝色|蓝|绿色|绿|黄色|黄|橙色|橙|紫色|紫|粉色|粉|灰色|灰|黑色|黑|白色|白|#[0-9a-fA-F]{3,6})+$/i
+
+function matchCombinedStyle(
+  canonical: string,
+  hasSelection: boolean,
+): QuickDocsCommand | null {
+  let rest = canonical
+  let hasTarget = false
+  if (rest.includes('标题')) {
+    rest = rest.replace(/标题/g, '')
+    hasTarget = true
+  }
+  if (hasSelection) {
+    const selection = rest.match(
+      /(?:选中的|所选|这段|这几段|选区)(?:的)?(?:文字|内容|文本)?(?:的)?/,
+    )
+    if (selection) {
+      rest = rest.replace(selection[0], '')
+      hasTarget = true
+    }
+  }
+  if (!hasTarget) return null
+  const action = rest.replace(/\s+/g, '')
+  if (!action || !STYLE_ACTION_ONLY.test(action)) return null
+  return { skillId: 'docs.text.format', label: '设置文字样式' }
+}
+
+/** Whole-sentence title-size command, or null when any interpretation is needed. */
+export function matchDocsQuickIntent(
+  intent: string,
+  options: { hasSelection?: boolean } = {},
+): QuickDocsCommand | null {
+  const text = normalize(intent)
+  if (!text) return null
+  const direct = matchRule(text)
+  if (direct) return direct
+  if (options.hasSelection === true) {
+    const selectionRule = SELECTION_RULES.find((entry) => entry.pattern.test(text))
+    if (selectionRule) return { skillId: selectionRule.skillId, label: selectionRule.label }
+  }
+  const canonical = canonicalizeTargets(text)
+  if (canonical !== text) {
+    const matched = matchRule(canonical)
+    if (matched) return matched
+  }
+  const combined = matchCombinedStyle(canonical, options.hasSelection === true)
+  if (combined) return combined
+  return null
+}
+
+/**
+ * One simple command, or two separate simple clauses joined by a comma,
+ * semicolon, "then" or "再". Never returns more than two commands.
+ */
+export function matchDocsQuickCommands(
+  intent: string,
+  options: { hasSelection?: boolean } = {},
+): QuickDocsCommand[] {
+  const single = matchDocsQuickIntent(intent, options)
+  if (single) return [single]
+  const normalized = normalize(intent)
+  if (!normalized) return []
+  const parts = normalized
+    .split(/(?:[,，;；]|然后|接着|再(?=(?:把|将|取消|去掉|清除|加粗|斜体|改成|改为|设为|设置|放大|缩小|所有|全部|各级|[一二三四五六]|标题|正文)))/i)
+    .map((part) => part.trim())
+    .filter(Boolean)
+  if (parts.length !== 2) return []
+  const first = matchDocsQuickIntent(parts[0]!, options)
+  const second = matchDocsQuickIntent(parts[1]!, options)
+  if (!first || !second) return []
+  return [
+    { ...first, intent: parts[0]! },
+    { ...second, intent: parts[1]! },
+  ]
 }
 
 /** Conservative gate for trying one tiny LLM route after the local route failed. */

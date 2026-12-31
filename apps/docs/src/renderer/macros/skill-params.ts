@@ -18,6 +18,7 @@ export interface DocsOpTarget {
   scope?: 'selection' | 'document'
   nodeType?: 'docHeading' | 'docParagraph' | 'docListItem'
   headingLevel?: number
+  headingLevels?: number[]
 }
 
 export interface ResolvedSkill {
@@ -127,29 +128,51 @@ function stepFrom(base: number, direction: 1 | -1, steps: number): number {
 
 /** Where the edit lands: a selection wins, then a node-type phrase, then the document. */
 export function resolveTarget(intent: string, hasSelection: boolean): DocsOpTarget {
-  if (hasSelection && /选中|这段|这几段|选区/.test(intent)) return { scope: 'selection' }
+  if (hasSelection && /选中|所选|这段|这几段|选区/.test(intent)) return { scope: 'selection' }
   if (/正文|普通段落/.test(intent)) return { nodeType: 'docParagraph' }
+  if (/小标题/.test(intent)) {
+    const level = headingLevelFromIntent(intent)
+    return level !== undefined
+      ? { nodeType: 'docHeading', headingLevel: level }
+      : { nodeType: 'docHeading', headingLevels: [2, 3, 4, 5, 6] }
+  }
   if (/标题/.test(intent)) {
-    // "一级标题" / "二级标题" pick the level; plain "标题" means the top level
-    const level = /一\s*级/.test(intent)
-      ? 1
-      : /二\s*级/.test(intent)
-        ? 2
-        : /三\s*级/.test(intent)
-          ? 3
-          : 1
-    return { nodeType: 'docHeading', headingLevel: level }
+    const level = headingLevelFromIntent(intent)
+    if (level !== undefined) return { nodeType: 'docHeading', headingLevel: level }
+    // "所有/全部/各级标题" means every heading; plain "标题" keeps legacy level-1 behavior.
+    if (/(?:所有|全部|各级|每[一]?[个]?)(?:的)?标题|标题[^，。；;]{0,6}(?:全部|所有|各级)/.test(intent)) {
+      return { nodeType: 'docHeading' }
+    }
+    return { nodeType: 'docHeading', headingLevel: 1 }
+  }
+  if (/(?:所有|全部|各级|每个|每一)(?:的)?段落|全文|整篇文档|整个文档|所有内容|全部内容/.test(intent)) {
+    return { scope: 'document' }
   }
   return hasSelection ? { scope: 'selection' } : { scope: 'document' }
+}
+
+function headingLevelFromIntent(intent: string): number | undefined {
+  const digit = /(?:第\s*)?([1-6])\s*级/.exec(intent)
+  if (digit) return Number(digit[1])
+  const chinese = /([一二三四五六])\s*级/.exec(intent)
+  if (!chinese) return undefined
+  return '一二三四五六'.indexOf(chinese[1]!) + 1
 }
 
 /** Resolve one skill + its intent into ops, or report what is missing. */
 export function resolveDocsSkill(
   skillId: DocsSkillId,
   intent: string,
-  context: { hasSelection: boolean; currentSizePt?: number; currentFont?: string },
+  context: {
+    hasSelection: boolean
+    currentSizePt?: number
+    currentFont?: string
+    target?: DocsOpTarget
+    params?: Record<string, unknown>
+  },
 ): ResolvedSkill {
-  const target = resolveTarget(intent, context.hasSelection)
+  const target = context.target ?? resolveTarget(intent, context.hasSelection)
+  const params = context.params
 
   if (skillId === 'docs.text.format') {
     const style: Record<string, unknown> = {}
@@ -159,15 +182,28 @@ export function resolveDocsSkill(
     }
     // Allow a short target between the removal verb and the style, e.g.
     // "取消标题加粗". The off branch is checked before the on branch.
-    flag('bold', /加粗|粗体|\bbold\b/i, /(?:取消|去掉|不要|清除|不加)[^，。；;]{0,8}(?:加粗|粗体)|\bunbold\b/i)
-    flag('italic', /斜体|\bitalic\b/i, /(?:取消|去掉|不要|清除|不)[^，。；;]{0,8}斜体|\bunitalic\b/i)
-    flag('underline', /下划线|\bunderline\b/i, /(?:取消|去掉|不要|清除)[^，。；;]{0,8}下划线/i)
-    flag('strike', /删除线|\bstrike\b/i, /(?:取消|去掉|不要|清除)[^，。；;]{0,8}删除线/i)
+    const off = (style: string): RegExp =>
+      new RegExp(
+        `(?:取消|去掉|不要|不加|清除|移除|去除|关闭|关掉)[^，。；;]{0,8}(?:${style})|(?:${style})[^，。；;]{0,8}(?:取消|去掉|清除|移除|去除|关闭|关掉|不要)`,
+        'i',
+      )
+    flag('bold', /加粗|粗体|\bbold\b/i, new RegExp(`(?:${off('加粗|粗体').source}|\\bunbold\\b)`, 'i'))
+    flag('italic', /斜体|\bitalic\b/i, new RegExp(`(?:${off('斜体').source}|\\bunitalic\\b)`, 'i'))
+    flag('underline', /下划线|\bunderline\b/i, off('下划线'))
+    flag('strike', /删除线|\bstrike\b/i, off('删除线'))
     if (/恢复(?:默认|自动)?(?:颜色)?|取消颜色|清除颜色|自动颜色/.test(intent)) {
       style.color = null
     } else {
       const color = colorFromIntent(intent)
       if (color) style.color = color
+    }
+    if (params) {
+      for (const field of ['bold', 'italic', 'underline', 'strike']) {
+        if (typeof params[field] === 'boolean') style[field] = params[field]
+      }
+      if (typeof params.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(params.color)) {
+        style.color = params.color.toUpperCase()
+      }
     }
     if (Object.keys(style).length === 0) {
       return {
@@ -185,7 +221,12 @@ export function resolveDocsSkill(
   }
 
   if (skillId === 'docs.find-replace') {
-    const parsed = parseFindReplace(intent)
+    const hinted =
+      typeof params?.find === 'string' && params.find !== '' &&
+      typeof params?.replace === 'string'
+        ? { find: params.find, replace: params.replace }
+        : undefined
+    const parsed = hinted ?? parseFindReplace(intent)
     if (!parsed || parsed.find === '') {
       return {
         ops: [],
@@ -196,7 +237,8 @@ export function resolveDocsSkill(
       }
     }
     const selectionTarget =
-      context.hasSelection && /选中|选区|这段|当前段落|这几段/.test(intent)
+      context.hasSelection &&
+      (context.target?.scope === 'selection' || /选中|选区|这段|当前段落|这几段/.test(intent))
         ? ({ scope: 'selection' } as const)
         : undefined
     return {
@@ -213,7 +255,12 @@ export function resolveDocsSkill(
   }
 
   if (skillId === 'docs.set-font') {
-    const font = FONT_NAMES.find((name) => intent.toLowerCase().includes(name.toLowerCase()))
+    const fontHint =
+      typeof params?.fontFamily === 'string' ? params.fontFamily.trim().toLowerCase() : ''
+    const hinted = fontHint
+      ? FONT_NAMES.find((name) => name.toLowerCase() === fontHint)
+      : undefined
+    const font = hinted ?? FONT_NAMES.find((name) => intent.toLowerCase().includes(name.toLowerCase()))
     if (!font) {
       return {
         ops: [],
@@ -228,6 +275,19 @@ export function resolveDocsSkill(
   }
 
   if (skillId === 'docs.set-size') {
+    const overrideSize =
+      typeof params?.fontSize === 'number'
+        ? params.fontSize
+        : typeof params?.fontSize === 'string'
+          ? SIZE_NAMES[params.fontSize.trim()] ??
+            Number(/^(d+(?:.d+)?)s*(?:pt|磅)?$/i.exec(params.fontSize.trim())?.[1])
+          : undefined
+    if (overrideSize !== undefined && Number.isFinite(overrideSize) && overrideSize >= 6 && overrideSize <= 96) {
+      return {
+        ops: [{ op: 'setFont', target, fontSize: overrideSize }],
+        explanation: `把${describeTarget(target)}设为 ${overrideSize}pt`,
+      }
+    }
     const named = Object.keys(SIZE_NAMES).find((name) => intent.includes(name))
     if (named) {
       const size = SIZE_NAMES[named]!
@@ -273,6 +333,12 @@ export function resolveDocsSkill(
   }
 
   // spacing
+  if (typeof params?.lineSpacing === 'number' && Number.isFinite(params.lineSpacing) && params.lineSpacing > 0 && params.lineSpacing <= 10) {
+    return {
+      ops: [{ op: 'setParagraphFormat', target, lineSpacing: params.lineSpacing }],
+      explanation: `把${describeTarget(target)}的行距设为 ${params.lineSpacing} 倍`,
+    }
+  }
   const multiple =
     /(\d+(?:\.\d+)?)\s*倍/.exec(intent)?.[1] ??
     (/双倍/.test(intent)
@@ -299,6 +365,15 @@ export function resolveDocsSkill(
 function describeTarget(target: DocsOpTarget): string {
   if (target.scope === 'selection') return '选中的文字'
   if (target.scope === 'document') return '全文'
-  if (target.nodeType === 'docHeading') return `${target.headingLevel ?? 1} 级标题`
+  if (target.nodeType === 'docHeading') {
+    if (target.headingLevels !== undefined) {
+      if (target.headingLevels.length === 5 && target.headingLevels.every((level, index) => level === index + 2)) {
+        return '各级小标题（2–6 级）'
+      }
+      return `${target.headingLevels.join('、')} 级标题`
+    }
+    if (target.headingLevel !== undefined) return `${target.headingLevel} 级标题`
+    return '所有标题'
+  }
   return '正文段落'
 }

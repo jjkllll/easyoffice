@@ -96,6 +96,24 @@ describe('resolveDocsSkill — 字体与行距', () => {
 })
 
 describe('resolveDocsSkill — text formatting and find/replace', () => {
+  it('accepts whitelisted structured target and style params from the LLM quick route', () => {
+    const resolved = resolveDocsSkill('docs.text.format', '改一下样式', {
+      hasSelection: false,
+      target: { nodeType: 'docHeading', headingLevels: [2, 3, 4, 5, 6] },
+      params: { bold: false, color: '#FF0000' },
+    })
+    expect(resolved.ops[0]).toMatchObject({
+      op: 'setFont',
+      target: { nodeType: 'docHeading', headingLevels: [2, 3, 4, 5, 6] },
+      bold: false,
+      color: '#FF0000',
+    })
+    const size = resolveDocsSkill('docs.set-size', '调一下字号', {
+      hasSelection: false,
+      params: { fontSize: 15 },
+    })
+    expect(size.ops[0]).toMatchObject({ op: 'setFont', fontSize: 15 })
+  })
   it('reads bold/color on a selection and toggles formatting off', () => {
     const on = resolveDocsSkill('docs.text.format', '把选中文字加粗并改成红色', {
       hasSelection: true,
