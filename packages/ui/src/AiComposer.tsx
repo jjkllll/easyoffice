@@ -148,8 +148,16 @@ export function AiComposer({
   const gateRef = useRef(createSpeechGate())
   /** one auto-start per focus, reset on blur */
   const autoStartedRef = useRef(false)
+  /** user stopped the mic (or cancelled a take): do not let focus auto-start it again */
+  const autoStartSuppressedRef = useRef(false)
   const voiceRef = useRef(voice)
   voiceRef.current = voice
+
+  useEffect(() => {
+    // turning the "start on focus" setting off clears an earlier explicit stop,
+    // so re-enabling it later starts auto-start fresh
+    if (!voice?.autoStart) autoStartSuppressedRef.current = false
+  }, [voice?.autoStart])
 
   const setLive = (next: 'idle' | 'listening' | 'sleeping') => {
     liveStateRef.current = next
@@ -226,6 +234,7 @@ export function AiComposer({
         const update = await bridge.push(current, pcm, VOICE_SAMPLE_RATE)
         if (!update.ok) {
           setVoiceError(update.error)
+          autoStartSuppressedRef.current = true
           setLive('idle')
           sessionRef.current = null
           return
@@ -238,6 +247,7 @@ export function AiComposer({
         voiceRef.current?.sendAfterText?.(update.endpoint)
         if (!voiceRef.current?.continuous) {
           // one sentence per activation unless continuous listening is on
+          autoStartSuppressedRef.current = true
           live.stop()
           sessionRef.current = null
           setLive('idle')
@@ -252,6 +262,7 @@ export function AiComposer({
     if (voice.stream) {
       const bridge = voice.stream
       if (live.capturing) {
+        autoStartSuppressedRef.current = true
         // stop capturing, then let the engine flush the last sentence
         live.stop()
         const sessionId = sessionRef.current
@@ -282,6 +293,7 @@ export function AiComposer({
         return
       }
       setVoiceError(null)
+      autoStartSuppressedRef.current = false
       setVoiceBusy(true)
       try {
         const sessionId = await openSession()
@@ -298,6 +310,7 @@ export function AiComposer({
       return
     }
     if (recorder.recording) {
+      autoStartSuppressedRef.current = true
       const take = await recorder.stop()
       if (!take) {
         setVoiceError(voice.labels.failed)
@@ -336,6 +349,7 @@ export function AiComposer({
       return
     }
     setVoiceError(null)
+    autoStartSuppressedRef.current = false
     if (!(await recorder.start())) setVoiceError(voice.labels.noMic)
   }
 
@@ -375,7 +389,8 @@ export function AiComposer({
         onFocus={() => {
           // Settings › auto-start voice input: focus is the only trigger, and one
           // activation per focus so typing after a take does not restart it
-          if (!voice?.autoStart || autoStartedRef.current) return
+          if (!voice?.autoStart || autoStartedRef.current || autoStartSuppressedRef.current)
+            return
           if (voiceBusy || live.capturing || recorder.recording) return
           autoStartedRef.current = true
           void handleMic()
@@ -395,6 +410,7 @@ export function AiComposer({
             // a live take is discarded before Esc reaches the running reply
             e.preventDefault()
             if (live.capturing) {
+              autoStartSuppressedRef.current = true
               live.cancel()
               const sessionId = sessionRef.current
               sessionRef.current = null

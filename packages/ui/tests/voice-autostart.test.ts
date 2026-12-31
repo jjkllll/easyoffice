@@ -1,0 +1,196 @@
+/** @vitest-environment jsdom */
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AiComposer, type AiComposerVoice } from '../src/AiComposer'
+
+class FakeAudioContext {
+  sampleRate = 16000
+  destination = {}
+  createMediaStreamSource() {
+    return { connect() {}, disconnect() {} }
+  }
+  createScriptProcessor() {
+    return { connect() {}, disconnect() {}, onaudioprocess: null as unknown }
+  }
+  close() {
+    return Promise.resolve()
+  }
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+describe('AiComposer voice auto-start', () => {
+  let host: HTMLDivElement
+  let root: ReturnType<typeof createRoot>
+  let trackStops = 0
+  let getUserMedia: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    vi.stubGlobal('AudioContext', FakeAudioContext)
+    trackStops = 0
+    getUserMedia = vi.fn(async () => ({
+      getTracks: () => [{ stop: () => { trackStops++ } }],
+    }))
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } })
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+  })
+
+  afterEach(() => {
+    act(() => root.unmount())
+    host.remove()
+    vi.restoreAllMocks()
+  })
+
+  function renderComposer(overrides: Record<string, unknown> = {}) {
+    const stream = {
+      start: vi.fn(async () => ({ ok: true as const, sessionId: 's1' })),
+      push: vi.fn(async () => ({ ok: true as const, text: '', endpoint: null })),
+      stop: vi.fn(async () => ({ ok: true as const, text: '' })),
+      cancel: vi.fn(),
+    }
+    const voice: AiComposerVoice = {
+      labels: {} as never,
+      transcribe: vi.fn(async () => ({ ok: true as const, text: '' })),
+      onText: vi.fn(),
+      stream,
+      autoStart: true,
+      continuous: false,
+      ...overrides,
+    }
+    act(() =>
+      root.render(
+        createElement(AiComposer, {
+          value: '',
+          busy: false,
+          placeholder: '',
+          hintIdle: '',
+          hintBusy: '',
+          sendLabel: 'send',
+          stopLabel: 'stop',
+          onChange: () => {},
+          onSend: () => {},
+          onStop: () => {},
+          voice,
+        }),
+      ),
+    )
+    return {
+      voice,
+      stream,
+      textarea: host.querySelector('textarea') as HTMLTextAreaElement,
+      mic: host.querySelector('.ai-voice-btn') as HTMLButtonElement,
+    }
+  }
+
+  it('does not auto-start again after the user stopped the microphone', async () => {
+    const { stream, textarea, mic } = renderComposer()
+    await act(async () => {
+      textarea.focus()
+      await tick()
+      await tick()
+    })
+    expect(stream.start).toHaveBeenCalledTimes(1)
+    expect(getUserMedia).toHaveBeenCalledTimes(1)
+    expect(mic.getAttribute('aria-pressed')).toBe('true')
+
+    await act(async () => {
+      mic.click()
+      await tick()
+      await tick()
+    })
+    expect(stream.stop).toHaveBeenCalledTimes(1)
+    expect(trackStops).toBe(1)
+
+    // clicking elsewhere blurs the textarea; returning to it used to re-trigger auto-start
+    act(() => textarea.blur())
+    await act(async () => {
+      textarea.focus()
+      await tick()
+      await tick()
+    })
+    expect(stream.start).toHaveBeenCalledTimes(1)
+    expect(getUserMedia).toHaveBeenCalledTimes(1)
+
+    // an explicit microphone click is still allowed to start a fresh take
+    await act(async () => {
+      mic.click()
+      await tick()
+      await tick()
+    })
+    expect(stream.start).toHaveBeenCalledTimes(2)
+    expect(getUserMedia).toHaveBeenCalledTimes(2)
+  })
+
+  it('re-enabling autoStart after it was turned off permits focus to start again', async () => {
+    const first = renderComposer()
+    await act(async () => {
+      first.textarea.focus()
+      await tick()
+      await tick()
+    })
+    await act(async () => {
+      first.mic.click()
+      await tick()
+      await tick()
+    })
+    act(() => first.textarea.blur())
+
+    const stream = {
+      start: vi.fn(async () => ({ ok: true as const, sessionId: 's2' })),
+      push: vi.fn(async () => ({ ok: true as const, text: '', endpoint: null })),
+      stop: vi.fn(async () => ({ ok: true as const, text: '' })),
+      cancel: vi.fn(),
+    }
+    const voice: AiComposerVoice = {
+      labels: {} as never,
+      transcribe: vi.fn(async () => ({ ok: true as const, text: '' })),
+      onText: vi.fn(),
+      stream,
+      autoStart: false,
+      continuous: false,
+    }
+    act(() =>
+      root.render(
+        createElement(AiComposer, {
+          value: '',
+          busy: false,
+          placeholder: '',
+          hintIdle: '',
+          hintBusy: '',
+          sendLabel: 'send',
+          stopLabel: 'stop',
+          onChange: () => {},
+          onSend: () => {},
+          onStop: () => {},
+          voice,
+        }),
+      ),
+    )
+    act(() => root.render(
+      createElement(AiComposer, {
+        value: '',
+        busy: false,
+        placeholder: '',
+        hintIdle: '',
+        hintBusy: '',
+        sendLabel: 'send',
+        stopLabel: 'stop',
+        onChange: () => {},
+        onSend: () => {},
+        onStop: () => {},
+        voice: { ...voice, autoStart: true },
+      }),
+    ))
+    const ta = host.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => {
+      ta.focus()
+      await tick()
+      await tick()
+    })
+    expect(stream.start).toHaveBeenCalledTimes(1)
+  })
+})
