@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
+import type { StyleInfo } from '@easyoffice/docx-engine'
 import { editorExtensions } from '../src/renderer/editor/extensions'
+import { effectiveFormat } from '../src/renderer/editor/format-toggle'
 import { createDecideSkill, type DecideDeps } from '../src/renderer/macros/decide-skill'
 import { matchDocsQuickIntent } from '../src/renderer/macros/quick-command'
 import { resolveTarget } from '../src/renderer/macros/skill-params'
@@ -102,6 +104,82 @@ describe('Docs collection quick commands', () => {
     expect(bold.get(1)).toBe(true)
     expect(bold.get(2)).toBe(false)
     expect(bold.get(3)).toBe(false)
+  })
+
+  it('cancels style-inherited bold without downgrading the heading or losing its style', () => {
+    const styles = new Map<string, StyleInfo>([
+      [
+        'Normal',
+        { styleId: 'Normal', name: 'Normal', type: 'paragraph', isDefault: true },
+      ],
+      [
+        'Heading2',
+        {
+          styleId: 'Heading2',
+          name: 'heading 2',
+          type: 'paragraph',
+          headingLevel: 2,
+          display: { bold: true },
+        },
+      ],
+      [
+        'Heading3',
+        {
+          styleId: 'Heading3',
+          name: 'heading 3',
+          type: 'paragraph',
+          headingLevel: 3,
+          display: { bold: true },
+        },
+      ],
+    ])
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: {
+        type: 'doc',
+        content: [
+          {
+            type: 'docHeading',
+            attrs: { level: 2, styleId: 'Heading2' },
+            content: [{ type: 'text', text: 'Section' }],
+          },
+          {
+            type: 'docHeading',
+            attrs: { level: 3, styleId: 'Heading3' },
+            content: [{ type: 'text', text: 'Subsection', marks: [{ type: 'bold' }] }],
+          },
+          {
+            type: 'docParagraph',
+            attrs: { styleId: 'Normal' },
+            content: [{ type: 'text', text: 'Body', marks: [{ type: 'bold' }] }],
+          },
+        ],
+      },
+    })
+    liveEditors.push(editor)
+    editor.storage.listNumbering.styles = styles
+    const tool = createDecideSkill(deps(editor))
+    const result = tool.executeQuickIntent('取消所有小标题的加粗')
+    expect(result?.execution.handled).toBe(true)
+    expect(result?.execution.mutated).toBe(true)
+    expect(result?.execution.silent).toBe(true)
+    for (const index of [0, 1]) {
+      const block = editor.state.doc.child(index)
+      expect(block.type.name).toBe('docHeading')
+      expect(Number(block.attrs.level)).toBe(index === 0 ? 2 : 3)
+      expect(block.attrs.styleId).toBe(index === 0 ? 'Heading2' : 'Heading3')
+      const text = block.firstChild!
+      expect(text.marks.some((mark) => mark.type.name === 'bold')).toBe(false)
+      const style = text.marks.find((mark) => mark.type.name === 'docTextStyle')
+      expect(style?.attrs.boldOff).toBe(true)
+      expect(effectiveFormat(block, text.marks, 'bold', styles)).toBe(false)
+    }
+    const body = editor.state.doc.child(2).firstChild!
+    expect(body.marks.some((mark) => mark.type.name === 'bold')).toBe(true)
+    expect(
+      (editor.view.dom.querySelector('h2 span') as HTMLElement | null)?.style.fontWeight,
+    ).toBe('normal')
   })
 
   it('all-headings removes bold from every heading', () => {

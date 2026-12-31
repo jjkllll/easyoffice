@@ -2,7 +2,13 @@ import { checkPlaceholders, placeholderSource, REDACT_MARK } from './redact'
 import type { Editor } from '@tiptap/core'
 import type { Node as PmDocNode, Schema } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
-import { generateTocFieldXml, type TabStop, type TocEntry } from '@easyoffice/docx-engine'
+import {
+  generateTocFieldXml,
+  type DocDefaults,
+  type StyleInfo,
+  type TabStop,
+  type TocEntry,
+} from '@easyoffice/docx-engine'
 import { isEastAsianFontName } from '../font-list'
 import { t } from '../i18n/locale'
 import { blockRangePositions, isTrackedDeleted, liveText } from './doc-utils'
@@ -13,6 +19,7 @@ import { parseFontSize } from '../font-sizes'
 import { styleOpDefs, type AiStyleAccess } from './style-ops'
 import { fieldOpDefs } from './field-ops'
 import { tableOpDefs } from './table-ops'
+import { effectiveFormat } from '../editor/format-toggle'
 
 /**
  * Canonical edit ops for the document. The model (apply_ops) and, later, the
@@ -617,6 +624,12 @@ const BOOL_MARK_TYPES: Record<string, string> = {
   strike: 'strike',
 }
 
+/** a style-inherited bold/italic switch is turned off in Word with an explicit off mark */
+const STYLE_OFF_ATTR: Record<string, 'boldOff' | 'italicOff'> = {
+  bold: 'boldOff',
+  italic: 'italicOff',
+}
+
 /** attrs for a block the op changed: the AI highlight rides along unless the caller opted out */
 function changedAttrs(ctx: OpContext, attrs: Record<string, unknown>): Record<string, unknown> {
   return wantsAiMark(ctx) ? { ...attrs, aiChanged: true } : attrs
@@ -724,7 +737,13 @@ function applyFontRange(
     if (url) tr.addMark(from, to, schema.marks.link.create({ href: url, rId: null }))
     else tr.removeMark(from, to, schema.marks.link)
   }
-  if (Object.keys(markPatch).length === 0) return
+  const offKeys = boolKeys.filter((k) => STYLE_OFF_ATTR[k] && op[k] !== undefined)
+  if (Object.keys(markPatch).length === 0 && offKeys.length === 0) return
+  const storage = env.editor?.storage?.listNumbering as
+    | { styles?: ReadonlyMap<string, StyleInfo>; docDefaults?: DocDefaults }
+    | undefined
+  const styles = storage?.styles
+  const defaults = storage?.docDefaults
   // merge per text node: only the given attrs change, the rest survive
   node.forEach((child, offset) => {
     if (!child.isText) return
@@ -732,8 +751,25 @@ function applyFontRange(
     const childTo = Math.min(contentFrom + offset + child.nodeSize, to)
     if (childFrom >= childTo) return
     const existing = child.marks.find((m) => m.type.name === 'docTextStyle')?.attrs ?? {}
+    const inheritedOff: Record<string, unknown> = {}
+    for (const k of offKeys) {
+      const offAttr = STYLE_OFF_ATTR[k]!
+      const markType = schema.marks[BOOL_MARK_TYPES[k]]
+      // The direct mark is removed by the transaction above; inherited weight
+      // (a heading / Title paragraph style, or a resolved table toggle) needs
+      // Word's explicit off switch, exactly as the ribbon toggle writes it.
+      const withoutDirect = child.marks.filter((m) => m.type !== markType)
+      if (op[k] === true) {
+        if (existing[offAttr] === true) inheritedOff[offAttr] = false
+      } else if (
+        existing[offAttr] !== true &&
+        effectiveFormat(node, withoutDirect, k as 'bold' | 'italic', styles, defaults)
+      ) {
+        inheritedOff[offAttr] = true
+      }
+    }
     // spread keeps every non-listed attr (fontAscii/styleId/rawRPr…) alive
-    const merged: Record<string, unknown> = { ...existing, ...markPatch }
+    const merged: Record<string, unknown> = { ...existing, ...markPatch, ...inheritedOff }
     const empty = Object.values(merged).every((v) => v === null)
     if (empty) tr.removeMark(childFrom, childTo, schema.marks.docTextStyle)
     else tr.addMark(childFrom, childTo, schema.marks.docTextStyle.create(merged))
