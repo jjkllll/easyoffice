@@ -7,6 +7,24 @@ export type FormatKey = 'bold' | 'italic'
 
 type StyleMap = ReadonlyMap<string, StyleInfo>
 
+/** Table-style bold/italic the engine resolved onto the enclosing cell. */
+export interface TableCellFormat {
+  bold?: boolean
+  italic?: boolean
+}
+
+/** the table cell-style flags at a document position (empty outside a table) */
+export function tableCellFormatAt(doc: PmNode, pos: number): TableCellFormat {
+  const $pos = doc.resolve(Math.min(Math.max(pos, 0), doc.content.size))
+  for (let depth = $pos.depth; depth >= 0; depth--) {
+    const node = $pos.node(depth)
+    if (node.type.name === 'docTableCell' || node.type.name === 'docTableHeader') {
+      return { bold: node.attrs.bold === true, italic: node.attrs.italic === true }
+    }
+  }
+  return {}
+}
+
 const OFF_ATTR: Record<FormatKey, 'boldOff' | 'italicOff'> = {
   bold: 'boldOff',
   italic: 'italicOff',
@@ -67,11 +85,12 @@ function inheritedFormat(
   key: FormatKey,
   styles: StyleMap | undefined,
   docDefaults: DocDefaults | undefined,
+  cell?: TableCellFormat,
 ): boolean {
   const attrs = textStyleAttrsOf(marks)
   const resolved = attrs[RESOLVED_ATTR[key]]
   if (resolved === true) return true
-  if (resolved === false) return false
+  if (resolved === false) return cell?.[key] === true
   let acc = false
   let fromDefaults = true
   const dd = docDefaults?.[key]
@@ -87,7 +106,7 @@ function inheritedFormat(
   if (charValue !== undefined) {
     acc = (fromDefaults ? false : acc) !== charValue
   }
-  return acc
+  return acc || cell?.[key] === true
 }
 
 /** whether a run paints bold/italic, taking style inheritance and direct formatting into account */
@@ -97,11 +116,12 @@ export function effectiveFormat(
   key: FormatKey,
   styles?: StyleMap,
   docDefaults?: DocDefaults,
+  cell?: TableCellFormat,
 ): boolean {
   if (marks.some((m) => m.type.name === key)) return true
   const attrs = textStyleAttrsOf(marks)
   if (attrs[OFF_ATTR[key]] === true) return false
-  return inheritedFormat(block, marks, key, styles, docDefaults)
+  return inheritedFormat(block, marks, key, styles, docDefaults, cell)
 }
 
 function textblockAt(doc: PmNode, pos: number): PmNode {
@@ -136,7 +156,7 @@ export function formatSelectionActive(
   if (selection.empty) {
     const block = selection.$from.parent
     const marks = state.storedMarks ?? selection.$from.marks()
-    return effectiveFormat(block, marks, key, smap, dd)
+    return effectiveFormat(block, marks, key, smap, dd, tableCellFormatAt(doc, selection.$from.pos))
   }
   let sawText = false
   let all = true
@@ -147,12 +167,30 @@ export function formatSelectionActive(
       const end = Math.min(pos + node.nodeSize, to)
       if (end <= start) return
       sawText = true
-      if (all && !effectiveFormat(textblockAt(doc, pos), node.marks, key, smap, dd)) all = false
+      if (
+        all &&
+        !effectiveFormat(
+          textblockAt(doc, pos),
+          node.marks,
+          key,
+          smap,
+          dd,
+          tableCellFormatAt(doc, pos),
+        )
+      )
+        all = false
     })
   }
   if (!sawText) {
     const block = selection.$from.parent
-    return effectiveFormat(block, state.storedMarks ?? selection.$from.marks(), key, smap, dd)
+    return effectiveFormat(
+      block,
+      state.storedMarks ?? selection.$from.marks(),
+      key,
+      smap,
+      dd,
+      tableCellFormatAt(doc, selection.$from.pos),
+    )
   }
   return all
 }
@@ -189,8 +227,9 @@ export function setFormatMark(editor: Editor, key: FormatKey, on: boolean): void
       if (selection.empty) {
         const block = selection.$from.parent
         const current = state.storedMarks ?? selection.$from.marks()
-        const inherited = inheritedFormat(block, current, key, smap, dd)
-        const effective = effectiveFormat(block, current, key, smap, dd)
+        const cell = tableCellFormatAt(doc, selection.$from.pos)
+        const inherited = inheritedFormat(block, current, key, smap, dd, cell)
+        const effective = effectiveFormat(block, current, key, smap, dd, cell)
         if (on === effective) {
           if (dispatch) dispatch(tr)
           return true
@@ -209,8 +248,9 @@ export function setFormatMark(editor: Editor, key: FormatKey, on: boolean): void
           const end = Math.min(pos + node.nodeSize, to)
           if (end <= start) return
           const block = textblockAt(doc, pos)
-          const inherited = inheritedFormat(block, node.marks, key, smap, dd)
-          const effective = effectiveFormat(block, node.marks, key, smap, dd)
+          const cell = tableCellFormatAt(doc, pos)
+          const inherited = inheritedFormat(block, node.marks, key, smap, dd, cell)
+          const effective = effectiveFormat(block, node.marks, key, smap, dd, cell)
           if (on) {
             if (!effective) tr.addMark(start, end, markType.create())
           } else {

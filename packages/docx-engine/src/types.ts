@@ -1967,6 +1967,9 @@ export interface TableCell {
    *  the cell paints only these (the aggregates above are already carried by the runs) */
   styleColor?: string
   styleBold?: true
+  styleItalic?: true
+  /** cell shading the table style resolved; the direct fill, when present, stays in fill */
+  styleFill?: string
   align?: ParaAlign
   /** vertical alignment (w:vAlign): top (default)/center/bottom */
   vAlign?: 'top' | 'center' | 'bottom'

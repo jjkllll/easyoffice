@@ -6643,13 +6643,19 @@ function applyTableStyleDisplay(
       ]
       col += span
       if (cell.fill === undefined) {
-        cell.fill = conds.find((c) => c?.fill)?.fill ?? bandFill ?? ts.fill ?? undefined
+        const styleFill = conds.find((c) => c?.fill)?.fill ?? bandFill ?? ts.fill
+        if (styleFill !== undefined) {
+          cell.fill = styleFill
+          cell.styleFill = styleFill
+        }
       }
       const bold = conds.some((c) => c?.bold) || ts.wholeTable?.bold
       if (bold) {
         cell.styleBold = true
         if (cell.bold === undefined) cell.bold = true
       }
+      const italic = conds.some((c) => c?.italic) || ts.wholeTable?.italic
+      if (italic) cell.styleItalic = true
       const color = conds.find((c) => c?.color)?.color ?? ts.wholeTable?.color
       if (color) {
         cell.styleColor = color

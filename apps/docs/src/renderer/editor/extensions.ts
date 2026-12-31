@@ -3123,8 +3123,11 @@ const tableCellAttrs = {
   rowspan: { default: 1 },
   colwidth: { default: null as number[] | null },
   fill: { default: null as string | null },
+  /** shading the table style resolved (display-only; fill mirrors it until a direct fill overrides) */
+  styleFill: { default: null as string | null },
   color: { default: null as string | null },
   bold: { default: false },
+  italic: { default: false },
   align: { default: null as string | null },
 }
 
@@ -3278,6 +3281,7 @@ function tableCellHtml(node: PmNode): Record<string, string> {
     // font-weight before background: jsdom's CSSOM drops the background getter
     // when font-weight follows it (order is irrelevant to real browsers)
     node.attrs.bold ? 'font-weight:600' : '',
+    node.attrs.italic ? 'font-style:italic' : '',
     // authored colors stay the declaration; the --dk-* twins feed the dark page
     // (dark-page.ts). background-color, not the shorthand: jsdom's CSSOM drops a
     // `background` shorthand that shares the attribute with a custom property
@@ -8391,7 +8395,6 @@ function floatingObjectDragPlugin(): Plugin {
           // lands exactly where the user let go instead of jumping.
           const innerWrap = wrapper.querySelector('.doc-img-wrap') as HTMLElement | null
           const startVisualRect = (innerWrap ?? wrapper).getBoundingClientRect()
-          const wrapperStartRect = wrapper.getBoundingClientRect()
           const anchorLocked = !!node.attrs.imageAnchorLocked
           // measured once a real drag starts, so a plain click forces no layout
           let paragraphAnchors: ImageParagraphAnchor[] | null = null

@@ -15,6 +15,7 @@ import {
 } from '@tiptap/pm/tables'
 import type { CellBorder, CellBorders, StyleInfo, TableLook } from '@easyoffice/docx-engine'
 import type { Op, OpDef, OpResult, RunEnv, Target, TopBlock } from './ops'
+import { syncTableStyleCellFormatting } from '../editor/table-properties'
 
 /**
  * Structural table ops: rows, columns, merges, cell formatting and the table
@@ -644,6 +645,20 @@ export function tableOpDefs(h: TableOpHelpers): OpDef[] {
       patch.tblLookEdited = true
     }
     env.tr.setNodeMarkup(pos, undefined, { ...table.attrs, ...patch })
+    const updated = env.tr.doc.nodeAt(pos)
+    if (updated) {
+      const catalog = (
+        env.editor.storage as { listNumbering?: { styles?: ReadonlyMap<string, StyleInfo> } }
+      ).listNumbering?.styles
+      syncTableStyleCellFormatting(
+        env.tr,
+        pos,
+        updated,
+        (updated.attrs.tblStyleId as string | null) ?? null,
+        (updated.attrs.tblLook as TableLook | null) ?? null,
+        catalog,
+      )
+    }
     h.markChanged(env.tr, pos, env.ctx)
     return tableResult(op.op, 1)
   }

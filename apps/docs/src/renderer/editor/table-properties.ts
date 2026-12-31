@@ -1,7 +1,7 @@
 import type { Node as PmNode } from '@tiptap/pm/model'
 import type { Command, EditorState, Transaction } from '@tiptap/pm/state'
 import { isInTable, selectedRect } from '@tiptap/pm/tables'
-import type { TableAutoFitMode, TableLook } from '@easyoffice/docx-engine'
+import type { StyleInfo, TableAutoFitMode, TableLook } from '@easyoffice/docx-engine'
 
 interface SelectedTable {
   node: PmNode
@@ -20,6 +20,86 @@ function selectedTable(state: EditorState): SelectedTable | null {
   } catch {
     return null
   }
+}
+
+/**
+ * Recompute the cell-level display twins of the table style's run formatting
+ * (bold / italic / colour) after the style or its tblLook flags change. The
+ * engine resolves these from the style conditions because the CSS table-style
+ * rules alone cannot express every condition (whole-table, band, first/last
+ * column). The cell's style fill is tracked separately from an explicit cell
+ * shading, so a direct fill survives a style/look change while the derived
+ * fill follows the new style conditions.
+ */
+export function syncTableStyleCellFormatting(
+  tr: Transaction,
+  tablePos: number,
+  table: PmNode,
+  styleId: string | null,
+  look: TableLook | null,
+  styles?: ReadonlyMap<string, StyleInfo>,
+): void {
+  const display = styleId ? styles?.get(styleId)?.tableDisplay : undefined
+  const active = look ?? DEFAULT_TABLE_LOOK
+  const rowCount = table.childCount
+  let totalCols = 0
+  table.forEach((row) => {
+    let cols = 0
+    row.forEach((cell) => {
+      cols += Number(cell.attrs.colspan) || 1
+    })
+    totalCols = Math.max(totalCols, cols)
+  })
+  const bandSize = display?.rowBandSize ?? 1
+  table.forEach((row, rowOffset) => {
+    const rowIndex = rowOffset
+    const isFirst = active.firstRow && rowIndex === 0
+    const isLast = active.lastRow && rowIndex === rowCount - 1
+    const bandRow = active.firstRow ? rowIndex - 1 : rowIndex
+    const band1 =
+      active.bandedRows && bandRow >= 0 && Math.floor(bandRow / bandSize) % 2 === 0
+    const band2 = active.bandedRows && bandRow >= 0 && !band1
+    const bandFill = band1 ? display?.band1Fill : band2 ? display?.band2Fill : undefined
+    let col = 0
+    row.forEach((cell, cellOffset) => {
+      const span = Number(cell.attrs.colspan) || 1
+      const conds = [
+        isFirst ? display?.firstRow : undefined,
+        isLast ? display?.lastRow : undefined,
+        active.firstColumn && col === 0 ? display?.firstCol : undefined,
+        active.lastColumn && col + span === totalCols ? display?.lastCol : undefined,
+        band1 ? display?.band1Horz : band2 ? display?.band2Horz : undefined,
+      ]
+      const bold = conds.some((c) => c?.bold) || display?.wholeTable?.bold
+      const italic = conds.some((c) => c?.italic) || display?.wholeTable?.italic
+      const color = conds.find((c) => c?.color)?.color ?? display?.wholeTable?.color
+      const styleFill = conds.find((c) => c?.fill)?.fill ?? bandFill ?? display?.fill
+      const oldStyleFill =
+        typeof cell.attrs.styleFill === 'string' ? cell.attrs.styleFill : null
+      const currentFill = typeof cell.attrs.fill === 'string' ? cell.attrs.fill : null
+      // fill differs from the old derived shading -> the cell has an explicit
+      // direct shading, which wins over the style; otherwise follow the style
+      const fill = currentFill !== oldStyleFill ? currentFill : (styleFill ?? null)
+      const next = {
+        ...cell.attrs,
+        bold: bold === true,
+        italic: italic === true,
+        color: color ?? null,
+        styleFill: styleFill ?? null,
+        fill,
+      }
+      if (
+        next.bold !== cell.attrs.bold ||
+        next.italic !== cell.attrs.italic ||
+        next.color !== cell.attrs.color ||
+        next.styleFill !== cell.attrs.styleFill ||
+        next.fill !== cell.attrs.fill
+      ) {
+        tr.setNodeMarkup(tablePos + 1 + rowOffset + 1 + cellOffset, undefined, next)
+      }
+      col += span
+    })
+  })
 }
 
 export function updateSelectedTableAttrs(patch: Record<string, unknown>): Command {
@@ -151,18 +231,63 @@ export function toggleRepeatHeaderRows(): Command {
   }
 }
 
-export function setTableLookOption(key: keyof TableLook, value: boolean): Command {
+export function setTableLookOption(
+  key: keyof TableLook,
+  value: boolean,
+  styles?: ReadonlyMap<string, StyleInfo>,
+): Command {
   return (state, dispatch) => {
     const selected = selectedTable(state)
     if (!selected) return false
     const current = (selected.node.attrs.tblLook as TableLook | null) ?? DEFAULT_TABLE_LOOK
-    dispatch?.(
-      state.tr.setNodeMarkup(selected.pos, undefined, {
+    const look = { ...current, [key]: value }
+    const tr = state.tr
+    tr.setNodeMarkup(selected.pos, undefined, {
         ...selected.node.attrs,
-        tblLook: { ...current, [key]: value },
+        tblLook: look,
         tblLookEdited: true,
-      }),
-    )
+      })
+    const updated = tr.doc.nodeAt(selected.pos)
+    if (updated) {
+      syncTableStyleCellFormatting(
+        tr,
+        selected.pos,
+        updated,
+        (updated.attrs.tblStyleId as string | null) ?? null,
+        look,
+        styles,
+      )
+    }
+    dispatch?.(tr)
+    return true
+  }
+}
+
+/** choose or remove a table style; its style-derived bold/italic/colour follow the new style */
+export function setTableStyle(
+  styleId: string | null,
+  styles?: ReadonlyMap<string, StyleInfo>,
+): Command {
+  return (state, dispatch) => {
+    const selected = selectedTable(state)
+    if (!selected) return false
+    const tr = state.tr
+    tr.setNodeMarkup(selected.pos, undefined, {
+      ...selected.node.attrs,
+      tblStyleId: styleId,
+    })
+    const updated = tr.doc.nodeAt(selected.pos)
+    if (updated) {
+      syncTableStyleCellFormatting(
+        tr,
+        selected.pos,
+        updated,
+        styleId,
+        (updated.attrs.tblLook as TableLook | null) ?? null,
+        styles,
+      )
+    }
+    dispatch?.(tr)
     return true
   }
 }
@@ -212,7 +337,10 @@ export function tablePresetStyleXml(preset: TablePreset): string {
  * Gives the table the preset's style, which the caller defines in styles.xml. The shading comes
  * from the style; the border colour is also set on the cells, where the page draws it from.
  */
-export function applyTablePreset(preset: TablePreset): Command {
+export function applyTablePreset(
+  preset: TablePreset,
+  styles?: ReadonlyMap<string, StyleInfo>,
+): Command {
   return (state, dispatch) => {
     const selected = selectedTable(state)
     if (!selected) return false
@@ -235,6 +363,17 @@ export function applyTablePreset(preset: TablePreset): Command {
       tblLook: (selected.node.attrs.tblLook as TableLook | null) ?? DEFAULT_TABLE_LOOK,
       tblLookEdited: true,
     })
+    const updated = tr.doc.nodeAt(selected.pos)
+    if (updated) {
+      syncTableStyleCellFormatting(
+        tr,
+        selected.pos,
+        updated,
+        preset.styleId,
+        (updated.attrs.tblLook as TableLook | null) ?? null,
+        styles,
+      )
+    }
     dispatch?.(tr)
     return true
   }

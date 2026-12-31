@@ -3025,8 +3025,9 @@ export function renderTableSpec(model: TableModel, nested = false): DomSpec {
         // vertical-text cells: writing-mode rides the .cell-vert/.cell-clip wrapper below
         cell.textDirection ? 'position:relative' : '',
         // authored colors stay the declarations; --dk-* twins feed the dark page (dark-page.ts)
-        cell.styleColor ? `color:#${cell.styleColor};${dkColor(cell.styleColor)}` : '',
-        cell.styleBold ? 'font-weight:600' : '',
+  cell.styleColor ? `color:#${cell.styleColor};${dkColor(cell.styleColor)}` : '',
+  cell.styleBold ? 'font-weight:600' : '',
+  cell.styleItalic ? 'font-style:italic' : '',
         cell.fill ? `background-color:#${cell.fill};${dkBackground(`#${cell.fill}`)}` : '',
         cell.align ? `text-align:${cell.align}` : '',
         cell.vAlign && cell.vAlign !== 'top'

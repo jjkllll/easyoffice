@@ -185,6 +185,7 @@ import {
   applyTablePreset,
   tablePresetStyleXml,
   setTableLookOption,
+  setTableStyle,
   type TablePreset,
 } from '../editor/table-properties'
 import { textToTableScope } from '../editor/table-convert'
@@ -1251,6 +1252,14 @@ const tablePick =
     if (payload === undefined) return
     tableCommand((editor) => make(payload, editor) ?? undefined)(host)
   }
+
+/** editor storage style catalogue for table-style derived cell formatting */
+const tableStyleMap = (editor: Editor) =>
+  (
+    editor.storage.listNumbering as
+      | { styles?: ReadonlyMap<string, import('@easyoffice/docx-engine').StyleInfo> }
+      | undefined
+  )?.styles
 
 const CELL_V_ALIGNS = ['top', 'center', 'bottom'] as const
 const CELL_H_ALIGNS = ['left', 'center', 'right'] as const
@@ -2622,27 +2631,24 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
     return direction ? setCellTextDirection(direction) : null
   }),
   // payload: the table style's id, or none to drop the style
-  'table-style': tablePick((styleId, editor) => {
-    editor
-      .chain()
-      .updateAttributes('docTable', { tblStyleId: styleId === NONE ? null : styleId })
-      .run()
-  }),
+  'table-style': tablePick((styleId, editor) =>
+    setTableStyle(styleId === NONE ? null : styleId, tableStyleMap(editor)),
+  ),
   // payload: option=true|false
-  'table-look': tablePick((payload) => {
+  'table-look': tablePick((payload, editor) => {
     const [name, value] = payload.split('=')
     const option = TABLE_LOOK_OPTIONS.find((k) => k === name)
     return option && (value === 'true' || value === 'false')
-      ? setTableLookOption(option, value === 'true')
+      ? setTableLookOption(option, value === 'true', tableStyleMap(editor))
       : null
   }),
   // payload: the preset as JSON; its look is saved as a table style of the document
   'table-preset': (host, payload) => {
     if (payload === undefined) return
     const preset = JSON.parse(payload) as TablePreset
-    tableCommand(() => {
+    tableCommand((editor) => {
       host.defineTableStyle({ styleId: preset.styleId, sourceXml: tablePresetStyleXml(preset) })
-      return applyTablePreset(preset)
+      return applyTablePreset(preset, tableStyleMap(editor))
     })(host)
   },
   // Border Painter on or off

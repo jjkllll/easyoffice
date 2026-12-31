@@ -19,7 +19,7 @@ import { parseFontSize } from '../font-sizes'
 import { styleOpDefs, type AiStyleAccess } from './style-ops'
 import { fieldOpDefs } from './field-ops'
 import { tableOpDefs } from './table-ops'
-import { effectiveFormat } from '../editor/format-toggle'
+import { effectiveFormat, tableCellFormatAt, type TableCellFormat } from '../editor/format-toggle'
 
 /**
  * Canonical edit ops for the document. The model (apply_ops) and, later, the
@@ -744,6 +744,7 @@ function applyFontRange(
   to: number,
   node: PmDocNode,
   contentFrom: number,
+  cellFormat?: TableCellFormat,
 ): void {
   const { tr, schema } = env
   for (const k of boolKeys) {
@@ -782,7 +783,14 @@ function applyFontRange(
         if (existing[offAttr] === true) inheritedOff[offAttr] = false
       } else if (
         existing[offAttr] !== true &&
-        effectiveFormat(node, withoutDirect, k as 'bold' | 'italic', styles, defaults)
+        effectiveFormat(
+          node,
+          withoutDirect,
+          k as 'bold' | 'italic',
+          styles,
+          defaults,
+          cellFormat,
+        )
       ) {
         inheritedOff[offAttr] = true
       }
@@ -797,7 +805,9 @@ function applyFontRange(
 
 function runSetFont(op: Op, env: RunEnv): OpResult {
   const { tr, ctx, sel } = env
-  const matched = matchTarget(tr.doc, targetOf(op), sel, ctx.styles)
+  const target = targetOf(op)
+  const matched = matchTarget(tr.doc, target, sel, ctx.styles)
+  const scoped = scopedRange(target, sel)
   const boolKeys = present(op, Object.keys(BOOL_MARK_TYPES))
   const markPatch = buildTextMarkPatch(op)
   let changed = 0
@@ -808,10 +818,36 @@ function runSetFont(op: Op, env: RunEnv): OpResult {
       continue
     }
     const before = b.node
-    const contentFrom = b.pos + 1
-    const from = b.clip?.from ?? contentFrom
-    const to = b.clip?.to ?? contentFrom + b.node.content.size
-    if (from < to) applyFontRange(env, op, boolKeys, markPatch, from, to, b.node, contentFrom)
+    // Run formatting reaches nested paragraphs too: a table is one top-level
+    // block, so formatting a table target or a selection inside a cell must walk
+    // its cell paragraphs instead of looking only at the table's direct children.
+    for (const p of paragraphsIn(b, scoped)) {
+      const contentFrom = p.pos + 1
+      const contentTo = contentFrom + p.node.content.size
+      let from = contentFrom
+      let to = contentTo
+      if (b.node.isTextblock) {
+        if (b.clip) {
+          from = b.clip.from
+          to = b.clip.to
+        }
+      } else if (scoped && scoped.from < scoped.to) {
+        from = Math.max(contentFrom, scoped.from)
+        to = Math.min(contentTo, scoped.to)
+      }
+      if (from >= to) continue
+      applyFontRange(
+        env,
+        op,
+        boolKeys,
+        markPatch,
+        from,
+        to,
+        p.node,
+        contentFrom,
+        tableCellFormatAt(tr.doc, p.pos),
+      )
+    }
     const after = tr.doc.nodeAt(b.pos)
     if (after && !after.eq(before)) {
       changed++
@@ -1319,7 +1355,17 @@ function runSetMatchedFont(op: Op, env: RunEnv): OpResult {
           if (struck) {
             skippedDeleted++
           } else if (insideScope(b, scoped, from, to)) {
-            applyFontRange(env, op, boolKeys, markPatch, from, to, p.node, contentFrom)
+            applyFontRange(
+              env,
+              op,
+              boolKeys,
+              markPatch,
+              from,
+              to,
+              p.node,
+              contentFrom,
+              tableCellFormatAt(tr.doc, p.pos),
+            )
             styledCount++
             touched.add(b.index)
           }
