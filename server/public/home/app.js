@@ -45,6 +45,16 @@ function githubDownloads(version) {
   ]
 }
 
+function autoplayUrl(embedUrl) {
+  try {
+    const url = new URL(embedUrl)
+    url.searchParams.set('autoplay', '1')
+    return url.toString()
+  } catch {
+    return embedUrl
+  }
+}
+
 function renderVideos(meta) {
   const list = $('#video-list')
   const placeholder = $('#video-placeholder')
@@ -70,30 +80,45 @@ function renderVideos(meta) {
   list.replaceChildren()
   if (videos.length === 0) {
     placeholder?.classList.remove('hidden')
+    list.classList.add('hidden')
     return
   }
   placeholder?.classList.add('hidden')
-  const fragment = document.createDocumentFragment()
   for (const video of videos) {
     const item = document.createElement('article')
     item.className = 'video-item'
-    const title = document.createElement('h3')
-    title.className = 'video-name'
-    title.textContent = video.name || '视频'
-    const embed = document.createElement('div')
-    embed.className = 'video-embed'
-    const iframe = document.createElement('iframe')
-    iframe.src = video.embedUrl
-    iframe.title = video.name || '视频'
-    iframe.allowFullscreen = true
-    iframe.setAttribute('allowfullscreen', '')
-    iframe.setAttribute('frameborder', '0')
-    iframe.setAttribute('referrerpolicy', 'no-referrer')
-    embed.append(iframe)
-    item.append(title, embed)
-    fragment.append(item)
+    const preview = document.createElement('button')
+    preview.type = 'button'
+    preview.className = 'video-preview'
+    preview.setAttribute('aria-label', `播放视频：${video.name || '视频'}`)
+    const play = document.createElement('span')
+    play.className = 'play-mark'
+    play.setAttribute('aria-hidden', 'true')
+    play.textContent = '▶'
+    const name = document.createElement('p')
+    name.className = 'video-name'
+    name.textContent = video.name || '视频'
+    const hint = document.createElement('span')
+    hint.className = 'video-preview-hint'
+    hint.textContent = '点击播放'
+    preview.append(play, name, hint)
+    preview.addEventListener('click', () => {
+      const embed = document.createElement('div')
+      embed.className = 'video-embed'
+      const iframe = document.createElement('iframe')
+      iframe.src = autoplayUrl(video.embedUrl)
+      iframe.title = video.name || '视频'
+      iframe.allowFullscreen = true
+      iframe.setAttribute('allowfullscreen', '')
+      iframe.setAttribute('frameborder', '0')
+      iframe.setAttribute('referrerpolicy', 'no-referrer')
+      embed.append(iframe)
+      item.replaceChildren(embed)
+    })
+    item.append(preview)
+    list.append(item)
   }
-  list.append(fragment)
+  list.classList.remove('hidden')
 }
 
 async function loadMeta() {

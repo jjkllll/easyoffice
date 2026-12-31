@@ -461,18 +461,62 @@ code {
 }
 
 .video-list {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 320px));
+  gap: 16px;
+  padding: 18px;
 }
 
-.video-item + .video-item {
-  border-top: 1px solid var(--border);
+ .video-item {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #f8fafd;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.05);
 }
 
 .video-name {
   margin: 0;
-  padding: 14px 18px;
-  font-size: 15px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.video-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  padding: 16px;
+  border: 0;
+  background:
+    radial-gradient(220px 120px at 50% 30%, rgba(37, 99, 235, 0.12), transparent 70%),
+    #f8fafd;
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.video-preview:hover {
+  background:
+    radial-gradient(220px 120px at 50% 30%, rgba(37, 99, 235, 0.18), transparent 70%),
+    #eff5ff;
+}
+
+.video-preview .play-mark {
+  width: 44px;
+  height: 44px;
+  font-size: 14px;
+  margin-bottom: 2px;
+}
+
+.video-preview-hint {
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .download-list {

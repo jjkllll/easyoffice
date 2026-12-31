@@ -79,5 +79,8 @@ apps/shell/build/win-runtime/
 # Local screenshots / scratch images
 /*.png
 
+# Local demo recordings and recording environments (large, not project source)
+/video/
+
 # Local software-copyright application materials (never pushed)
 /ruanzhu/
