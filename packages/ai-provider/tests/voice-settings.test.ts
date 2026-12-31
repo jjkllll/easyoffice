@@ -147,11 +147,13 @@ describe('voice settings normalization', () => {
   it('normalizes the target-speaker gate switches', () => {
     expect(defaultAiVoiceSettings().input.speakerGate).toBe(false)
     expect(defaultAiVoiceSettings().input.speakerGateMode).toBe('strict')
+    expect(defaultAiVoiceSettings().input.loopbackSuppression).toBe(false)
     const on = normalizeAiVoiceSettings({
-      input: { speakerGate: true, speakerGateMode: 'loose' },
+      input: { speakerGate: true, speakerGateMode: 'loose', loopbackSuppression: true },
     })
     expect(on.input.speakerGate).toBe(true)
     expect(on.input.speakerGateMode).toBe('loose')
+    expect(on.input.loopbackSuppression).toBe(true)
     const bad = normalizeAiVoiceSettings({
       input: { speakerGate: 'yes', speakerGateMode: 'unknown' },
     })

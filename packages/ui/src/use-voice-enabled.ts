@@ -17,6 +17,7 @@ interface VoiceFlags {
           autoStart?: boolean
           continuous?: boolean
           idleSleepMin?: number
+          loopbackSuppression?: boolean
           mode?: 'streaming' | 'whole'
         }
       }
@@ -37,6 +38,8 @@ export interface VoiceSettingsState {
   continuous: boolean
   /** minutes of silence before a continuous session sleeps (0 = never) */
   idleSleepMin: number
+  /** use system playback audio as a reference to suppress media-dominated chunks */
+  loopbackSuppression: boolean
 }
 
 /**
@@ -50,6 +53,7 @@ export function useVoiceSettings(bridge: VoiceSettingsBridge): VoiceSettingsStat
     autoCommit: false,
     autoStart: false,
     continuous: false,
+    loopbackSuppression: false,
     idleSleepMin: 3,
     engine: 'cloud',
     mode: 'whole',
@@ -68,6 +72,7 @@ export function useVoiceSettings(bridge: VoiceSettingsBridge): VoiceSettingsStat
             mode: settings?.voice?.input?.mode === 'streaming' ? 'streaming' : 'whole',
             autoStart: settings?.voice?.input?.autoStart === true,
             continuous: settings?.voice?.input?.continuous === true,
+            loopbackSuppression: settings?.voice?.input?.loopbackSuppression === true,
             idleSleepMin:
               typeof settings?.voice?.input?.idleSleepMin === 'number'
                 ? settings.voice.input.idleSleepMin

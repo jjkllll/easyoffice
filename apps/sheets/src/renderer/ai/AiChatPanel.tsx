@@ -848,6 +848,7 @@ export function AiChatPanel({
                   autoStart: voiceSettings.autoStart,
                   continuous: voiceSettings.continuous,
                   idleSleepMin: voiceSettings.idleSleepMin,
+                  loopbackSuppression: voiceSettings.loopbackSuppression,
                   transcribe: (take) => window.desktopApi.voiceTranscribe(take),
                   onText: (text) => onPromptChange(prompt ? `${prompt} ${text}` : text),
                   ...(voiceSettings.autoCommit

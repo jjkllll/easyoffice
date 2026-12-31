@@ -78,6 +78,8 @@ export interface AiVoiceInputSettings {
   speakerGate: boolean
   /** strict rejects uncertain voices; loose is for quiet rooms with occasional false rejects */
   speakerGateMode: AiVoiceSpeakerMode
+  /** capture system playback audio as a reference and suppress media-dominated chunks */
+  loopbackSuppression: boolean
 }
 
 export interface AiVoiceSettings {
@@ -319,6 +321,7 @@ export function defaultAiVoiceSettings(): AiVoiceSettings {
       punctuate: true,
       speakerGate: false,
       speakerGateMode: 'strict',
+      loopbackSuppression: false,
     },
   }
 }
@@ -444,6 +447,10 @@ export function normalizeAiVoiceSettings(raw: unknown): AiVoiceSettings {
         VOICE_SPEAKER_MODES,
         base.input.speakerGateMode,
       ),
+      loopbackSuppression:
+        typeof input.loopbackSuppression === 'boolean'
+          ? input.loopbackSuppression
+          : base.input.loopbackSuppression,
     },
   }
 }

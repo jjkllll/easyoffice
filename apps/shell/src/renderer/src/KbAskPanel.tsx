@@ -1677,6 +1677,7 @@ export function KbAskPanel({
                   autoStart: voiceSettings.autoStart,
                   continuous: voiceSettings.continuous,
                   idleSleepMin: voiceSettings.idleSleepMin,
+                  loopbackSuppression: voiceSettings.loopbackSuppression,
                   transcribe: (take) => window.aiOffice.voiceTranscribe(take),
                   onText: (text) => setDraft((prev) => (prev ? `${prev} ${text}` : text)),
                   ...(voiceSettings.autoCommit

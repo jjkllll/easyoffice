@@ -22,7 +22,7 @@ import {
 } from 'node:fs'
 import { statfs } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { app, dialog, ipcMain, shell, webContents } from 'electron'
+import { app, desktopCapturer, dialog, ipcMain, session, shell, webContents } from 'electron'
 import { writeJsonAtomic } from '@easyoffice/electron-utils'
 import {
   defaultAiSettings,
@@ -631,6 +631,34 @@ async function runTranscribe(payload: unknown): Promise<VoiceTranscribeResult> {
 // ── IPC registration ────────────────────────────────────────────────
 
 export function registerVoiceIpc(): void {
+  // System playback reference for the optional media-suppression mode. Only
+  // grant the loopback capture while the user has turned that setting on;
+  // otherwise a renderer's getDisplayMedia request is refused as usual.
+  try {
+    session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
+      let enabled: boolean
+      try {
+        enabled = readSettings().voice?.input.loopbackSuppression === true
+      } catch {
+        enabled = false
+      }
+      if (!enabled) {
+        callback({})
+        return
+      }
+      try {
+        const sources = await desktopCapturer.getSources({ types: ['screen'] })
+        const screen = sources[0]
+        callback(screen ? { video: screen, audio: 'loopback' } : {})
+      } catch {
+        callback({})
+      }
+    })
+  } catch {
+    // an older/custom session without display-media support: media suppression
+    // is optional and silently falls back to VAD + voiceprint filtering
+  }
+
   ipcMain.handle(HOME_CHANNELS.voiceCatalog, () => catalogSnapshot())
 
   ipcMain.handle(HOME_CHANNELS.voiceDownload, async (_event, id: unknown, source: unknown) => {

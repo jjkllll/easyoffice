@@ -868,6 +868,7 @@ export function ImageAiPanel({
                   autoStart: voiceSettings.autoStart,
                   continuous: voiceSettings.continuous,
                   idleSleepMin: voiceSettings.idleSleepMin,
+                  loopbackSuppression: voiceSettings.loopbackSuppression,
                   transcribe: async (take) =>
                     (await window.imageApi?.voiceTranscribe?.(take)) as VoiceTranscribeResult,
                   onText: (text) => setPrompt((prev) => (prev ? `${prev} ${text}` : text)),

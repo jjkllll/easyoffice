@@ -31,7 +31,10 @@ function concat(a: Float32Array, b: Float32Array): Float32Array {
  * portable option in Electron) -> 16 kHz mono chunks of VOICE_CHUNK_SEC.
  * The caller decides what to do with each chunk; stop() flushes the remainder.
  */
-export function useLiveCapture(onChunk: (pcm: Float32Array) => void): {
+export function useLiveCapture(
+  onChunk: (pcm: Float32Array, referenceRms?: number) => void,
+  options?: { loopback?: boolean },
+): {
   capturing: boolean
   start: () => Promise<boolean>
   stop: () => void
@@ -40,12 +43,20 @@ export function useLiveCapture(onChunk: (pcm: Float32Array) => void): {
   const [capturing, setCapturing] = useState(false)
   const chunkRef = useRef(onChunk)
   chunkRef.current = onChunk
+  const loopbackRef = useRef(options?.loopback === true)
+  loopbackRef.current = options?.loopback === true
   const state = useRef<{
     stream: MediaStream
     context: AudioContext
     processor: ScriptProcessorNode
     source: MediaStreamAudioSourceNode
     carry: Float32Array
+    referenceSum: number
+    referenceSamples: number
+    referenceStream?: MediaStream | null
+    referenceContext?: AudioContext | null
+    referenceProcessor?: ScriptProcessorNode | null
+    referenceSource?: MediaStreamAudioSourceNode | null
   } | null>(null)
 
   const teardown = useCallback((flush: boolean) => {
@@ -59,6 +70,10 @@ export function useLiveCapture(onChunk: (pcm: Float32Array) => void): {
       current.processor.disconnect()
       current.stream.getTracks().forEach((track) => track.stop())
       void current.context.close()
+      current.referenceSource?.disconnect()
+      current.referenceProcessor?.disconnect()
+      current.referenceStream?.getTracks().forEach((track) => track.stop())
+      void current.referenceContext?.close()
     } catch {
       // a closed context throws on disconnect; nothing left to clean
     }
@@ -92,6 +107,8 @@ export function useLiveCapture(onChunk: (pcm: Float32Array) => void): {
         processor,
         source,
         carry: new Float32Array(0),
+        referenceSum: 0,
+        referenceSamples: 0,
       }
       processor.onaudioprocess = (event) => {
         const down = resample(
@@ -102,7 +119,14 @@ export function useLiveCapture(onChunk: (pcm: Float32Array) => void): {
         next.carry = concat(next.carry, down)
         const need = Math.round(VOICE_SAMPLE_RATE * VOICE_CHUNK_SEC)
         while (next.carry.length >= need) {
-          chunkRef.current(next.carry.slice(0, need))
+          const current = state.current
+          let referenceRms: number | undefined
+          if (current && current.referenceSamples > 0) {
+            referenceRms = Math.sqrt(current.referenceSum / current.referenceSamples)
+            current.referenceSum = 0
+            current.referenceSamples = 0
+          }
+          chunkRef.current(next.carry.slice(0, need), referenceRms)
           next.carry = next.carry.slice(need)
         }
       }
@@ -111,6 +135,40 @@ export function useLiveCapture(onChunk: (pcm: Float32Array) => void): {
       processor.connect(context.destination)
       state.current = next
       setCapturing(true)
+      if (loopbackRef.current && typeof navigator.mediaDevices.getDisplayMedia === 'function') {
+        try {
+          const display = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true })
+          if (!state.current) {
+            display.getTracks().forEach((track) => track.stop())
+            return true
+          }
+          display.getVideoTracks().forEach((track) => track.stop())
+          if (display.getAudioTracks().length > 0) {
+            const refContext = new AudioContext()
+            const refSource = refContext.createMediaStreamSource(display)
+            const refProcessor = refContext.createScriptProcessor(4096, 1, 1)
+            refProcessor.onaudioprocess = (event) => {
+              const samples = event.inputBuffer.getChannelData(0)
+              let sum = 0
+              for (let i = 0; i < samples.length; i++) sum += samples[i]! * samples[i]!
+              if (state.current) {
+                state.current.referenceSum += sum
+                state.current.referenceSamples += samples.length
+              }
+            }
+            refSource.connect(refProcessor)
+            refProcessor.connect(refContext.destination)
+            state.current.referenceStream = display
+            state.current.referenceContext = refContext
+            state.current.referenceSource = refSource
+            state.current.referenceProcessor = refProcessor
+          } else {
+            display.getTracks().forEach((track) => track.stop())
+          }
+        } catch {
+          // loopback is a best-effort reference; denied/unavailable means VAD + voiceprint still work
+        }
+      }
       return true
     } catch {
       stream.getTracks().forEach((track) => track.stop())

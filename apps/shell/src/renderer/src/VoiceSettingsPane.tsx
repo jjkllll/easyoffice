@@ -184,6 +184,9 @@ export function VoiceSettingsPane(): React.JSX.Element {
           enroll: '录入声纹（5 秒）',
           enrolling: '正在录入…',
           clear: '清除声纹',
+          loopbackTitle: '过滤电脑播放的声音',
+          loopbackDesc:
+            '使用系统回环音频作为参考，抑制视频/播放器声音。首次开启可能需要屏幕/音频采集授权；建议同时开启“只识别我的声音”。',
         }
       : {
           title: 'Only recognise my voice',
@@ -198,6 +201,9 @@ export function VoiceSettingsPane(): React.JSX.Element {
           enroll: 'Enrol voice (5 seconds)',
           enrolling: 'Enrolling…',
           clear: 'Clear voiceprint',
+          loopbackTitle: 'Filter audio played by this computer',
+          loopbackDesc:
+            'Uses system loopback audio as a reference to suppress video/player audio. The first use may ask for screen/audio capture permission; pair it with “Only recognise my voice” for best results.',
         }
 
   const enrollVoiceprint = async () => {
@@ -653,6 +659,24 @@ export function VoiceSettingsPane(): React.JSX.Element {
             </div>
           </div>
           {enrollError && <span className="set-ai-status err">{enrollError}</span>}
+          <div className="set-field">
+            <div className="set-field-text">
+              <div className="set-field-stack">
+                <div className="set-field-label">{gateLabels.loopbackTitle}</div>
+                <div className="set-field-desc">{gateLabels.loopbackDesc}</div>
+              </div>
+            </div>
+            <button
+              className="set-switch"
+              role="switch"
+              aria-checked={voice.input.loopbackSuppression}
+              aria-label={gateLabels.loopbackTitle}
+              disabled={enrolling}
+              onClick={() =>
+                patchInput({ loopbackSuppression: !voice.input.loopbackSuppression })
+              }
+            />
+          </div>
         </section>
         <div className="set-field-desc set-ai-note">{labels.inputNotice}</div>
       </section>

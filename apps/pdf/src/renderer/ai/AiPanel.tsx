@@ -1028,6 +1028,7 @@ export function AiPanel({
                   autoStart: voiceSettings.autoStart,
                   continuous: voiceSettings.continuous,
                   idleSleepMin: voiceSettings.idleSleepMin,
+                  loopbackSuppression: voiceSettings.loopbackSuppression,
                   transcribe: (take) => window.pdfApi.voiceTranscribe(take),
                   onText: (text) => setPrompt((prev) => (prev ? `${prev} ${text}` : text)),
                   ...(voiceSettings.engine === 'local' && voiceSettings.mode === 'streaming'

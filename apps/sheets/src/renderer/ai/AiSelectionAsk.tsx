@@ -123,6 +123,7 @@ export function AiSelectionAsk({
         autoStart: voiceSettings.autoStart,
         continuous: voiceSettings.continuous,
         idleSleepMin: voiceSettings.idleSleepMin,
+        loopbackSuppression: voiceSettings.loopbackSuppression,
         transcribe: (take: Parameters<typeof window.desktopApi.voiceTranscribe>[0]) =>
           window.desktopApi.voiceTranscribe(take),
         onText: (recognized: string) =>

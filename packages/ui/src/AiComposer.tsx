@@ -7,6 +7,7 @@ import { useLiveCapture } from './use-live-capture'
 import { useVoiceRecorder, type VoiceTake } from './use-voice-recorder'
 import { VOICE_SAMPLE_RATE } from './voice-pcm'
 import { createSpeechGate, frameRms, hasSpeechEnergy } from '@easyoffice/ai-provider/browser'
+import { isMediaDominated } from './voice-reference'
 
 // Keep in sync with the CSS `max-height` on `.ai-input-box textarea` (7 lines à 24px)
 const MAX_TEXTAREA_HEIGHT = 168
@@ -48,6 +49,8 @@ export interface AiComposerVoice {
   readonly continuous?: boolean
   /** minutes of silence before the recognizer sleeps while continuous (0 = never) */
   readonly idleSleepMin?: number
+  /** use system playback audio as a reference and suppress media-dominated chunks */
+  readonly loopbackSuppression?: boolean
 }
 
 /**
@@ -149,6 +152,8 @@ export function AiComposer({
   const pushChain = useRef<Promise<void>>(Promise.resolve())
   /** learns the room floor so noise neither wakes the session nor keeps it awake */
   const gateRef = useRef(createSpeechGate())
+  const micHistoryRef = useRef<number[]>([])
+  const referenceHistoryRef = useRef<number[]>([])
   /** one auto-start per focus, reset on blur */
   const autoStartedRef = useRef(false)
   /** user stopped the mic (or cancelled a take): do not let focus auto-start it again */
@@ -187,13 +192,28 @@ export function AiComposer({
     return started.sessionId
   }
 
-  const live = useLiveCapture((pcm) => {
+  const live = useLiveCapture(
+    (pcm, referenceRms) => {
     const voiceNow = voiceRef.current
     const bridge = voiceNow?.stream
     if (!bridge) return
     // adaptive gate: room-tone transients must not keep the idle timer alive
     // (or wake a sleeping session)
-    const hasSpeech = gateRef.current.push(frameRms(pcm))
+    const micRms = frameRms(pcm)
+    const micHistory = micHistoryRef.current
+    micHistory.push(micRms)
+    if (micHistory.length > 8) micHistory.shift()
+    const referenceHistory = referenceHistoryRef.current
+    referenceHistory.push(referenceRms ?? 0)
+    if (referenceHistory.length > 8) referenceHistory.shift()
+    // System loopback reference + microphone envelope correlation: suppress
+    // only when the mic actually follows the playback (speaker leakage).
+    // Headphone listening while the user speaks stays uncorrelated and passes.
+    const mediaDominated =
+      referenceRms !== undefined &&
+      isMediaDominated(micRms, referenceRms, micHistory, referenceHistory)
+    const hasSpeech = mediaDominated ? false : gateRef.current.push(micRms)
+    const inputPcm = mediaDominated ? new Float32Array(pcm.length) : pcm
     if (hasSpeech) lastSpeechAt.current = Date.now()
 
     // sleeping: keep the mic hot but do not spend recognition on room tone
@@ -216,7 +236,7 @@ export function AiComposer({
             return
           }
           spokeRef.current = true
-          await bridge.push(sessionId, pcm, VOICE_SAMPLE_RATE)
+          await bridge.push(sessionId, inputPcm, VOICE_SAMPLE_RATE)
         } finally {
           wakingRef.current = false
         }
@@ -244,7 +264,7 @@ export function AiComposer({
       .then(async () => {
         const current = sessionRef.current
         if (!current) return
-        const update = await bridge.push(current, pcm, VOICE_SAMPLE_RATE)
+        const update = await bridge.push(current, inputPcm, VOICE_SAMPLE_RATE)
         // A stop/cancel (or a new take) while the IPC was in flight must win:
         // its late transcript may not be inserted or auto-sent.
         if (sessionRef.current !== current) return
@@ -274,7 +294,9 @@ export function AiComposer({
         }
       })
       .catch(() => {})
-  })
+    },
+    { loopback: voice?.loopbackSuppression === true },
+  )
 
   // Keep the microphone tied to the current voice capability. Disabling voice
   // input (or switching between streaming and whole-take engines) must release

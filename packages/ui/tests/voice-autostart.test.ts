@@ -38,17 +38,25 @@ describe('AiComposer voice auto-start', () => {
   let host: HTMLDivElement
   let root: ReturnType<typeof createRoot>
   let trackStops = 0
+  let loopbackStops = 0
   let getUserMedia: ReturnType<typeof vi.fn>
+  let getDisplayMedia: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     vi.stubGlobal('AudioContext', FakeAudioContext)
     trackStops = 0
+    loopbackStops = 0
     lastProcessor = null
     getUserMedia = vi.fn(async () => ({
       getTracks: () => [{ stop: () => { trackStops++ } }],
     }))
-    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } })
+    getDisplayMedia = vi.fn(async () => ({
+      getVideoTracks: () => [{ stop: () => { loopbackStops++ } }],
+      getAudioTracks: () => [{ stop: () => { loopbackStops++ } }],
+      getTracks: () => [{ stop: () => { loopbackStops++ } }],
+    }))
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia, getDisplayMedia } })
     host = document.createElement('div')
     document.body.append(host)
     root = createRoot(host)
@@ -249,6 +257,25 @@ describe('AiComposer voice auto-start', () => {
     expect(stream.cancel).toHaveBeenCalledWith('s1')
     expect(trackStops).toBe(1)
     expect(host.querySelector('.ai-voice-btn')).toBeNull()
+  })
+
+  it('uses a system loopback reference when enabled and releases it on stop', async () => {
+    const { textarea, mic } = renderComposer({ loopbackSuppression: true })
+    await act(async () => {
+      textarea.focus()
+      await tick()
+      await tick()
+      await tick()
+    })
+    expect(getDisplayMedia).toHaveBeenCalledTimes(1)
+    expect(loopbackStops).toBeGreaterThan(0)
+    await act(async () => {
+      mic.click()
+      await tick()
+      await tick()
+    })
+    expect(loopbackStops).toBeGreaterThanOrEqual(2)
+    expect(trackStops).toBe(1)
   })
 
   it('ignores a transcript that arrives from the engine after the user stopped the mic', async () => {

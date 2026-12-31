@@ -2306,6 +2306,7 @@ export function AiPanel({
                   autoStart: voiceSettings.autoStart,
                   continuous: voiceSettings.continuous,
                   idleSleepMin: voiceSettings.idleSleepMin,
+                  loopbackSuppression: voiceSettings.loopbackSuppression,
                   transcribe: (take) => window.desktop.voiceTranscribe(take),
                   onText: (text) => setInput((prev) => (prev ? `${prev} ${text}` : text)),
                   ...(voiceSettings.autoCommit
