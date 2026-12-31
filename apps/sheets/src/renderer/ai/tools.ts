@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { AgentToolCall, AgentToolDef } from '@easyoffice/agent-core'
+import { escapePromptText, type AgentToolCall, type AgentToolDef } from '@easyoffice/agent-core'
 import {
   copyTargetBounds,
   describeOperationErrors,
@@ -25,7 +25,13 @@ import type { TableQueryInput, TableQueryResult } from './table-query'
 import type { SqlQueryInput, SqlQueryResult } from './sql-query'
 import type { ScriptToolInput, ScriptResult } from './script-sandbox'
 import type { PythonToolInput } from './python-sandbox'
-import { GUIDE_NAMES, guideCatalogSummary, loadGuides } from './guides'
+import {
+  GUIDE_NAMES,
+  MAX_GUIDES_PER_LOAD,
+  guideCatalogSummary,
+  loadGuides,
+  type SheetsPromptState,
+} from './guides'
 import { modelCellValueAt, NO_REDACTIONS, type RedactionIndex } from './redact'
 import { redactGuardForOps } from './redact-guard'
 
@@ -328,7 +334,7 @@ const DEFAULT_FIND_RESULTS = 50
 const ANALYSIS_OUTPUT_SCHEMA = {
   type: 'object',
   description:
-    'Optional write-back: write this analysis result (header row + data rows, static values only) into a worksheet through the validated operation path, keeping undo. Create the target sheet by default (the previously active sheet is restored afterwards), and optionally add a chart from the written table after the values are in place. Results are written automatically in batches that each stay under the 2,000-expanded-cell DSL cap (up to 200,000 cells); every batch is a separate undo step. Text starting with "=" is written as literal text.',
+    'Optional write-back of this result as static values (undoable), optionally styled/charted; default Analysis!A1. Written in batches under 2,000 expanded cells (max 200,000 total). "=" text stays literal. See load_guide("data").',
   properties: {
     sheetName: { type: 'string', description: 'Target worksheet name (default Analysis)' },
     cell: { type: 'string', description: 'Top-left target cell in A1 notation (default A1)' },
@@ -339,7 +345,7 @@ const ANALYSIS_OUTPUT_SCHEMA = {
     style: {
       type: 'object',
       description:
-        'Optional summary-table styling written in the same batch as the values: bold header, light header fill, right-align numeric columns, optional number format, freeze header, content-sized columns. All fields have sensible defaults.',
+        'Optional summary-table styling applied with the values; default bold/filled header, right-aligned numeric columns, content-sized widths.',
       properties: {
         headerBold: { type: 'boolean', description: 'Bold header row (default true)' },
         headerFillColor: { type: 'string', description: 'Header fill #RRGGBB (default #D6E4F0)' },
@@ -354,7 +360,7 @@ const ANALYSIS_OUTPUT_SCHEMA = {
     chart: {
       type: 'object',
       description:
-        'Optional chart created after writing the result: category column + numeric series from the written table. Defaults to the first category column and first numeric series column; title should be meaningful and include units.',
+        'Optional chart created from the written table (first category column + first numeric series by default).',
       properties: {
         type: {
           type: 'string',
@@ -377,9 +383,25 @@ export const WORKBOOK_TOOLS: AgentToolDef[] = [
   {
     name: 'get_workbook_context',
     description:
-      'Get a workbook overview: all sheets (id/name/data-extent rows-columns), active sheet, current selection, known non-empty cell addresses. ' +
+      'Get a workbook overview: sheets (id/name/data-extent rows-columns; 200 per page, pass sheetsOffset for more), active sheet, current selection, known non-empty cell addresses. ' +
       'For data-size questions (how many rows / how much data), answer from the data extent here instead of reading block by block; use read_range or read_cells when concrete values are needed.',
-    inputSchema: { type: 'object', properties: {}, required: [] },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sheetsOffset: {
+          type: 'integer',
+          minimum: 0,
+          description: '0-based sheet-list offset (default 0)',
+        },
+        sheetsLimit: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 200,
+          description: 'Sheets listed per page (default 200, max 200)',
+        },
+      },
+      required: [],
+    },
   },
   {
     name: 'read_range',
@@ -420,7 +442,7 @@ export const WORKBOOK_TOOLS: AgentToolDef[] = [
         },
         sheetId: {
           type: 'string',
-          description: 'Target sheet id; the active sheet when omitted',
+          description: 'Sheet id (default active sheet)',
         },
         topValues: {
           type: 'number',
@@ -438,37 +460,34 @@ export const WORKBOOK_TOOLS: AgentToolDef[] = [
   {
     name: 'query_table',
     description:
-      'Deterministic table analysis over a rectangular table: filter rows, group by up to 6 columns, and compute aggregate metrics without reading or changing cells. ' +
-      'Use this for multi-condition filters, grouped totals/averages/counts, Top-N rankings, distinct counts per group, percentages (compute from sum/count results), medians, p90/p95 and standard deviation. ' +
-      'The first row is headers by default; columns are addressed by header text (or the column letter). The range is limited to 300,000 cells. ' +
-      'Hidden and AutoFilter-filtered-out rows are skipped by default (statusbar-consistent); set includeHiddenRows=true to include them. ' +
-      'Results are deterministic, capped at 200 rows (default 50), and report the number of matched rows, groups, skipped hidden/blank rows and withheld cells. ' +
-      'For a single column total/distinct count on a very large range, aggregate_range is cheaper; use query_table when conditions or grouping are involved.',
+      'Local deterministic table analysis: filter rows, group by up to 6 columns and compute count/sum/avg/min/max/median/p50/p90/p95/stddev. ' +
+      'Range ≤300,000 cells; first row is headers by default; hidden/AutoFilter rows skipped unless includeHiddenRows=true; results ≤200 rows (default 50). ' +
+      'Use aggregate_range for one-column totals/counts and query_sql for joins/window functions.',
     inputSchema: {
       type: 'object',
       properties: {
         range: {
           type: 'string',
           description:
-            'Table range including the header row by default, e.g. "A1:F500" (A1 notation)',
+            'A1 range including headers',
         },
         sheetId: {
           type: 'string',
-          description: 'Target sheet id; the active sheet when omitted',
+          description: 'Sheet id (default active sheet)',
         },
         headerRow: {
           type: 'boolean',
-          description: 'Whether the first row of the range contains headers (default true)',
+          description: 'First row is headers (default true)',
         },
         includeHiddenRows: {
           type: 'boolean',
           description:
-            'Include rows hidden manually or by an AutoFilter (default false: visible rows only)',
+            'Include hidden/AutoFilter rows (default false)',
         },
         filters: {
           type: 'array',
           description:
-            'AND-combined filters. Ops: eq, ne, gt, gte, lt, lte, contains, notContains, startsWith, endsWith, in, between, empty, notEmpty, regex. Numeric comparisons use numeric values; text ops are case-insensitive unless caseSensitive=true. Empty cells do not satisfy positive text/numeric filters. Sheets compare numbers as numbers even when typed as text; dates compare as their cell values.',
+            'AND filters; ops eq/ne/gt/gte/lt/lte/contains/notContains/startsWith/endsWith/in/between/empty/notEmpty/regex. Text is case-insensitive unless caseSensitive; numeric text compares as numbers.',
           items: {
             type: 'object',
             properties: {
@@ -510,12 +529,12 @@ export const WORKBOOK_TOOLS: AgentToolDef[] = [
         groupBy: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Header names or column letters to group by (0-6; empty = one overall row)',
+          description: 'Group columns (0-6 header names/letters; empty = one overall row)',
         },
         metrics: {
           type: 'array',
           description:
-            'Aggregates to compute per group. count = matching rows; countNonEmpty/countDistinct/sum/avg/min/max/median/p50/p90/p95/stddev use column. Numeric metrics coerce numeric text; non-numeric cells are ignored. stddev is sample standard deviation. Default: count.',
+            'Metrics per group (count/sum/avg/min/max/median/p50/p90/p95/stddev); numeric metrics coerce numeric text; default count.',
           items: {
             type: 'object',
             properties: {
@@ -545,7 +564,7 @@ export const WORKBOOK_TOOLS: AgentToolDef[] = [
         sort: {
           type: 'array',
           description:
-            'Sort by result column label (group header or metric alias/op(column)). Defaults to the first metric descending when grouped, otherwise group columns ascending.',
+            'Sort by result column label; default first metric descending.',
           items: {
             type: 'object',
             properties: {
@@ -567,38 +586,35 @@ export const WORKBOOK_TOOLS: AgentToolDef[] = [
   {
     name: 'query_sql',
     description:
-      'Run one read-only SQL statement on the local in-memory DuckDB engine over workbook tables. ' +
-      'Use when query_table is insufficient: multi-table joins, CTEs, window functions (running totals, rankings, LAG/LEAD), self-joins, unpivot/pivot, complex CASE aggregates or SQL statistics (median/quantile_cont/stddev). ' +
-      'Register the primary table with range (table name \'data\') or up to 6 named tables in tables[]. The first row is the header by default; column names are the header text (blank headers become col_N, duplicates get _2), quote names containing spaces with double quotes. ' +
-      'Only SELECT / WITH / DESCRIBE / SUMMARIZE / EXPLAIN / SHOW are allowed. Writes, DDL/admin, multiple statements, external files, network functions and extension loading are rejected; the database is in-memory and discarded after the query. ' +
-      'Hidden/AutoFilter rows are skipped by default (includeHiddenRows=true to include); combined source ranges are capped at 300,000 cells, returned rows at 200 (default 50, add LIMIT/aggregate). ' +
-      'The engine is bundled WASM, needs no database install and reports registered tables/column types, skipped rows, withheld cells and truncation.',
+      'Local in-memory DuckDB WASM read-only SQL over workbook tables (primary range is data; optional tables[] up to 6). ' +
+      'Use for joins, CTEs, window functions, pivot/unpivot and SQL statistics. Only one SELECT/WITH/DESCRIBE/SUMMARIZE/EXPLAIN/SHOW statement; no writes/files/network. ' +
+      'Hidden/AutoFilter rows are skipped unless includeHiddenRows=true; inputs ≤300,000 cells; returned rows ≤200 (default 50).',
     inputSchema: {
       type: 'object',
       properties: {
         sql: {
           type: 'string',
           description:
-            'One read-only SELECT/WITH/... statement. Reference the primary table as data and named tables from tables[].',
+            'One read-only SELECT/WITH/... statement; primary table is data',
         },
         range: {
           type: 'string',
-          description: 'Primary table range including its header row by default, e.g. "A1:F500" (registered as data)',
+          description: 'A1 range including headers by default (registered as data)',
         },
-        sheetId: { type: 'string', description: 'Sheet id for the primary range; active sheet when omitted' },
-        headerRow: { type: 'boolean', description: 'Whether the first row is headers (default true)' },
+        sheetId: { type: 'string', description: 'Sheet id (default active sheet)' },
+        headerRow: { type: 'boolean', description: 'First row is headers (default true)' },
         includeHiddenRows: {
           type: 'boolean',
-          description: 'Include rows hidden manually or by AutoFilter (default false: visible rows only)',
+          description: 'Include hidden/AutoFilter rows (default false)',
         },
         tables: {
           type: 'array',
-          description: 'Additional named tables (0-6). Each is registered by name for joins/CTEs.',
+          description: 'Extra named tables (0-6) for joins/CTEs',
           items: {
             type: 'object',
             properties: {
-              name: { type: 'string', description: 'SQL table name (letters, digits, underscore)' },
-              range: { type: 'string', description: 'A1 range including headers by default' },
+              name: { type: 'string', description: 'SQL table name' },
+              range: { type: 'string', description: 'A1 range including headers' },
               sheetId: { type: 'string' },
               headerRow: { type: 'boolean' },
               includeHiddenRows: { type: 'boolean' },
@@ -615,33 +631,30 @@ export const WORKBOOK_TOOLS: AgentToolDef[] = [
   {
     name: 'run_analysis_script',
     description:
-      'Run a local JavaScript analysis function body over one or more workbook tables inside an isolated Web Worker. ' +
-      'Use for custom cleaning, joins across multiple ranges, regressions/correlations, forecasting, cohort analysis or ranking rules that query_table/query_sql cannot express. ' +
-      'The async function receives tables: { [name]: { columns: string[], rows: any[][] } } (primary range is data; extra tables come from tables[]). Return { columns: string[], rows: any[][] }, an array of row objects, an array of row arrays, or a scalar. ' +
-      'The worker has no DOM/Node require/process/filesystem APIs and cannot load scripts; execution is capped at 10 seconds and terminated on timeout. Only cell data is passed in. ' +
-      'Header row becomes normalized column names (blank headers col_N, duplicates _2); hidden/AutoFilter rows are skipped by default (includeHiddenRows=true to include); blank rows skipped; withheld cells are null. Combined source ranges are capped at 300,000 cells; returned rows at 200 (default 50). ' +
-      'Output reports input tables/columns, skipped rows, withheld cells, script preview, returned rows and truncation. Compute from tables; do not fabricate data.',
+      'Local JavaScript analysis function body in an isolated Web Worker over workbook tables (primary range is data; optional tables[]). ' +
+      'The async body receives tables ({name:{columns,rows}}) and returns {columns,rows}, an array of row objects/arrays, or a scalar. ' +
+      'No DOM/filesystem/network access; 10s timeout; blank and hidden/AutoFilter rows skipped (includeHiddenRows=true includes hidden); inputs ≤300,000 cells; output ≤200 rows (default 50).',
     inputSchema: {
       type: 'object',
       properties: {
         script: {
           type: 'string',
           description:
-            'JavaScript async function body. Example: const rows = tables.data.rows; ...; return { columns: ["Region", "total"], rows: [...] }. tables.data has .columns and .rows.',
+            'JavaScript async function body; tables.data has .columns/.rows. Return {columns,rows}, row objects/arrays, or a scalar.',
         },
         range: {
           type: 'string',
           description: 'Primary table range including its header row by default (registered as data)',
         },
-        sheetId: { type: 'string', description: 'Sheet id for the primary range; active sheet when omitted' },
-        headerRow: { type: 'boolean', description: 'Whether the first row is headers (default true)' },
+        sheetId: { type: 'string', description: 'Sheet id (default active sheet)' },
+        headerRow: { type: 'boolean', description: 'First row is headers (default true)' },
         includeHiddenRows: {
           type: 'boolean',
-          description: 'Include rows hidden manually or by AutoFilter (default false: visible rows only)',
+          description: 'Include hidden/AutoFilter rows (default false)',
         },
         tables: {
           type: 'array',
-          description: 'Additional named tables (0-6), each passed as tables[name].',
+          description: 'Extra tables (0-6), passed as tables[name]',
           items: {
             type: 'object',
             properties: {
@@ -663,31 +676,30 @@ export const WORKBOOK_TOOLS: AgentToolDef[] = [
   {
     name: 'run_python_analysis',
     description:
-      'Run a local Python function body (Pyodide + pandas) over one or more workbook tables inside an isolated Web Worker. Use when pandas/python is the clearest fit: groupby/merge/pivot_table, rolling/time-series, regression/correlation, custom cleaning, cohort analysis or statistical modeling. ' +
-      'The async function body receives globals tables ({ [name]: { columns: string[], rows: any[][] } }), frames ({ [name]: pandas.DataFrame }), and pd (pandas). Return { columns: string[], rows: any[][] }, a pandas DataFrame, or an array of rows/objects/scalar. Do not write files or network; the worker has no workbook/filesystem access. ' +
-      'Header row becomes normalized column names (blank headers col_N, duplicates _2); hidden/AutoFilter rows are skipped by default (includeHiddenRows=true to include); blank rows skipped; withheld cells are null. Combined source ranges cap 300,000 cells; returned rows cap 200 (default 50). Execution is capped at 60 seconds including Pyodide/pandas startup and the worker is terminated on timeout. ' +
-      'Output reports input tables/columns, skipped rows, withheld cells, script preview, returned rows and truncation. Keep the script deterministic and bounded; do not fabricate data.',
+      'Local Python (Pyodide + pandas) analysis body in an isolated Web Worker over workbook tables. ' +
+      'Receives tables, frames (pandas DataFrames) and pd; return {columns,rows}, a DataFrame, row objects/arrays, or a scalar. No workbook/filesystem/network access; timeout 60s including Pyodide startup; ' +
+      'hidden/AutoFilter rows skipped unless includeHiddenRows=true; inputs ≤300,000 cells; output ≤200 rows (default 50).',
     inputSchema: {
       type: 'object',
       properties: {
         script: {
           type: 'string',
           description:
-            'Python function body with a return. Example: df = frames["data"]; out = df[df["Sales"] >= 100].groupby("Region", as_index=False)["Sales"].sum(); return {"columns": ["Region", "total"], "rows": out.values.tolist()}.',
+            'Python function body with return; frames.data is a pandas DataFrame, pd is pandas. Return {columns,rows}, a DataFrame, row arrays/objects, or a scalar.',
         },
         range: {
           type: 'string',
           description: 'Primary table range including its header row by default (registered as data)',
         },
-        sheetId: { type: 'string', description: 'Sheet id for the primary range; active sheet when omitted' },
-        headerRow: { type: 'boolean', description: 'Whether the first row is headers (default true)' },
+        sheetId: { type: 'string', description: 'Sheet id (default active sheet)' },
+        headerRow: { type: 'boolean', description: 'First row is headers (default true)' },
         includeHiddenRows: {
           type: 'boolean',
-          description: 'Include rows hidden manually or by AutoFilter (default false: visible rows only)',
+          description: 'Include hidden/AutoFilter rows (default false)',
         },
         tables: {
           type: 'array',
-          description: 'Additional named tables (0-6), each passed as tables[name] and frames[name].',
+          description: 'Extra tables (0-6), passed as tables[name]/frames[name]',
           items: {
             type: 'object',
             properties: {
@@ -709,7 +721,7 @@ export const WORKBOOK_TOOLS: AgentToolDef[] = [
   {
     name: 'load_guide',
     description:
-      'Load operation guide documents into context. Except for the most basic single-cell reads/writes, load the relevant guides before generating propose_operations; several can be loaded at once. ' +
+      'Matching guides may already be attached. Load missing or unclear guides before propose_operations; several can be loaded at once. ' +
       `Available guides: ${guideCatalogSummary()}`,
     inputSchema: {
       type: 'object',
@@ -717,7 +729,8 @@ export const WORKBOOK_TOOLS: AgentToolDef[] = [
         guides: {
           type: 'array',
           items: { type: 'string', enum: [...GUIDE_NAMES] },
-          description: 'Guide names to load, e.g. ["writing","formatting"]',
+          maxItems: MAX_GUIDES_PER_LOAD,
+          description: 'Guide names to load (up to 4), e.g. ["writing","formatting"]',
         },
       },
       required: ['guides'],
@@ -1098,7 +1111,28 @@ function parseAuditAddress(
   }
 }
 
-export function buildWorkbookContext(deps: SheetsSkillDeps): string {
+export interface WorkbookContextOptions {
+  includeOtherSheets?: boolean
+  includeCharts?: boolean
+  includeMerges?: boolean
+  includeKnownAddresses?: boolean
+  includeLoadedViewport?: boolean
+  includeStreamingDetail?: boolean
+}
+
+const DEFAULT_CONTEXT_SHEETS = 60
+const MAX_CONTEXT_SHEETS_PAGE = 200
+
+/** Workbook metadata is untrusted input: keep it readable but unable to forge prompt tags. */
+function promptSafe(value: string): string {
+  return escapePromptText(value)
+}
+
+export function buildWorkbookContext(
+  deps: SheetsSkillDeps,
+  options: WorkbookContextOptions = {},
+  sheetPage?: { offset?: number | undefined; limit?: number | undefined },
+): string {
   const info = deps.getActiveSheetInfo()
   if (info.mode === 'none') return 'No workbook is currently open.'
   const dims = (sheet: SheetRef): string => {
@@ -1108,10 +1142,10 @@ export function buildWorkbookContext(deps: SheetsSkillDeps): string {
   }
   const active = info.sheets.find((sheet) => sheet.id === info.sheetId)
   const lines = [
-    `Active sheet: ${info.sheetName} (id=${info.sheetId}${active ? dims(active) : ''})`,
+    `Active sheet: ${promptSafe(info.sheetName)} (id=${promptSafe(info.sheetId)}${active ? dims(active) : ''})`,
     info.mode === 'demo'
       ? `Mode: demo workbook, current revision=${info.revision}`
-      : info.streaming
+      : info.streaming && options.includeStreamingDetail !== false
         ? 'Mode: imported file in LARGE-FILE STREAMING MODE — the file is too big for a full load, so the grid ' +
           'materializes the viewed region on demand. Consequences: (1) formulas you write stay live — their ' +
           'referenced file cells are loaded into the engine automatically — but only within a session budget of ' +
@@ -1122,6 +1156,9 @@ export function buildWorkbookContext(deps: SheetsSkillDeps): string {
           '(3) add_pivot, refresh_pivot, duplicate_sheet, and filter edits are unavailable on the ' +
           "file's sheets; sort_range works, but ranges of 2000 cells or fewer must be read_range'd (loaded) first. " +
           'Sheets added this session are fully live and exempt from all of this.'
+        : info.streaming
+          ? 'Mode: imported file in LARGE-FILE STREAMING MODE — part of the file loads on demand; ' +
+            'file-wide edits have extra limits. Call get_workbook_context or load_guide(["workflow"]) for details.'
         : 'Mode: imported real xlsx file (some regions may still be streaming in)',
   ]
   if (active?.rows && active.columns) {
@@ -1130,15 +1167,35 @@ export function buildWorkbookContext(deps: SheetsSkillDeps): string {
         ' (answer data-size questions directly from this — do not tally block by block with read_range)',
     )
   }
-  if (info.sheets.length > 1) {
-    lines.push(
-      `All sheets: ${info.sheets.map((sheet) => `${sheet.name} (id=${sheet.id}${dims(sheet)})`).join(', ')}`,
-    )
+  if (info.sheets.length > 1 && options.includeOtherSheets !== false) {
+    const total = info.sheets.length
+    const offsetRaw = Number(sheetPage?.offset ?? 0)
+    const limitRaw = Number(sheetPage?.limit ?? DEFAULT_CONTEXT_SHEETS)
+    const offset = Number.isFinite(offsetRaw) && offsetRaw > 0 ? Math.floor(offsetRaw) : 0
+    const limit = Number.isFinite(limitRaw)
+      ? Math.max(1, Math.min(MAX_CONTEXT_SHEETS_PAGE, Math.floor(limitRaw)))
+      : DEFAULT_CONTEXT_SHEETS
+    const shown = info.sheets.slice(offset, offset + limit)
+    const next = offset + shown.length
+    if (shown.length > 0) {
+      const range = `${offset + 1}–${next}`
+      const more =
+        next < total ? `; call get_workbook_context with sheetsOffset=${next} for more` : ''
+      lines.push(
+        `All sheets (showing ${range} of ${total}${more}): ${shown
+          .map((sheet) => `${promptSafe(sheet.name)} (id=${promptSafe(sheet.id)}${dims(sheet)})`)
+          .join(', ')}`,
+      )
+    } else {
+      lines.push(
+        `All sheets: no sheets at offset ${offset} (total ${total}). Use sheetsOffset < ${total}.`,
+      )
+    }
   }
   const oversized = info.sheets.filter((sheet) => sheet.readOnlyOversized)
   if (oversized.length > 0) {
     lines.push(
-      `READ-ONLY sheets: ${oversized.map((sheet) => sheet.name).join(', ')} — the worksheet XML is above ` +
+      `READ-ONLY sheets: ${oversized.slice(0, 50).map((sheet) => promptSafe(sheet.name)).join(', ')} — the worksheet XML is above ` +
         'the save-patch limit, so edits there can never be saved and every mutating op on them is rejected. ' +
         'Read them freely (read_range/aggregate_range/copy_range source) and write results to other sheets.',
     )
@@ -1148,7 +1205,7 @@ export function buildWorkbookContext(deps: SheetsSkillDeps): string {
     // The range alone leaves the model to re-derive which column the user meant
     // from the header row; name it here so "this column" resolves by meaning.
     const columns = named.length
-      ? ` (the whole ${named.map((name) => `"${name}"`).join(', ')} column${named.length > 1 ? 's' : ''})`
+      ? ` (the whole ${named.slice(0, 20).map((name) => `"${promptSafe(name)}"`).join(', ')} column${named.length > 1 ? 's' : ''})`
       : ''
     lines.push(
       info.selectionFrozen
@@ -1158,23 +1215,28 @@ export function buildWorkbookContext(deps: SheetsSkillDeps): string {
         : `Current selection: ${info.selection}${columns}`,
     )
   }
-  if (info.loadedRange) {
+  if (info.loadedRange && options.includeLoadedViewport !== false) {
     lines.push(`Currently loaded viewport: ${info.loadedRange} (not the worksheet data extent)`)
   }
-  if (info.merges && info.merges.length > 0) {
+  if (info.merges && info.merges.length > 0 && options.includeMerges !== false) {
     lines.push(`Merged ranges on the active sheet: ${info.merges.slice(0, 50).join(', ')}`)
   }
-  if (info.charts && info.charts.length > 0) {
+  if (info.charts && info.charts.length > 0 && options.includeCharts !== false) {
     lines.push(
       'Charts in the workbook (use the path below with edit_chart to edit an existing chart; use add_chart to create one):',
     )
-    for (const chart of info.charts) {
+    for (const chart of info.charts.slice(0, 50)) {
       lines.push(
-        `- ${chart.path} | title: ${chart.title || '(none)'} | type: ${chart.types} | sheetId: ${chart.sheetId}`,
+        `- ${promptSafe(chart.path)} | title: ${promptSafe(chart.title || '(none)')} | type: ${promptSafe(chart.types)} | sheetId: ${promptSafe(chart.sheetId)}`,
       )
     }
+    if (info.charts.length > 50) {
+      lines.push(`… ${info.charts.length - 50} more charts omitted from this prompt`)
+    }
   }
-  if (info.knownAddresses.length > 0) {
+  if (options.includeKnownAddresses === false) {
+    // Omitted on purpose for turns that do not need navigation/known-cell hints.
+  } else if (info.knownAddresses.length > 0) {
     lines.push(
       `Known non-empty cells (may be incomplete): ${info.knownAddresses.slice(0, 200).join(', ')}`,
     )
@@ -1263,13 +1325,22 @@ function formatPlanSummary(plan: ChangePlan): string {
 export function executeWorkbookTool(
   call: AgentToolCall,
   deps: SheetsSkillDeps,
+  promptState?: SheetsPromptState,
 ): ToolExecution | Promise<ToolExecution> {
   switch (call.name) {
     case 'get_workbook_context':
-      return {
-        output: buildWorkbookContext(deps),
-        mutated: false,
-        summary: t('aiToolWorkbookContext'),
+      {
+        const offsetRaw = Number(call.input.sheetsOffset)
+        const limitRaw = Number(call.input.sheetsLimit)
+        const offset = Number.isFinite(offsetRaw) && offsetRaw > 0 ? Math.floor(offsetRaw) : 0
+        const limit = Number.isFinite(limitRaw)
+          ? Math.max(1, Math.min(MAX_CONTEXT_SHEETS_PAGE, Math.floor(limitRaw)))
+          : MAX_CONTEXT_SHEETS_PAGE
+        return {
+          output: buildWorkbookContext(deps, {}, { offset, limit }),
+          mutated: false,
+          summary: t('aiToolWorkbookContext'),
+        }
       }
 
     case 'read_range': {
@@ -1504,7 +1575,7 @@ export function executeWorkbookTool(
       const raw = call.input.guides
       if (!Array.isArray(raw) || raw.length === 0)
         return fail(t('aiToolLoadGuide'), 'guides must be a non-empty array')
-      const outcome = loadGuides(raw.map(String))
+      const outcome = loadGuides(raw.map(String), promptState)
       if (!outcome.ok) return fail(t('aiToolLoadGuide'), outcome.error)
       return {
         output: outcome.content,

@@ -76,19 +76,26 @@ export {
   DEFAULT_MAX_TURNS,
   TOOL_ABORTED_OUTPUT,
   coerceArgumentFields,
+  estimateTextTokens,
   invalidArgumentFields,
   missingRequiredFields,
   runtimePreamble,
   sanitizeAgentPayload,
+  formatTaskState,
 } from './loop'
 export type {
+  AgentRequestMetrics,
   AgentLoopEvents,
   AgentLoopOptions,
   AgentRunResult,
   CompactionOptions,
+  ToolHistoryOptions,
+  TaskState,
+  TaskStateStatus,
   ToolExecutedEvent,
 } from './loop'
 export { createIpcTransport, IPC_STREAM_SILENCE_TIMEOUT_MS } from './electron-transport'
+export { escapePromptText } from './prompt-framing'
 export { streamText } from './stream-text'
 export type { StreamTextOptions, StreamTextOutcome } from './stream-text'
 export {

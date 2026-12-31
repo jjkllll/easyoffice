@@ -133,6 +133,10 @@ export function AiChatPanel({
   preview,
   aiBusy,
   sessionUsage,
+  requestMetricsTitle,
+  semanticMemory,
+  onToggleSemanticMemory,
+  onClearMemory,
   onPromptChange,
   onSend,
   onStop,
@@ -171,6 +175,10 @@ export function AiChatPanel({
   readonly aiBusy: boolean
   /** tokens billed across the session, shown beside the composer */
   readonly sessionUsage?: AiTokenUsageView | undefined
+  readonly requestMetricsTitle?: string | undefined
+  readonly semanticMemory?: boolean | undefined
+  readonly onToggleSemanticMemory?: (() => void) | undefined
+  readonly onClearMemory?: (() => void) | undefined
   readonly onPromptChange: (prompt: string) => void
   /** Send the composer text, or the given instruction when provided (used by the
    *  failed-run Retry, which also resends the message's original attachments;
@@ -478,6 +486,29 @@ export function AiChatPanel({
           EasyOffice
         </span>
         <div className="ai-panel-header-actions">
+          {onToggleSemanticMemory && (
+            <button
+              type="button"
+              className="ai-header-btn"
+              aria-pressed={semanticMemory === true}
+              data-tip={semanticMemory ? t('aiSemanticMemoryOn') : t('aiSemanticMemoryOff')}
+              aria-label={semanticMemory ? t('aiSemanticMemoryOn') : t('aiSemanticMemoryOff')}
+              onClick={onToggleSemanticMemory}
+            >
+              <IconMemory size={15} />
+            </button>
+          )}
+          {onClearMemory && (
+            <button
+              type="button"
+              className="ai-header-btn"
+              data-tip={t('aiClearMemoryTip')}
+              aria-label={t('aiClearMemory')}
+              onClick={onClearMemory}
+            >
+              <IconClearMemory size={15} />
+            </button>
+          )}
           <AiPanelSideButton
             lang={lang}
             onMove={(side) => window.desktopApi.setAiPanelPrefs({ side })}
@@ -857,7 +888,9 @@ export function AiChatPanel({
           footerStart={
             <>
               <AiModelPicker bridge={MODEL_BRIDGE} lang={lang} />
-              {sessionUsage && <AiUsageChip usage={sessionUsage} session lang={lang} />}
+              <span title={requestMetricsTitle}>
+                {sessionUsage && <AiUsageChip usage={sessionUsage} session lang={lang} />}
+              </span>
               <AiSkillsMenu
                 lang={lang}
                 listSkills={listSkillsForMenu}
@@ -918,6 +951,24 @@ function IconNewChat({ size }: { size: number }): React.JSX.Element {
         strokeLinejoin="round"
       />
       <path d="M12.2 9.4v4M10.2 11.4h4" />
+    </Svg>
+  )
+}
+
+function IconMemory({ size }: { size: number }): React.JSX.Element {
+  return (
+    <Svg size={size}>
+      <rect x="2.5" y="2.5" width="11" height="11" rx="2" />
+      <path d="M5.2 6.2h5.6M5.2 9.8h5.6M8 4.5v7" />
+    </Svg>
+  )
+}
+
+function IconClearMemory({ size }: { size: number }): React.JSX.Element {
+  return (
+    <Svg size={size}>
+      <path d="M3.2 4.4h9.6M6.2 4.4V3a.7.7 0 0 1 .7-.7h2.2a.7.7 0 0 1 .7.7v1.4" />
+      <path d="M4.4 4.4l.6 8.1a1 1 0 0 0 1 .9h4a1 1 0 0 0 1-.9l.6-8.1" />
     </Svg>
   )
 }

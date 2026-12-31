@@ -180,6 +180,7 @@ import {
   slicePcmBySeconds,
   SPEECH_SAMPLE_RATE,
   type AgentImage,
+  type AgentRequestMetrics,
 } from '@easyoffice/agent-core'
 import { candidateSkills } from '@easyoffice/local-models'
 import {
@@ -261,7 +262,12 @@ import {
   type SheetsSkillDeps,
 } from './ai/tools'
 import { scopeLabel, type AiChatMessage } from './ai/AiChatPanel'
-import { resetLoadedGuides } from './ai/guides'
+import {
+  createSheetsPromptState,
+  resetSheetsGuides,
+  setSheetsPackTtl,
+  type SheetsPromptState,
+} from './ai/guides'
 import { setSheetsMacroRuntime } from './macros/registry'
 import { pruneFailedExchange } from './ai/retry-prune'
 import { parseSheetNavHref } from './ai/sheet-nav'
@@ -280,6 +286,26 @@ import {
 } from './ai/selection-ask'
 import { createAiDocument } from './ai/create-document'
 import { createWorkbookSkill } from './ai/workbook-skill'
+import { setSheetsTurnText } from './ai/context-plan'
+import {
+  clearTaskMemoryReplies,
+  clearStoredTaskState,
+  clearStoredTaskMemory,
+  readStoredTaskState,
+  rebindTaskMemory,
+  recallTaskMemoryWithSemantic,
+  rememberTaskState,
+  shouldRecallTaskMemory,
+} from './ai/task-memory'
+import {
+  clearStoredRequestMetrics,
+  formatRequestMetrics,
+  rebindRequestMetrics,
+  recordRequestMetrics,
+} from './ai/request-metrics'
+import { sheetsMemoryScope, shouldMigrateSheetsMemory } from './ai/memory-scope'
+import { sheetsMemoryReady, sheetsMemoryStorage } from './ai/secure-storage'
+const SEMANTIC_MEMORY_KEY = 'easyoffice.sheets.semanticMemory'
 import { findWorkbookCells, selectWorkbookRange } from './ai/workbook-search'
 import { ImportProgressCard } from './ImportProgressCard'
 import { useImportProgress } from './import-progress'
@@ -1237,6 +1263,8 @@ export function App({
   /// AI conversation instead of rehydrating it (which would show the live
   /// turn a second time under "Earlier conversation").
   const chatContinuesRef = useRef(false)
+  /** set by a same-document save/reopen swap; consumed by the task-memory scope effect */
+  const memoryContinuesRef = useRef(false)
   /// Bumped per chat resolution; a resolution that awaited past a newer one
   /// must not write ids or history for a workbook that is no longer open.
   const chatResolveGenRef = useRef(0)
@@ -1850,6 +1878,16 @@ export function App({
   const runUsageRef = useRef<AiTokenUsageView | undefined>(undefined)
   /** tokens billed across the session (the composer chip) */
   const [sessionUsage, setSessionUsage] = useState<AiTokenUsageView | undefined>(undefined)
+  const [lastRequestMetrics, setLastRequestMetrics] = useState<AgentRequestMetrics | null>(null)
+  const [semanticMemory, setSemanticMemory] = useState(() => {
+    try {
+      return window.localStorage.getItem(SEMANTIC_MEMORY_KEY) !== 'off'
+    } catch {
+      return true
+    }
+  })
+  const semanticMemoryRef = useRef(semanticMemory)
+  semanticMemoryRef.current = semanticMemory
   /** AI plans apply asynchronously after propose_operations returns. Run
    * completion waits for these before doing the run's single auto-save. */
   const aiApplyPromisesRef = useRef<Promise<boolean>[]>([])
@@ -1861,6 +1899,49 @@ export function App({
 
   const agentLoopRef = useRef<AgentLoop | null>(null)
   const decideToolRef = useRef<ReturnType<typeof createSheetsDecideSkill> | null>(null)
+  const memoryFallbackRef = useRef('')
+  if (!memoryFallbackRef.current) memoryFallbackRef.current = `session:unsaved-${Date.now()}`
+  const memoryScope = sheetsMemoryScope(workbookFile, memoryFallbackRef.current)
+  const memoryScopeRef = useRef(memoryScope)
+  memoryScopeRef.current = memoryScope
+  const previousMemoryScopeRef = useRef(memoryScope)
+  const sheetsPromptStateRef = useRef<SheetsPromptState | null>(null)
+  if (!sheetsPromptStateRef.current) {
+    sheetsPromptStateRef.current = createSheetsPromptState()
+    setSheetsPackTtl(3, sheetsPromptStateRef.current)
+  }
+
+  // Task state and long-term memory follow the workbook, not the transient
+  // chat refs. A first save migrates an unsaved session's records to the real
+  // path; switching between already-saved workbooks keeps their records apart.
+  useEffect(() => {
+    let cancelled = false
+    const previous = previousMemoryScopeRef.current
+    const continues = memoryContinuesRef.current
+    memoryContinuesRef.current = false
+    previousMemoryScopeRef.current = memoryScope
+    void sheetsMemoryReady().then(() => {
+      if (cancelled) return
+      if (continues && shouldMigrateSheetsMemory(previous, memoryScope)) {
+        try {
+          rebindTaskMemory(sheetsMemoryStorage, previous, memoryScope)
+          rebindRequestMetrics(sheetsMemoryStorage, previous, memoryScope)
+        } catch {
+          // local task records are best-effort
+        }
+      }
+      try {
+        const stored = readStoredTaskState(sheetsMemoryStorage, memoryScope)
+        agentLoopRef.current?.restoreTaskState(stored)
+      } catch {
+        // local task state is optional
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [memoryScope])
+  const sheetsPrompt = (): SheetsPromptState => sheetsPromptStateRef.current!
   const preRouteAllowedRef = useRef(false)
   const decisionUnavailableRef = useRef(false)
   const quickAllowedRef = useRef(false)
@@ -1907,7 +1988,7 @@ export function App({
   }
   if (!agentLoopRef.current) {
     const sheetsSkill = composeSkills('sheets+files', '', [
-      createWorkbookSkill(sheetsSkillDeps()),
+      createWorkbookSkill(sheetsSkillDeps(), sheetsPrompt()),
       createFilesSkill(availableAttachments, () =>
         mediaAnalysisAvailable(aiSettingsRef.current, gskLoggedInRef.current),
       ),
@@ -1938,6 +2019,34 @@ export function App({
     agentLoopRef.current = new AgentLoop({
       transport,
       systemSuffix: aiLangDirective,
+      ephemeralContext: true,
+      dropStaleImages: true,
+      taskStateContext: true,
+      includeTaskState: (instruction, state) =>
+        state.status === 'partial' || shouldRecallTaskMemory(instruction),
+      recallContext: async (instruction) => {
+        try {
+          await sheetsMemoryReady()
+          const scope = memoryScopeRef.current
+          return await recallTaskMemoryWithSemantic(
+            sheetsMemoryStorage,
+            scope,
+            instruction,
+            async (texts, kind) => {
+              if (!semanticMemoryRef.current) return []
+              const embed = window.desktopApi?.kbEmbedMemory
+              if (typeof embed !== 'function') return []
+              const vectors = await embed([...texts], kind)
+              return vectors ?? []
+            },
+            agentLoopRef.current?.currentTaskState ?? null,
+          )
+        } catch {
+          return ''
+        }
+      },
+      toolReceipts: { keepRecentRuns: 1, maxChars: 800 },
+      compaction: { maxTokens: 16_000, keepRecentTokens: 4_000 },
       preRoute: async (instruction, signal, captureSnapshot) => {
         decisionUnavailableRef.current = false
         const decision = aiSettingsRef.current?.localLlm?.decision
@@ -2021,6 +2130,31 @@ export function App({
           runUsageRef.current = addTokenUsage(runUsageRef.current, usage)
           setSessionUsage((prev) => addTokenUsage(prev, usage))
           patchLastAssistant((entry) => ({ ...entry, usage: runUsageRef.current }))
+        },
+        onTaskState: (state) => {
+          const scope = memoryScopeRef.current
+          const redacted =
+            redactionIndexRef.current !== null && !redactionIndexRef.current.isEmpty
+          const next = redacted ? { ...state, lastReply: '' } : state
+          void sheetsMemoryReady().then(() => {
+            try {
+              if (redacted) clearTaskMemoryReplies(sheetsMemoryStorage, scope)
+              rememberTaskState(sheetsMemoryStorage, scope, next)
+            } catch {
+              // persistence is best-effort
+            }
+          })
+        },
+        onRequestMetrics: (metrics) => {
+          setLastRequestMetrics(metrics)
+          const scope = memoryScopeRef.current
+          void sheetsMemoryReady().then(() => {
+            try {
+              recordRequestMetrics(sheetsMemoryStorage, scope, metrics)
+            } catch {
+              // diagnostics are best-effort
+            }
+          })
         },
         onDone: ({ text, cancelled, turnLimit, truncated }) => {
           // Prefer tool summaries when the model finished via tools with no prose
@@ -2189,6 +2323,7 @@ export function App({
     void collectImageAttachments(sentAttachments)
       .then(async (images) => {
         const modelInstruction = await withSkillBodies(instruction, sentSkills)
+        setSheetsTurnText(instruction, sheetsPrompt())
         runStartingRef.current = false
         preRouteAllowedRef.current = preRouteAllowed({
           enabled: aiSettingsRef.current?.localLlm?.decision?.enabled === true,
@@ -2209,6 +2344,7 @@ export function App({
         const modelInstruction = await withSkillBodies(instruction, sentSkills).catch(
           () => instruction,
         )
+        setSheetsTurnText(instruction, sheetsPrompt())
         runStartingRef.current = false
         preRouteAllowedRef.current = false
         quickAllowedRef.current = false
@@ -2465,7 +2601,17 @@ export function App({
 
   function handleNewChat(): void {
     agentLoopRef.current?.reset()
-    resetLoadedGuides()
+    agentLoopRef.current?.restoreTaskState(null)
+    resetSheetsGuides(sheetsPrompt())
+    const scope = memoryScopeRef.current
+    void sheetsMemoryReady().then(() => {
+      try {
+        clearStoredTaskState(sheetsMemoryStorage, scope)
+      } catch {
+        // ignore
+      }
+    })
+    setLastRequestMetrics(null)
     setAiRunScope(undefined)
     setAiBusy(false)
     setChat([])
@@ -2480,6 +2626,32 @@ export function App({
     setPreview(null)
     lazyPreviewRef.current = null
     setMessage(t('appNewConversation'))
+  }
+
+  function toggleSemanticMemory(): void {
+    setSemanticMemory((previous) => {
+      const next = !previous
+      try {
+        window.localStorage.setItem(SEMANTIC_MEMORY_KEY, next ? 'on' : 'off')
+      } catch {
+        // preference is best-effort
+      }
+      return next
+    })
+  }
+
+  function handleClearMemory(): void {
+    const scope = memoryScopeRef.current
+    agentLoopRef.current?.restoreTaskState(null)
+    setLastRequestMetrics(null)
+    void sheetsMemoryReady().then(() => {
+      try {
+        clearStoredTaskMemory(sheetsMemoryStorage, scope)
+        clearStoredRequestMetrics(sheetsMemoryStorage, scope)
+      } catch {
+        // local task records are best-effort
+      }
+    })
   }
 
   /** DSL context the AgentSkill reads/writes through — reuses the exact same
@@ -2696,7 +2868,10 @@ export function App({
     ): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
       const sheetName =
         (typeof target.sheetName === 'string' ? target.sheetName.trim() : '') || 'Analysis'
-      if (sheetName.length > 31 || /[\[\]:*?/\\]/.test(sheetName)) {
+      if (
+        sheetName.length > 31 ||
+        [...sheetName].some((character) => '[]:*?/\\'.includes(character))
+      ) {
         return { ok: false, error: 'Invalid target sheet name: ' + sheetName }
       }
       const rawCell = typeof target.cell === 'string' ? target.cell.trim() : ''
@@ -6413,7 +6588,13 @@ export function App({
   ): Promise<boolean> {
     if (!(await commitActiveEditor())) return false
     await untilCellFontsLoaded(registerCellFontAliases(workbookFontFamilies(opened)))
-    if (opts?.continueChat) chatContinuesRef.current = true
+    if (opts?.continueChat) {
+      chatContinuesRef.current = true
+      memoryContinuesRef.current = shouldMigrateSheetsMemory(
+        memoryScopeRef.current,
+        sheetsMemoryScope(opened, memoryFallbackRef.current),
+      )
+    }
     const selected: WorkbookFile = {
       ...opened,
       visuals: opened.visuals.map((visual) =>
@@ -6662,7 +6843,7 @@ export function App({
       // Drivers exercise the AI tool layer (get_workbook_context /
       // aggregate_range / propose_operations) without an LLM in the loop.
       ;(window as unknown as Record<string, unknown>).__workbookSkill =
-        createWorkbookSkill(sheetsSkillDeps())
+        createWorkbookSkill(sheetsSkillDeps(), sheetsPrompt())
       // Ribbon commands by wire name, so UI-path drivers need no DOM clicks.
       ;(window as unknown as Record<string, unknown>).__ribbonCommand = handleRibbonCommand
     }
@@ -7562,6 +7743,10 @@ export function App({
         onDismissEmptyCsvNotice={() => setEmptyCsvNotice(false)}
         aiBusy={aiBusy}
         {...(sessionUsage !== undefined ? { sessionUsage } : {})}
+        {...(lastRequestMetrics ? { requestMetricsTitle: formatRequestMetrics(lastRequestMetrics) } : {})}
+        semanticMemory={semanticMemory}
+        onToggleSemanticMemory={toggleSemanticMemory}
+        onClearMemory={handleClearMemory}
         chat={chat}
         historicChat={historicChat}
         attachments={attachments}

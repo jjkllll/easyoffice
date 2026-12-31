@@ -3784,6 +3784,16 @@ export interface DesktopApi {
   /// start a streaming AI call; deltas arrive via onAiStream with the same requestId
   aiStream(request: AiStreamRequest): Promise<void>
   aiStreamCancel(requestId: string): Promise<void>
+  /**
+   * Optional local-only embedding for compact Sheets task-memory receipts.
+   * Null means no installed local embedding model; callers fall back to
+   * keyword recall. Never sends task summaries to a remote provider.
+   */
+  kbEmbedMemory?(texts: string[], kind: 'query' | 'doc'): Promise<number[][] | null>
+  /** Main-process encrypted local store for Sheets task state, memory and metrics. */
+  sheetsMemoryLoad?(): Promise<Record<string, string>>
+  sheetsMemorySet?(key: string, value: string): Promise<boolean>
+  sheetsMemoryRemove?(key: string): Promise<boolean>
   /// EasyOffice account status (gsk login state); withEmail also returns the email
   /// (needs a network request, slower)
   aiGskStatus(withEmail?: boolean): Promise<EasyOfficeAccountStatus>

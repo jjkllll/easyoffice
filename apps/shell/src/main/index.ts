@@ -271,6 +271,7 @@ import {
   stopSheetsSidecar,
 } from '../../../sheets/src/main/sheets-main'
 import { setDelimitedImportLimit } from '../../../sheets/src/main/csv-import-limit'
+import { registerSheetsAiMemoryIpc } from './sheets-ai-memory'
 import {
   configureSlidesRuntime,
   discardSlidesRecovery,
@@ -5567,6 +5568,12 @@ function registerHomeIpc(): void {
   })
 
   ipcMain.handle('kb:summary', (): unknown => ensureKbManager()?.summary() ?? null)
+  // Local-only small-batch embedding for compact app-side task memory. Never
+  // uses the OpenAI-compatible endpoint; null means callers keep keyword recall.
+  registerSheetsAiMemoryIpc()
+  ipcMain.handle('kb:embed-memory', async (_event, raw: unknown): Promise<unknown> => {
+    return ensureKbManager()?.embedMemoryTexts(raw) ?? null
+  })
   ipcMain.handle('kb:settings-get', (): unknown => ensureKbManager()?.getSettings() ?? null)
   ipcMain.handle('kb:settings-set', (_event, patch: unknown): unknown => {
     const manager = ensureKbManager()

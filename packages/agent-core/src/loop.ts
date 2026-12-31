@@ -1,6 +1,7 @@
 import type { AgentSkill, ExecutedToolCall } from './skill'
 import { addTokenUsage } from './types'
 import { normalizePromptPlan, type PreRouteAssessment, type PromptPlan } from './prompt-plan'
+import { escapePromptText } from './prompt-framing'
 import type {
   AgentImage,
   AgentMessage,
@@ -48,6 +49,47 @@ export interface AgentLoopEvents<TSnapshot> {
   onUsage?(usage: AgentTokenUsage): void
   onDone?(result: AgentRunResult): void
   onError?(error: string): void
+  /** Per-request size/token estimate, for cost telemetry without changing the request. */
+  onRequestMetrics?(metrics: AgentRequestMetrics): void
+  /** Structured receipt for the task that just ended. */
+  onTaskState?(state: TaskState): void
+}
+
+export type TaskStateStatus = 'completed' | 'partial' | 'cancelled' | 'failed'
+
+/** Compact structured receipt of the most recent task in this loop. */
+export interface TaskState {
+  goal: string
+  status: TaskStateStatus
+  /** Final assistant text for the task (bounded). */
+  lastReply: string
+  /** Unique tool names executed in the task. */
+  actions: string[]
+  failedActions: number
+  turns: number
+  updatedAt: number
+}
+
+export interface AgentRequestMetrics {
+  systemChars: number
+  systemTokens: number
+  toolCount: number
+  toolSchemaChars: number
+  toolSchemaTokens: number
+  historyMessages: number
+  historyTokens: number
+  imageCount: number
+  ephemeralContextChars: number
+  /** Approximate input tokens: system + tool schemas + request messages. */
+  requestTokensEstimate: number
+}
+
+/** Fold old runs' large tool outputs into short receipts (structure and pairing preserved). */
+export interface ToolHistoryOptions {
+  /** Most recent completed runs whose tool outputs stay verbatim (default 1). */
+  keepRecentRuns?: number
+  /** Maximum characters kept for an old tool output (default 800). */
+  maxChars?: number
 }
 
 /** Context compaction config (budget tracked in UTF-8 bytes rather than message count) */
@@ -56,6 +98,10 @@ export interface CompactionOptions {
   maxBytes?: number
   /** Size of recent messages kept after compaction (bytes, default 96KB, cut at a user boundary) */
   keepRecentBytes?: number
+  /** Optional cheaper token-based budget; when set it takes precedence over maxBytes. */
+  maxTokens?: number
+  /** Recent token budget kept after token-based compaction. */
+  keepRecentTokens?: number
   /** Disable LLM summarization and use only the mechanical digest (for tests/offline) */
   disableLlmSummary?: boolean
 }
@@ -79,6 +125,31 @@ export interface AgentLoopOptions<TSnapshot = unknown> {
   now?(): number
   /** appended to the system prompt each turn (e.g. reply-language directive following the UI language) */
   systemSuffix?(): string
+  /**
+   * Deliver buildContext() as a per-run request-only context instead of
+   * appending it to the user message in persistent history. Tools inside the
+   * run still see it on every model request, but follow-up user turns start
+   * from only the instruction + compact history.
+   */
+  ephemeralContext?: boolean
+  /**
+   * Omit images from older user messages when rebuilding each request. The
+   * latest user message keeps its images; old ones are replaced by a text note
+   * so they are not billed as vision tokens on every later turn.
+   */
+  dropStaleImages?: boolean
+  /** Shorten large tool outputs from completed older runs into bounded receipts. */
+  toolReceipts?: ToolHistoryOptions
+  /** Add the last TaskState receipt as a tiny block in the next run's request context. */
+  taskStateContext?: boolean
+  /** Gate task-state injection by the new instruction and previous state. */
+  includeTaskState?: (instruction: string, state: TaskState) => boolean
+  /**
+   * Optional app-scoped long-term memory recall for this instruction. The text
+   * is appended to the request-only context and never written to history.
+   * Not called for handled quick/decision pre-routes or lightweight chat.
+   */
+  recallContext?: (instruction: string) => string | Promise<string>
   /**
    * Zero-LLM pre-route (local decision model). Returning a handled execution
    * finishes the run without calling the transport; null/throw falls through
@@ -510,16 +581,96 @@ function historySize(messages: readonly AgentMessage[]): number {
   return messages.reduce((n, m) => n + messageSize(m), 0)
 }
 
-/** Mechanical digest when LLM summarization is unavailable: bullet list of user instructions + final replies */
-function mechanicalDigest(dropped: readonly AgentMessage[]): string {
-  const lines: string[] = []
-  for (const m of dropped) {
-    if (m.role === 'user' && !m.text.startsWith(COMPACT_SUMMARY_PREFIX)) {
-      lines.push(`- User: ${m.text.slice(0, 200)}`)
-    } else if (m.role === 'assistant' && m.text && !m.toolCalls?.length) {
-      lines.push(`  Reply: ${m.text.slice(0, 200)}`)
+/** Conservative token estimate: ASCII ~4 chars/token, CJK ~1 char/token, other ~2 chars/token. */
+export function estimateTextTokens(text: string): number {
+  let ascii = 0
+  let cjk = 0
+  let other = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i)
+    if (code < 0x80) ascii += 1
+    else if (
+      (code >= 0x3400 && code <= 0x4dbf) ||
+      (code >= 0x4e00 && code <= 0x9fff) ||
+      (code >= 0x3040 && code <= 0x30ff) ||
+      (code >= 0xac00 && code <= 0xd7af) ||
+      (code >= 0xf900 && code <= 0xfaff)
+    )
+      cjk += 1
+    else other += 1
+  }
+  return Math.ceil(ascii / 4 + cjk + other / 2)
+}
+
+/** One image is charged a fixed conservative vision prompt allowance. */
+const IMAGE_TOKEN_ESTIMATE = 1_600
+
+function messageTokens(m: AgentMessage): number {
+  let n: number
+  if (m.role === 'tool') {
+    n = m.results.reduce((sum, r) => sum + estimateTextTokens(r.output) + 8, 0)
+  } else {
+    n = estimateTextTokens(m.text)
+  }
+  if (m.role === 'user' && m.images) n += m.images.length * IMAGE_TOKEN_ESTIMATE
+  if (m.role === 'assistant' && m.toolCalls) {
+    for (const c of m.toolCalls) {
+      try {
+        n += estimateTextTokens(JSON.stringify(c.input)) + 8
+      } catch {
+        n += 8
+      }
     }
   }
+  return n
+}
+
+function historyTokens(messages: readonly AgentMessage[]): number {
+  return messages.reduce((n, m) => n + messageTokens(m), 0)
+}
+
+/** Compact prompt form of the latest task receipt. */
+export function formatTaskState(state: TaskState): string {
+  const field = (value: string): string => escapePromptText(value)
+  return [
+    '<task-state>',
+    `Last task: ${field(state.goal)}`,
+    `Status: ${state.status}`,
+    ...(state.actions.length > 0 ? [`Actions: ${field(state.actions.join(', '))}`] : []),
+    ...(state.failedActions > 0 ? [`Failed actions: ${state.failedActions}`] : []),
+    ...(state.lastReply ? [`Last reply: ${field(state.lastReply)}`] : []),
+    '</task-state>',
+  ].join('\n')
+}
+
+/**
+ * Mechanical task receipt when LLM summarization is unavailable: instructions,
+ * replies, tool actions, errors and the previous rolling summary. This keeps
+ * the shape of completed work without retaining large tool bodies or document text.
+ */
+function mechanicalDigest(dropped: readonly AgentMessage[]): string {
+  const lines: string[] = []
+  let toolErrors = 0
+  for (const m of dropped) {
+    if (m.role === 'user') {
+      if (m.text.startsWith(COMPACT_SUMMARY_PREFIX)) {
+        const body = m.text.slice(COMPACT_SUMMARY_HEADER.length).trim()
+        if (body) lines.push(`- Earlier summary: ${body.slice(0, 600)}${body.length > 600 ? '…' : ''}`)
+      } else {
+        lines.push(`- User: ${m.text.slice(0, 200)}`)
+      }
+    } else if (m.role === 'assistant') {
+      if (m.toolCalls?.length) {
+        const names = m.toolCalls.map((call) => call.name).join(', ')
+        lines.push(`  Actions: ${names.slice(0, 300)}${names.length > 300 ? '…' : ''}`)
+      } else if (m.text) {
+        lines.push(`  Reply: ${m.text.slice(0, 200)}`)
+      }
+    } else {
+      toolErrors += m.results.filter((result) => result.isError).length
+    }
+  }
+  if (toolErrors > 0) lines.push(`  Tool errors: ${toolErrors}`)
   return lines.join('\n').slice(0, 4_000) || '(earlier conversation omitted)'
 }
 
@@ -574,6 +725,13 @@ export class AgentLoop<TSnapshot = unknown> {
   private abortController: AbortController | null = null
   /** prompt plan chosen for the in-flight run (null = legacy full prompt/context) */
   private runPlan: PromptPlan | null = null
+  /** per-run context built once; attached only to request copies, never stored in history */
+  private ephemeralContext = ''
+  /** latest compact delta after a mutating tool turn in this run (request-only) */
+  private ephemeralMutationContext = ''
+  /** most recent task receipt; apps may persist it via onTaskState/restoreTaskState */
+  private taskState: TaskState | null = null
+  private runInstruction = ''
 
   constructor(options: AgentLoopOptions<TSnapshot>) {
     this.options = options
@@ -585,6 +743,25 @@ export class AgentLoop<TSnapshot = unknown> {
 
   get messages(): readonly AgentMessage[] {
     return this.history
+  }
+
+  /** Snapshot of the latest task receipt (null before the first completed task). */
+  get currentTaskState(): TaskState | null {
+    if (!this.taskState) return null
+    return { ...this.taskState, actions: [...this.taskState.actions] }
+  }
+
+  /** Seed the task receipt from app persistence (e.g. after reopening a conversation). */
+  restoreTaskState(state: TaskState | null): void {
+    if (this.running) return
+    this.taskState = state
+      ? {
+          ...state,
+          actions: [...new Set(state.actions)].slice(0, 20),
+          goal: state.goal.slice(0, 500),
+          lastReply: state.lastReply.slice(0, 600),
+        }
+      : null
   }
 
   /**
@@ -635,9 +812,8 @@ export class AgentLoop<TSnapshot = unknown> {
     this.history = paired
     if (this.history.length === 0) return
     if (this.compactionEnabled()) {
-      const { maxBytes, keepRecentBytes } = this.compactBudget()
-      if (historySize(this.history) > maxBytes) {
-        const cut = this.findCompactCut(keepRecentBytes)
+      if (this.historyOverBudget()) {
+        const cut = this.findCompactCutForBudget()
         if (cut > 0) {
           const digest = mechanicalDigest(this.history.slice(0, cut))
           this.history = [
@@ -687,6 +863,108 @@ export class AgentLoop<TSnapshot = unknown> {
   }
 
   /**
+   * Build the message list for one model request from persistent history.
+   * Ephemeral context and stale-image stripping only change this copy: the
+   * stored history keeps the bare instructions, so later runs start lean.
+   */
+  private buildRequestMessages(): AgentMessage[] {
+    const messages = [...this.history]
+    const runIndex = this.runUserMsg ? this.history.indexOf(this.runUserMsg) : -1
+    if (this.options.ephemeralContext && runIndex >= 0) {
+      const lightweight =
+        this.runPlan !== null && !this.runPlan.includeAppPrompt && !this.runPlan.includeContext
+      const contextParts = [this.ephemeralContext, this.ephemeralMutationContext]
+      if (!lightweight && this.options.taskStateContext && this.taskState) {
+        let include: boolean
+        try {
+          include =
+            this.options.includeTaskState?.(this.runInstruction, this.taskState) ?? true
+        } catch {
+          include = false
+        }
+        if (include) contextParts.push(formatTaskState(this.taskState))
+      }
+      const context = contextParts.filter(Boolean).join('\n\n')
+      const current = messages[runIndex]!
+      if (current.role === 'user' && context) {
+        messages[runIndex] = {
+          ...current,
+          text: this.formatUser(current.text, context),
+        }
+      }
+    }
+    if (this.options.dropStaleImages) {
+      for (let i = 0; i < messages.length; i += 1) {
+        if (i === runIndex) continue
+        const message = messages[i]!
+        if (message.role !== 'user' || !message.images || message.images.length === 0) continue
+        const { images: _omitted, ...withoutImages } = message
+        messages[i] = {
+          ...withoutImages,
+          text: message.text + '\n[Earlier image attachments omitted from this request; ask the user to re-attach them if you need to view them again.]',
+        }
+      }
+    }
+    return messages
+  }
+
+  private updateTaskState(status: TaskStateStatus, reply = this.turnText): void {
+    const goal = this.runInstruction.trim()
+    if (!goal) return
+    const state: TaskState = {
+      goal: goal.slice(0, 500),
+      status,
+      lastReply: (reply ?? '').slice(0, 600),
+      actions: [...new Set(this.executedCalls.map((call) => call.name))].slice(0, 20),
+      failedActions: this.executedCalls.filter((call) => !call.ok).length,
+      turns: this.turns,
+      updatedAt: this.clock(),
+    }
+    this.taskState = state
+    try {
+      this.options.events?.onTaskState?.({ ...state, actions: [...state.actions] })
+    } catch {
+      // receipt consumers must never break run completion
+    }
+  }
+
+  /**
+   * Bound tool outputs from completed runs older than keepRecentRuns. The tool
+   * call/result pairs stay intact; only a long output loses its middle. Re-run
+   * the tool when the full result is needed again.
+   */
+  private slimOldToolOutputs(): void {
+    const option = this.options.toolReceipts
+    if (!option) return
+    const keepRecentRuns = Math.max(1, Math.floor(option.keepRecentRuns ?? 1))
+    const maxChars = Math.max(200, Math.floor(option.maxChars ?? 800))
+    const userIndexes: number[] = []
+    for (let i = 0; i < this.history.length; i += 1) {
+      if (this.history[i]!.role === 'user') userIndexes.push(i)
+    }
+    if (userIndexes.length <= keepRecentRuns) return
+    const cutoff = userIndexes[userIndexes.length - keepRecentRuns]!
+    for (let i = 0; i < cutoff; i += 1) {
+      const message = this.history[i]!
+      if (message.role !== 'tool') continue
+      message.results = message.results.map((result) => {
+        if (result.output.length <= maxChars) return result
+        const tailLength = Math.min(160, Math.floor(maxChars * 0.2))
+        const headLength = Math.max(80, maxChars - tailLength - 120)
+        return {
+          ...result,
+          output:
+            result.output.slice(0, headLength) +
+            '\n…(older tool output shortened; ' +
+            result.output.length +
+            ' characters originally — re-run this tool if you need the full result)…\n' +
+            result.output.slice(-tailLength),
+        }
+      })
+    }
+  }
+
+  /**
    * Every run's user message carries a fresh document snapshot (outline +
    * selection, tens of KB in Docs) and only the newest one is useful to the
    * model. Replacing a stale one rewrites history from that message on, which
@@ -702,8 +980,7 @@ export class AgentLoop<TSnapshot = unknown> {
     if (stale.length === 0) return
     const cold = this.clock() - this.lastRequestAt >= CACHE_WARM_MS
     const bulky = stale.reduce((n, c) => n + messageSize(c.msg), 0) > STALE_CONTEXT_MAX_BYTES
-    const overBudget =
-      this.compactionEnabled() && historySize(this.history) > this.compactBudget().maxBytes
+    const overBudget = this.compactionEnabled() && this.historyOverBudget()
     if (!force && !cold && !bulky && !overBudget) return
     for (const { msg, instruction } of stale) {
       if (msg.role !== 'user') continue
@@ -748,6 +1025,7 @@ export class AgentLoop<TSnapshot = unknown> {
    */
   private async beginRun(instruction: string, images?: AgentImage[]): Promise<void> {
     const generation = this.generation
+    this.runInstruction = instruction
     // reset before compaction so the summary turn's billing folds into this run
     this.runUsage = null
     let plan: PromptPlan | null = null
@@ -790,24 +1068,43 @@ export class AgentLoop<TSnapshot = unknown> {
       return
     }
     this.runPlan = plan
+    this.ephemeralContext = ''
+    this.ephemeralMutationContext = ''
+    const useEphemeral = this.options.ephemeralContext === true
     // Context is built only when the plan needs it; a routed skill keeps the
     // legacy context side effects it may rely on.
     let fresh = ''
     if (pre || !plan || plan.includeContext) {
       fresh = this.options.skill.buildContext?.() ?? ''
+      if (!pre && this.options.recallContext) {
+        try {
+          const recalled = await this.options.recallContext(instruction)
+          if (generation !== this.generation) return
+          if (recalled) fresh = fresh ? `${fresh}\n\n${recalled}` : recalled
+        } catch {
+          // memory recall is optional; never fail the model run because of it
+        }
+      }
     }
-    // no fresh snapshot to supersede the old ones: they must not stay in view
-    this.foldStaleContexts(!fresh)
-    // an unfolded earlier snapshot is still in view: the model must not address the document by it
-    const context =
-      fresh && this.staleContexts.length > 0 ? `${CONTEXT_SUPERSEDES_NOTE}\n${fresh}` : fresh
+    let context = ''
+    if (useEphemeral) {
+      this.ephemeralContext = fresh
+      // Discard any legacy snapshots from earlier history mode; the current
+      // context is request-only and never enters persistent history.
+      this.foldStaleContexts(true)
+    } else {
+      // no fresh snapshot to supersede the old ones: they must not stay in view
+      this.foldStaleContexts(!fresh)
+      // an unfolded earlier snapshot is still in view: the model must not address the document by it
+      context = fresh && this.staleContexts.length > 0 ? `${CONTEXT_SUPERSEDES_NOTE}\n${fresh}` : fresh
+    }
     const userMsg: AgentMessage = {
       role: 'user',
-      text: this.formatUser(instruction, context),
+      text: useEphemeral ? instruction : this.formatUser(instruction, context),
       ...(images?.length ? { images } : {}),
     }
     if (pre) {
-      this.pushRunUser(userMsg, context ? instruction : null)
+      this.pushRunUser(userMsg, !useEphemeral && context ? instruction : null)
       const call: AgentToolCall = {
         id: 'preroute',
         name: pre.toolName ?? 'decide',
@@ -829,8 +1126,11 @@ export class AgentLoop<TSnapshot = unknown> {
           : {}),
       })
       this.history.push({ role: 'assistant', text: pre.output || COMPLETED_VIA_TOOLS_TEXT })
+      this.updateTaskState('completed', pre.output)
       this.running = false
       this.runUserMsg = null
+      this.ephemeralContext = ''
+      this.ephemeralMutationContext = ''
       this.options.events?.onDone?.({
         text: pre.output,
         cancelled: false,
@@ -838,6 +1138,7 @@ export class AgentLoop<TSnapshot = unknown> {
       })
       return
     }
+    this.slimOldToolOutputs()
     try {
       await this.maybeCompact()
     } catch {
@@ -849,7 +1150,7 @@ export class AgentLoop<TSnapshot = unknown> {
       this.options.events?.onDone?.({ text: '', cancelled: true, turnLimit: false })
       return
     }
-    this.pushRunUser(userMsg, context ? instruction : null)
+    this.pushRunUser(userMsg, !useEphemeral && context ? instruction : null)
     this.startTurn()
   }
 
@@ -860,6 +1161,8 @@ export class AgentLoop<TSnapshot = unknown> {
   private rollbackFailedRun(): void {
     const msg = this.runUserMsg
     this.runUserMsg = null
+    this.ephemeralContext = ''
+    this.ephemeralMutationContext = ''
     if (!msg) return
     const i = this.history.lastIndexOf(msg)
     if (i >= 0) this.history.splice(i)
@@ -871,12 +1174,37 @@ export class AgentLoop<TSnapshot = unknown> {
     return this.options.compaction !== false
   }
 
-  private compactBudget(): { maxBytes: number; keepRecentBytes: number } {
+  private compactBudget(): {
+    maxBytes: number
+    keepRecentBytes: number
+    maxTokens?: number
+    keepRecentTokens?: number
+  } {
     const opt = this.options.compaction === false ? undefined : this.options.compaction
     return {
       maxBytes: opt?.maxBytes ?? COMPACT_MAX_BYTES,
       keepRecentBytes: opt?.keepRecentBytes ?? COMPACT_KEEP_RECENT_BYTES,
+      ...(opt?.maxTokens !== undefined ? { maxTokens: opt.maxTokens } : {}),
+      ...(opt?.keepRecentTokens !== undefined ? { keepRecentTokens: opt.keepRecentTokens } : {}),
     }
+  }
+
+  /** True when history exceeds its configured byte or token budget. */
+  private historyOverBudget(): boolean {
+    const budget = this.compactBudget()
+    if (budget.maxTokens !== undefined) {
+      return historyTokens(this.history) > budget.maxTokens
+    }
+    return historySize(this.history) > budget.maxBytes
+  }
+
+  /** Start index of the recent segment kept after compaction (bytes or tokens). */
+  private findCompactCutForBudget(): number {
+    const budget = this.compactBudget()
+    if (budget.maxTokens !== undefined) {
+      return this.findCompactCut(budget.keepRecentTokens ?? 0, messageTokens)
+    }
+    return this.findCompactCut(budget.keepRecentBytes, messageSize)
   }
 
   /**
@@ -884,11 +1212,14 @@ export class AgentLoop<TSnapshot = unknown> {
    * Returns the start index of the kept segment; if no suitable boundary exists,
    * fall back to keeping the last user turn.
    */
-  private findCompactCut(keepRecentBytes: number): number {
+  private findCompactCut(
+    keepRecentBytes: number,
+    measure: (message: AgentMessage) => number = messageSize,
+  ): number {
     let kept = 0
     let cut = -1
     for (let i = this.history.length - 1; i >= 0; i--) {
-      kept += messageSize(this.history[i]!)
+      kept += measure(this.history[i]!)
       if (kept > keepRecentBytes && cut >= 0) break
       if (this.history[i]!.role === 'user') cut = i
     }
@@ -902,9 +1233,8 @@ export class AgentLoop<TSnapshot = unknown> {
 
   private async maybeCompact(): Promise<void> {
     if (!this.compactionEnabled()) return
-    const { maxBytes, keepRecentBytes } = this.compactBudget()
-    if (historySize(this.history) <= maxBytes) return
-    const cut = this.findCompactCut(keepRecentBytes)
+    if (!this.historyOverBudget()) return
+    const cut = this.findCompactCutForBudget()
     if (cut <= 0) return // no foldable prefix
     const generation = this.generation
     const dropped = this.history.slice(0, cut)
@@ -1005,8 +1335,7 @@ export class AgentLoop<TSnapshot = unknown> {
    */
   private squashStaleToolOutputs(): void {
     if (!this.compactionEnabled()) return
-    const { maxBytes } = this.compactBudget()
-    if (historySize(this.history) <= maxBytes) return
+    if (!this.historyOverBudget()) return
     let recent = 0
     for (let i = this.history.length - 1; i >= 0; i--) {
       const m = this.history[i]!
@@ -1039,9 +1368,11 @@ export class AgentLoop<TSnapshot = unknown> {
       if (this.history.at(-1) !== this.runUserMsg || this.turnText) {
         this.dropTurnLimitNote()
         this.history.push({ role: 'assistant', text: this.turnText || COMPLETED_VIA_TOOLS_TEXT })
+        this.updateTaskState('cancelled')
         this.runUserMsg = null
       } else {
         this.rollbackFailedRun()
+        this.updateTaskState('cancelled')
       }
       this.options.events?.onDone?.({
         text: this.turnText,
@@ -1065,6 +1396,10 @@ export class AgentLoop<TSnapshot = unknown> {
     this.cancelled = false
     this.history = []
     this.runUserMsg = null
+    this.ephemeralContext = ''
+    this.ephemeralMutationContext = ''
+    this.taskState = null
+    this.runInstruction = ''
     this.staleContexts = []
     this.lastRequestAt = 0
   }
@@ -1103,6 +1438,7 @@ export class AgentLoop<TSnapshot = unknown> {
     this.running = false
     this.turnUsage = null
     this.rollbackFailedRun()
+    this.updateTaskState('failed', '')
     try {
       this.options.events?.onError?.(message)
     } catch {
@@ -1168,15 +1504,48 @@ export class AgentLoop<TSnapshot = unknown> {
     // routed by a skill, or outside those modes keeps the full existing prompt.
     const lightweight =
       this.runPlan !== null && !this.runPlan.includeAppPrompt && !this.runPlan.includeContext
+    const system =
+      runtimePreamble() +
+      (lightweight ? '' : this.options.skill.systemPrompt) +
+      (this.options.systemSuffix?.() ?? '')
+    const messages = this.buildRequestMessages()
+    const tools = this.finalizing || lightweight ? [] : this.options.skill.tools
+    const toolsJson = (() => {
+      try {
+        return JSON.stringify(tools)
+      } catch {
+        return ''
+      }
+    })()
+    const systemTokens = estimateTextTokens(system)
+    const toolSchemaTokens = estimateTextTokens(toolsJson)
+    const requestHistoryTokens = historyTokens(messages)
+    let imageCount = 0
+    for (const message of messages) {
+      if (message.role === 'user' && message.images) imageCount += message.images.length
+    }
+    try {
+      this.options.events?.onRequestMetrics?.({
+        systemChars: system.length,
+        systemTokens,
+        toolCount: tools.length,
+        toolSchemaChars: toolsJson.length,
+        toolSchemaTokens,
+        historyMessages: messages.length,
+        historyTokens: requestHistoryTokens,
+        imageCount,
+        ephemeralContextChars: this.ephemeralContext.length,
+        requestTokensEstimate: systemTokens + toolSchemaTokens + requestHistoryTokens,
+      })
+    } catch {
+      // telemetry must never break the model call
+    }
     try {
       this.handle = this.options.transport.stream(
         {
-          system:
-            runtimePreamble() +
-            (lightweight ? '' : this.options.skill.systemPrompt) +
-            (this.options.systemSuffix?.() ?? ''),
-          messages: [...this.history],
-          tools: this.finalizing || lightweight ? [] : this.options.skill.tools,
+          system,
+          messages,
+          tools,
         },
         {
           onDelta: (text) => {
@@ -1316,6 +1685,7 @@ export class AgentLoop<TSnapshot = unknown> {
       // reports the raw turn text so app UIs keep their localized fallbacks
       // instead of surfacing this English placeholder.
       this.history.push({ role: 'assistant', text: this.turnText || COMPLETED_VIA_TOOLS_TEXT })
+      this.updateTaskState(this.cancelled ? 'cancelled' : this.finalizing ? 'partial' : 'completed')
       this.running = false
       this.runUserMsg = null
       this.mergeRunUsage()
@@ -1480,6 +1850,7 @@ export class AgentLoop<TSnapshot = unknown> {
     // Cancelled while tools were executing: finish immediately, no further model request
     if (this.cancelled) {
       this.running = false
+      this.updateTaskState('cancelled')
       this.runUserMsg = null
       events?.onDone?.({ text: this.turnText, cancelled: true, turnLimit: false })
       return
@@ -1541,6 +1912,15 @@ export class AgentLoop<TSnapshot = unknown> {
       this.identicalTurns = 0
     }
 
+    if (turnMutated && this.options.ephemeralContext && this.options.skill.buildMutationContext) {
+      try {
+        const delta = this.options.skill.buildMutationContext()
+        if (generation !== this.generation) return
+        this.ephemeralMutationContext = delta
+      } catch {
+        this.ephemeralMutationContext = ''
+      }
+    }
     this.turns++
     if (this.turns >= (this.options.maxTurns ?? DEFAULT_MAX_TURNS)) {
       // Don't throw away the context already gathered: append one no-tools turn for a partial answer

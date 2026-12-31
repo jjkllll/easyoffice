@@ -272,6 +272,10 @@ interface ExcelShellProps {
   readonly aiBusy: boolean
   /** tokens billed across the session, shown beside the composer */
   readonly sessionUsage?: AiTokenUsageView
+  readonly requestMetricsTitle?: string
+  readonly semanticMemory?: boolean
+  readonly onToggleSemanticMemory?: () => void
+  readonly onClearMemory?: () => void
   readonly chat: readonly AiChatMessage[]
   readonly historicChat?: readonly AiChatMessage[]
   /// Chat attachments (chips + 📎 button + drag-and-drop), same structure as the
@@ -527,6 +531,10 @@ export function ExcelShell({
   sheetHasContent,
   aiBusy,
   sessionUsage,
+  requestMetricsTitle,
+  semanticMemory,
+  onToggleSemanticMemory,
+  onClearMemory,
   chat,
   historicChat,
   attachments,
@@ -1148,6 +1156,10 @@ export function ExcelShell({
           preview={preview}
           aiBusy={aiBusy}
           sessionUsage={sessionUsage}
+          {...(requestMetricsTitle !== undefined ? { requestMetricsTitle } : {})}
+          {...(semanticMemory !== undefined ? { semanticMemory } : {})}
+          {...(onToggleSemanticMemory ? { onToggleSemanticMemory } : {})}
+          {...(onClearMemory ? { onClearMemory } : {})}
           onPromptChange={onPromptChange}
           onSend={onSend}
           onSendQueued={(text, atts) => {

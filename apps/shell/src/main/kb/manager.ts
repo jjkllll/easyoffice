@@ -1242,6 +1242,43 @@ export class KbManager {
     }
   }
 
+  /**
+   * Optional local-only embedding for compact app-side task receipts.
+   * Uses the installed local embedding slot only (never the configured
+   * OpenAI-compatible endpoint, so task summaries do not leave the machine).
+   * Invalid/unbounded input or any provider failure returns null; callers keep
+   * their lexical path.
+   */
+  async embedMemoryTexts(raw: unknown): Promise<number[][] | null> {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+    const input = raw as Record<string, unknown>
+    const kind = input.kind === 'query' || input.kind === 'doc' ? input.kind : null
+    if (!kind || !Array.isArray(input.texts)) return null
+    if (input.texts.length === 0 || input.texts.length > 24) return null
+    const cleaned: string[] = []
+    for (const value of input.texts) {
+      if (typeof value !== 'string') return null
+      const text = value.trim()
+      if (!text || text.length > 4000) return null
+      cleaned.push(text)
+    }
+    if (this.config.embedding.provider !== 'local-llama') return null
+    const provider = this.resolveProvider()
+    if (!(provider instanceof LocalLlamaEmbeddingProvider)) return null
+    try {
+      const vectors = await provider.embed(cleaned, kind)
+      if (vectors.length !== cleaned.length) return null
+      const out: number[][] = []
+      for (const vector of vectors) {
+        if (vector.length !== provider.profile.dims) return null
+        out.push(Array.from(vector))
+      }
+      return out
+    } catch {
+      return null
+    }
+  }
+
   async installEmbeddingModel(): Promise<{ ok: boolean; canceled?: boolean; error?: string }> {
     const spec = this.localEmbeddingSpec()
     if (!spec) return { ok: false, error: 'no embedding model in the catalogue' }

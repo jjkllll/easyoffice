@@ -30,6 +30,7 @@ vi.mock('electron', () => ({
 
 import { KbManager } from '../src/main/kb/manager'
 import { KbHostServer, type KbHostBackend } from '../src/main/kb/host'
+import { LocalLlamaEmbeddingProvider } from '../src/main/kb/embedding'
 
 const DIMS = 32
 const KEY = 'team-secret'
@@ -46,6 +47,7 @@ let embedPort = 0
 let remoteServer: KbHostServer
 let remotePort = 0
 let remoteSearchCalls = 0
+let embedRequests = 0
 let tmp: string
 let remoteFile: string
 let manager: KbManager | null = null
@@ -57,7 +59,9 @@ beforeEach(async () => {
   state.openFiles = []
   state.savePath = ''
   remoteSearchCalls = 0
+  embedRequests = 0
   embedServer = createServer((req, res) => {
+    embedRequests += 1
     let body = ''
     req.on('data', (chunk) => (body += chunk))
     req.on('end', () => {
@@ -166,6 +170,63 @@ describe('KbManager embedding auto-start', () => {
     const reopened = makeManager()
     expect(reopened.getSettings().embedding.autoStart).toBe(true)
     expect(reopened.getSettings().embedding.provider).toBe('local-llama')
+  })
+})
+
+describe('KbManager optional app-memory embedding', () => {
+  it('validates batches and never sends task text to a remote embedding endpoint', async () => {
+    const kb = makeManager()
+    kb.setSettings({
+      embedding: {
+        provider: 'openai-compatible',
+        baseUrl: 'http://127.0.0.1:' + embedPort + '/v1',
+        model: 'mock-embed',
+        dims: DIMS,
+        queryPrefix: '',
+        docPrefix: '',
+      },
+    })
+    const before = embedRequests
+    expect(await kb.embedMemoryTexts(null)).toBeNull()
+    expect(await kb.embedMemoryTexts({ texts: [], kind: 'query' })).toBeNull()
+    expect(await kb.embedMemoryTexts({ texts: ['hello'], kind: 'bad' })).toBeNull()
+    expect(await kb.embedMemoryTexts({ texts: ['a'.repeat(4001)], kind: 'doc' })).toBeNull()
+    expect(await kb.embedMemoryTexts({ texts: ['hello'], kind: 'query' })).toBeNull()
+    expect(embedRequests).toBe(before)
+  })
+
+  it('returns plain vectors from the local provider with query/doc prefixes', async () => {
+    const kb = makeManager()
+    const calls: Array<readonly string[]> = []
+    const provider = new LocalLlamaEmbeddingProvider({
+      profile: {
+        provider: 'local-llama',
+        modelId: 'mock-local',
+        revision: 'rev-local',
+        dims: DIMS,
+        maxTokens: 4096,
+        queryPrefix: 'Q: ',
+        docPrefix: 'D: ',
+      },
+      ensureRuntime: async () => undefined,
+      embedRaw: async (texts) => {
+        calls.push(texts)
+        return texts.map((text) => {
+          const vec = new Array<number>(DIMS).fill(0)
+          vec[text.includes('semantic') ? 0 : 1] = 1
+          return Float32Array.from(vec)
+        })
+      },
+    })
+    ;(kb as unknown as { resolveProvider: () => unknown }).resolveProvider = () => provider
+    const query = await kb.embedMemoryTexts({ texts: ['semantic question'], kind: 'query' })
+    expect(query).toHaveLength(1)
+    expect(query?.[0]).toHaveLength(DIMS)
+    expect(query?.[0]?.[0]).toBe(1)
+    const docs = await kb.embedMemoryTexts({ texts: ['ordinary note'], kind: 'doc' })
+    expect(docs?.[0]?.[1]).toBe(1)
+    expect(calls[0]).toEqual(['Q: semantic question'])
+    expect(calls[1]).toEqual(['D: ordinary note'])
   })
 })
 

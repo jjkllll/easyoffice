@@ -913,6 +913,18 @@ const desktopApi: DesktopApi = {
     if (!requestId) throw new Error('Invalid AI stream request id.')
     await ipcRenderer.invoke(IPC_CHANNELS.aiStreamCancel, requestId)
   },
+  kbEmbedMemory(texts, kind) {
+    return ipcRenderer.invoke('kb:embed-memory', { texts, kind })
+  },
+  sheetsMemoryLoad() {
+    return ipcRenderer.invoke('sheets-memory:load') as Promise<Record<string, string>>
+  },
+  sheetsMemorySet(key, value) {
+    return ipcRenderer.invoke('sheets-memory:set', key, value) as Promise<boolean>
+  },
+  sheetsMemoryRemove(key) {
+    return ipcRenderer.invoke('sheets-memory:remove', key) as Promise<boolean>
+  },
   async aiGskStatus(withEmail) {
     const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.aiGskStatus, withEmail)
     if (!isRecord(result) || typeof result.loggedIn !== 'boolean') {

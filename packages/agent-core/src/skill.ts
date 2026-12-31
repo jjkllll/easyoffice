@@ -23,6 +23,11 @@ export interface AgentSkill {
    */
   buildContext?(): string
   /**
+   * Optional compact delta after a mutating tool turn within the same run.
+   * Appended to the request-only context; never stored in history.
+   */
+  buildMutationContext?(): string
+  /**
    * signal: aborted when the user hits stop. Long-running tools (e.g.
    * generate_deck with internal LLM calls) should check signal.aborted in
    * their loops and stop promptly.
@@ -67,6 +72,11 @@ export function composeSkills(id: string, intro: string, skills: AgentSkill[]): 
     buildContext: () =>
       skills
         .map((s) => s.buildContext?.() ?? '')
+        .filter(Boolean)
+        .join('\n\n'),
+    buildMutationContext: () =>
+      skills
+        .map((s) => s.buildMutationContext?.() ?? '')
         .filter(Boolean)
         .join('\n\n'),
     executeTool: (call, signal) => {
