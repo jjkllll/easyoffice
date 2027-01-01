@@ -126,6 +126,12 @@ describe('AiComposer voice auto-start', () => {
     })
   }
 
+  /** What a real click does first: pointerdown establishes the caret, then focus lands */
+  function userFocus(el: HTMLElement) {
+    el.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }))
+    el.focus()
+  }
+
   it('does not auto-start again after the user stopped the microphone', async () => {
     const { stream, textarea, mic } = renderComposer()
     await act(async () => {
@@ -331,7 +337,7 @@ describe('AiComposer voice auto-start', () => {
     const sendAfterText = vi.fn()
     const { voice, stream, textarea, mic } = renderComposer({ autoStart: false, sendAfterText })
     await act(async () => {
-      textarea.focus()
+      userFocus(textarea)
       await tick()
     })
     await act(async () => {
@@ -354,7 +360,7 @@ describe('AiComposer voice auto-start', () => {
       true,
     )
     await act(async () => {
-      textarea.focus()
+      userFocus(textarea)
       await tick()
     })
     await act(async () => {
@@ -371,6 +377,7 @@ describe('AiComposer voice auto-start', () => {
 
   it('inserts at the document caret even when the microphone button took DOM focus', async () => {
     const doc = document.createElement('div')
+    doc.setAttribute('contenteditable', 'true')
     doc.tabIndex = 0
     document.body.append(doc)
     const onDocumentText = vi.fn(() => true)
@@ -382,7 +389,7 @@ describe('AiComposer voice auto-start', () => {
     })
     try {
       await act(async () => {
-        doc.focus()
+        userFocus(doc)
         await tick()
       })
       await act(async () => {
@@ -423,6 +430,7 @@ describe('AiComposer voice auto-start', () => {
 
   it('falls back to a command when the remembered caret is not an editable document', async () => {
     const plain = document.createElement('div')
+    plain.setAttribute('contenteditable', 'true')
     plain.tabIndex = 0
     document.body.append(plain)
     const onDocumentText = vi.fn(() => false)
@@ -430,7 +438,7 @@ describe('AiComposer voice auto-start', () => {
     const { stream, mic } = renderComposer({ autoStart: false, onDocumentText, onCommand })
     try {
       await act(async () => {
-        plain.focus()
+        userFocus(plain)
         await tick()
       })
       await act(async () => {
@@ -445,6 +453,36 @@ describe('AiComposer voice auto-start', () => {
       expect(onCommand).toHaveBeenCalledWith('insert a table')
     } finally {
       plain.remove()
+    }
+  })
+
+  it('does not treat an editor auto-focus on open as a confirmed document caret', async () => {
+    const doc = document.createElement('div')
+    doc.setAttribute('contenteditable', 'true')
+    doc.tabIndex = 0
+    document.body.append(doc)
+    const onDocumentText = vi.fn(() => true)
+    const onCommand = vi.fn()
+    const { voice, stream, mic } = renderComposer({
+      autoStart: false,
+      onDocumentText,
+      onCommand,
+    })
+    try {
+      // opening a document auto-focuses its editor without a user click
+      act(() => doc.focus())
+      await act(async () => {
+        mic.click()
+        await tick()
+        await tick()
+        await tick()
+      })
+      await speakEndpoint(stream, 'create a heading')
+      expect(onCommand).toHaveBeenCalledWith('create a heading')
+      expect(onDocumentText).not.toHaveBeenCalled()
+      expect(voice.onText).not.toHaveBeenCalled()
+    } finally {
+      doc.remove()
     }
   })
 })

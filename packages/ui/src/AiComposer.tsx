@@ -167,18 +167,77 @@ export function AiComposer({
   voiceRef.current = voice
   const busyRef = useRef(busy)
   busyRef.current = busy
-  /** last real caret target; clicks on microphone/action buttons do not steal it */
+  /**
+   * Last caret the user actually established by clicking or typing. Programmatic
+   * focus (an editor auto-focusing a document on open) must not count as a
+   * confirmed document caret: microphone use without a chosen caret is a command.
+   */
   const lastCaretRef = useRef<Element | null>(null)
 
   useEffect(() => {
-    const remember = (event: FocusEvent) => {
-      const target = event.target
-      if (!(target instanceof Element)) return
-      if (boxRef.current?.contains(target) && target.closest('button')) return
-      lastCaretRef.current = target
+    const NON_TEXT_INPUT_TYPES = new Set([
+      'button',
+      'checkbox',
+      'color',
+      'file',
+      'hidden',
+      'image',
+      'radio',
+      'range',
+      'reset',
+      'submit',
+    ])
+    const caretTargetFor = (target: Element): Element | null => {
+      // action controls never own a caret, even inside the composer
+      if (target.closest('button')) return null
+      let el: Element | null = target
+      while (el) {
+        if (el instanceof HTMLTextAreaElement) return el
+        if (el instanceof HTMLInputElement && !NON_TEXT_INPUT_TYPES.has(el.type)) return el
+        const editable = el.getAttribute('contenteditable')
+        if (editable === '' || editable === 'true' || editable === 'plaintext-only') return el
+        if (el instanceof HTMLElement && el.isContentEditable) return el
+        el = el.parentElement
+      }
+      return null
     }
-    document.addEventListener('focusin', remember, true)
-    return () => document.removeEventListener('focusin', remember, true)
+    const remember = (target: EventTarget | null) => {
+      if (!(target instanceof Element)) return
+      const caret = caretTargetFor(target)
+      if (caret) lastCaretRef.current = caret
+    }
+    // Track only user-initiated caret changes. Focus that the app itself moves
+    // (editor auto-focus on load) is ignored; clicking a button is ignored too.
+    let userInteracting = false
+    let timer: number | undefined
+    const markUserInteraction = () => {
+      userInteracting = true
+      if (timer !== undefined) window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        userInteracting = false
+        timer = undefined
+      }, 0)
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      markUserInteraction()
+      remember(event.target)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      markUserInteraction()
+      remember(event.target)
+    }
+    const onFocusIn = (event: FocusEvent) => {
+      if (userInteracting) remember(event.target)
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    document.addEventListener('keydown', onKeyDown, true)
+    document.addEventListener('focusin', onFocusIn, true)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true)
+      document.removeEventListener('keydown', onKeyDown, true)
+      document.removeEventListener('focusin', onFocusIn, true)
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
   }, [])
 
   /**
