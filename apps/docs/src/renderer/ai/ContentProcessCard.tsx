@@ -197,11 +197,11 @@ export function ContentProcessCard({
                 {labels.cancel}
               </button>
               {hasSelection && (
-                <button type="button" className="ai-queue-discard" onClick={onProcessSelection}>
+                <button type="button" className="ai-queue-discard" disabled={busy} onClick={onProcessSelection}>
                   {labels.processSelection}
                 </button>
               )}
-              <button type="button" className="ai-queue-send" onClick={onProcessWhole}>
+              <button type="button" className="ai-queue-send" disabled={busy} onClick={onProcessWhole}>
                 {labels.processWhole}
               </button>
             </>,
@@ -226,7 +226,7 @@ export function ContentProcessCard({
               <button type="button" className="ai-queue-discard" onClick={onDismiss}>
                 {labels.close}
               </button>
-              <button type="button" className="ai-queue-send" onClick={onRetry}>
+              <button type="button" className="ai-queue-send" disabled={busy} onClick={onRetry}>
                 {labels.retry}
               </button>
             </>,
@@ -241,7 +241,7 @@ export function ContentProcessCard({
               <button type="button" className="ai-queue-discard" onClick={onDismiss}>
                 {labels.close}
               </button>
-              <button type="button" className="ai-queue-send" onClick={onRetry}>
+              <button type="button" className="ai-queue-send" disabled={busy} onClick={onRetry}>
                 {labels.retry}
               </button>
             </>,
@@ -347,7 +347,7 @@ export function ContentProcessCard({
           <div className="ai-queue-hint">{labels.applied(task.appliedCount ?? 0)}</div>
           {foot(
             <>
-              <button type="button" className="ai-queue-discard" onClick={onUndo}>
+              <button type="button" className="ai-queue-discard" disabled={busy} onClick={onUndo}>
                 {labels.undo}
               </button>
               <button type="button" className="ai-queue-send" onClick={onDismiss}>

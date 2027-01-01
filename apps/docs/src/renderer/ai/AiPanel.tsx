@@ -1541,7 +1541,15 @@ export function AiPanel({
     options: ContentProcessOptions,
   ): void => {
     const editorNow = editorRef.current
-    if (!editorNow || editorNow.isDestroyed || !editorNow.isEditable || contentRunningRef.current) {
+    const loopNow = loopRef.current
+    if (
+      !editorNow ||
+      editorNow.isDestroyed ||
+      !editorNow.isEditable ||
+      contentRunningRef.current ||
+      loopNow?.busy ||
+      pendingSendRef.current
+    ) {
       return
     }
     const labels = contentProcessLabels(lang)
@@ -1606,7 +1614,8 @@ export function AiPanel({
       !editorNow ||
       !task.scope ||
       !task.result ||
-      !editorNow.isEditable
+      !editorNow.isEditable ||
+      busy
     ) {
       return
     }
@@ -1640,7 +1649,7 @@ export function AiPanel({
   const undoContentTask = (): void => {
     const task = contentTaskRef.current
     const editorNow = editorRef.current
-    if (!task?.snapshot || !editorNow) return
+    if (!task?.snapshot || !editorNow || busy) return
     editorNow
       .chain()
       .setMeta(TABLE_TRAILING_SKIP, true)
