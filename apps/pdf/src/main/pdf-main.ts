@@ -32,6 +32,10 @@ import { generateImageTool, documentMediaRoots } from '@easyoffice/ai-search'
 import { PDF_CHANNELS, PDF_READ_CHUNK_BYTES } from '../shared/ipc'
 import { printJobOptions, printOutcome } from '@easyoffice/electron-utils/print-job'
 import {
+  listSystemPrinterNames,
+  mergePrinterNames,
+} from '@easyoffice/electron-utils/system-printers'
+import {
   printFileViaCups,
   printPdfViaCups,
   printToPdfOptionsFor,
@@ -1257,8 +1261,14 @@ function registerPdfIpc(): void {
   )
 
   ipcMain.handle(PDF_CHANNELS.printers, async (e) => {
-    const printers = await e.sender.getPrintersAsync()
-    return printers.map((p) => ({ name: p.name, displayName: p.displayName || p.name }))
+    const [printers, systemNames] = await Promise.all([
+      e.sender.getPrintersAsync().catch(() => []),
+      listSystemPrinterNames(),
+    ])
+    return mergePrinterNames(
+      printers.map((p) => ({ name: p.name, displayName: p.displayName || p.name })),
+      systemNames,
+    )
   })
 
   ipcMain.handle(PDF_CHANNELS.print, async (e, job: unknown) => {

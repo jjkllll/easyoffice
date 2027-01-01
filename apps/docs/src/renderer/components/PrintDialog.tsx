@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
-import type { PrintDuplex, PrintPaper, PrinterInfo } from '../../shared/ipc'
+import type { PrintDuplex, PrinterInfo } from '../../shared/ipc'
 import { useI18n } from '../i18n/locale'
 import { blockIdAtSelection, initialPrintPageIndex, pageBlockIds } from '../print-page-of-selection'
 import { parsePrintRange } from '../print-range'
@@ -54,6 +54,7 @@ export function PrintDialog({
   const [customRange, setCustomRange] = useState('')
   const [printing, setPrinting] = useState(false)
   const [printers, setPrinters] = useState<PrinterInfo[]>([])
+  const [refreshingPrinters, setRefreshingPrinters] = useState(false)
   const [deviceName, setDeviceName] = useState(IS_MAC ? SYSTEM_DIALOG : DEFAULT_PRINTER)
   const [copies, setCopies] = useState(1)
   const [collate, setCollate] = useState(true)
@@ -87,18 +88,32 @@ export function PrintDialog({
     return () => window.clearInterval(timer)
   }, [editor])
 
-  useEffect(() => {
-    let alive = true
-    window.desktop
-      .listPrinters()
-      .then((list) => {
-        if (alive) setPrinters(list)
-      })
-      .catch(() => undefined)
-    return () => {
-      alive = false
+  const refreshPrinters = useCallback(async () => {
+    setRefreshingPrinters(true)
+    try {
+      setPrinters(await window.desktop.listPrinters())
+    } catch {
+      // keep the last usable list if the OS printer service is momentarily unavailable
+    } finally {
+      setRefreshingPrinters(false)
     }
   }, [])
+
+  useEffect(() => {
+    void refreshPrinters()
+    // Windows can install a queue while this dialog is open; re-read the OS
+    // list whenever the window regains focus or the user opens the picker.
+    const onFocus = () => void refreshPrinters()
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refreshPrinters()
+    }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [refreshPrinters])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -233,6 +248,7 @@ export function PrintDialog({
               <select
                 className="print-select"
                 value={deviceName}
+                onFocus={() => void refreshPrinters()}
                 onChange={(e) => setDeviceName(e.target.value)}
               >
                 <option value={DEFAULT_PRINTER}>{t('appPrintDefaultPrinter')}</option>
@@ -243,6 +259,17 @@ export function PrintDialog({
                 ))}
                 <option value={SYSTEM_DIALOG}>{t('appPrintSystemDialog')}</option>
               </select>
+              <button
+                type="button"
+                className="print-refresh"
+                aria-label="刷新打印机"
+                title="刷新打印机"
+                disabled={refreshingPrinters}
+                onClick={() => void refreshPrinters()}
+                style={{ marginLeft: 6, padding: '2px 6px', cursor: 'pointer' }}
+              >
+                ↻
+              </button>
               <label className="print-field">
                 <span>{t('appPrintCopies')}</span>
                 <input

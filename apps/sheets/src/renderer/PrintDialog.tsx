@@ -134,14 +134,20 @@ export function PrintDialog({
 
   useEffect(() => {
     let alive = true
-    host
-      .listPrinters()
-      .then((list) => {
-        if (alive) setPrinters(list)
-      })
-      .catch(() => undefined)
+    const load = () => {
+      host
+        .listPrinters()
+        .then((list) => {
+          if (alive) setPrinters(list)
+        })
+        .catch(() => undefined)
+    }
+    load()
+    // a queue installed while the dialog is open must appear without closing it
+    window.addEventListener('focus', load)
     return () => {
       alive = false
+      window.removeEventListener('focus', load)
     }
   }, [host])
 
@@ -273,7 +279,11 @@ export function PrintDialog({
           <div className="print-settings dialog-grid">
             <label className="dialog-span">
               {t('dlgPrintPrinter')}
-              <select value={deviceName} onChange={(event) => setDeviceName(event.target.value)}>
+              <select
+                value={deviceName}
+                onFocus={() => void host.listPrinters().then(setPrinters).catch(() => undefined)}
+                onChange={(event) => setDeviceName(event.target.value)}
+              >
                 <option value={DEFAULT_PRINTER}>{t('dlgPrintDefaultPrinter')}</option>
                 {printers.map((printer) => (
                   <option key={printer.name} value={printer.name}>

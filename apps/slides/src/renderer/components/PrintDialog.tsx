@@ -202,14 +202,19 @@ export function PrintDialog({
 
   useEffect(() => {
     let alive = true
-    window.slidesApi
-      .listPrinters()
-      .then((list) => {
-        if (alive) setPrinters(list)
-      })
-      .catch(() => undefined)
+    const load = () => {
+      window.slidesApi
+        .listPrinters()
+        .then((list) => {
+          if (alive) setPrinters(list)
+        })
+        .catch(() => undefined)
+    }
+    load()
+    window.addEventListener('focus', load)
     return () => {
       alive = false
+      window.removeEventListener('focus', load)
     }
   }, [])
 
@@ -579,6 +584,12 @@ export function PrintDialog({
               <select
                 className="print-select"
                 value={printDevice}
+                onFocus={() =>
+                  void window.slidesApi
+                    .listPrinters()
+                    .then(setPrinters)
+                    .catch(() => undefined)
+                }
                 onChange={(e) => {
                   const device = e.target.value
                   setPrintDevice(device)

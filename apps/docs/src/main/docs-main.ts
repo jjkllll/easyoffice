@@ -86,6 +86,10 @@ import {
 } from '@easyoffice/electron-utils'
 import { isOpenableLinkSource } from '@easyoffice/electron-utils/program-files'
 import {
+  listSystemPrinterNames,
+  mergePrinterNames,
+} from '@easyoffice/electron-utils/system-printers'
+import {
   configureMetricsCache,
   familyAliases,
   familyVerticalMetrics,
@@ -10147,8 +10151,14 @@ export function registerDocsIpc(): void {
       : {}
 
   ipcMain.handle('docs:printers', async (event) => {
-    const printers = await event.sender.getPrintersAsync()
-    return printers.map((p) => ({ name: p.name, displayName: p.displayName || p.name }))
+    const [printers, systemNames] = await Promise.all([
+      event.sender.getPrintersAsync().catch(() => []),
+      listSystemPrinterNames(),
+    ])
+    return mergePrinterNames(
+      printers.map((p) => ({ name: p.name, displayName: p.displayName || p.name })),
+      systemNames,
+    )
   })
 
   ipcMain.handle('docs:print', async (event, scale?: number, job?: unknown, paper?: unknown) => {

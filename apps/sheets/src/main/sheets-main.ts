@@ -86,6 +86,10 @@ import {
   sharedPathGrants,
 } from '@easyoffice/electron-utils'
 import { createMainProcessProxyDispatcher } from '@easyoffice/electron-utils/main-proxy'
+import {
+  listSystemPrinterNames,
+  mergePrinterNames,
+} from '@easyoffice/electron-utils/system-printers'
 import { fetchRemoteTable } from '@easyoffice/electron-utils/remote-table'
 import { createI18n, getUiLang, type Lang, normalizeLang, setUiLang } from '@easyoffice/i18n'
 import { ProjectStore } from '@easyoffice/project-store'
@@ -4136,13 +4140,17 @@ export function registerSheetsIpc(): void {
 
   ipcMain.handle(IPC_CHANNELS.listPrinters, async (event) => {
     sessionFor(event)
-    const printers = await event.sender.getPrintersAsync()
-    return printers.map((printer) =>
-      printerInfoSchema.parse({
+    const [printers, systemNames] = await Promise.all([
+      event.sender.getPrintersAsync().catch(() => []),
+      listSystemPrinterNames(),
+    ])
+    return mergePrinterNames(
+      printers.map((printer) => ({
         name: printer.name,
         displayName: printer.displayName || printer.name,
-      }),
-    )
+      })),
+      systemNames,
+    ).map((printer) => printerInfoSchema.parse(printer))
   })
 
   ipcMain.handle(IPC_CHANNELS.exportCsv, async (event, input: unknown) => {

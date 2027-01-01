@@ -34,6 +34,10 @@ import { isSlidesScreenRecordingSource } from './display-media-gate'
 import { exportSlidesPdf } from './pdf-export'
 import { printSlidesHtml } from './print-window'
 import { loadPrintHtml } from '@easyoffice/electron-utils/print-window'
+import {
+  listSystemPrinterNames,
+  mergePrinterNames,
+} from '@easyoffice/electron-utils/system-printers'
 import { printOutcome, printJobOptions } from '@easyoffice/electron-utils/print-job'
 import { printPdfViaCups, printToPdfOptionsFor } from '@easyoffice/electron-utils/print-cups'
 import { queryPrinterOptions, DRIVER_OPTION_NAMES } from '@easyoffice/electron-utils/printer-options'
@@ -7762,8 +7766,14 @@ export function registerSlidesIpc(): void {
   })
 
   ipcMain.handle('slides:printers', async (e) => {
-    const printers = await e.sender.getPrintersAsync()
-    return printers.map((p) => ({ name: p.name, displayName: p.displayName || p.name }))
+    const [printers, systemNames] = await Promise.all([
+      e.sender.getPrintersAsync().catch(() => []),
+      listSystemPrinterNames(),
+    ])
+    return mergePrinterNames(
+      printers.map((p) => ({ name: p.name, displayName: p.displayName || p.name })),
+      systemNames,
+    )
   })
 
   ipcMain.handle(
