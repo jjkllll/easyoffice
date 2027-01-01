@@ -72,6 +72,13 @@ describe('content process intent routing', () => {
 
   it('leaves ordinary questions to conversation and asks for scope when it is unclear', () => {
     expect(parseContentProcessIntent('帮我看看这份试卷怎么样', { hasSelection: true })).toBeNull()
+    expect(parseContentProcessIntent('这道题的答案是什么', { hasSelection: false })).toBeNull()
+    expect(parseContentProcessIntent('去掉答案的字体颜色', { hasSelection: true })).toBeNull()
+    expect(parseContentProcessIntent('这道题的答案是什么', { hasSelection: true })).toEqual({
+      action: 'extract-answers',
+      scope: 'selection',
+      options: { removeAnswers: false, removeAnalysis: false },
+    })
     expect(parseContentProcessIntent('填写答案', { hasSelection: false })).toEqual({
       action: 'fill-answers',
       scope: null,

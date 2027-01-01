@@ -112,8 +112,11 @@ const FILL_RE =
   /(?:填写|填入|填上|补全|补上|填好|填空|作答).{0,14}(?:答案|空白|空格|空缺|题目|试卷|试题)|(?:给|在|为|把).{0,14}(?:答案|空白|空格|空缺).{0,12}(?:填|补|写)|(?:填|补).{0,10}(?:答案|空白|空格|空缺)/
 const FILL_EN_RE = /\bfill\b/i
 const EXTRACT_RE =
-  /(?:提取|获取|找出|列出|给出|整理|告诉我|给我|查看|查一下|找一下|求|做一下|解答).{0,18}(?:答案|解答|题目|试卷|试题)|(?:答案|解答).{0,12}(?:是什么|是多少|有哪些|提取|给我|发我|整理|写出来)|(?:答案|解答).{0,8}(?:提取|获取|找出来)/
+  /(?:提取|获取|找出|列出|给出|整理|告诉我|给我|查看|查一下|找一下|求|做一下|解答).{0,18}(?:答案|解答|题目|试卷|试题)|(?:答案|解答).{0,12}(?:提取|给我|发我|整理|写出来)|(?:答案|解答).{0,8}(?:提取|获取|找出来)/
 const EXTRACT_EN_RE = /\b(?:extract|get|find|solve|answer)\b/i
+const EXTRACT_QUESTION_RE = /(?:答案|解答).{0,12}(?:是什么|是多少|有哪些)/
+const FORMAT_ONLY_RE =
+  /(?:格式|字体|字号|颜色|加粗|粗体|斜体|下划线|对齐|居中|缩进|行距|段距|样式|排版)|\b(?:format|font|color|align|style|bold|italic|underline)\b/i
 const WHOLE_RE =
   /整份|整张|整篇|全文|全篇|整个文档|整个试卷|所有题目|全部题目|所有题|全部题|整卷|全卷|这张试卷|这份试卷|整份卷子/
 const WHOLE_EN_RE = /\b(?:whole|entire|full|all)\b.*\b(?:document|paper|exam|test)\b|\b(?:this|the)\s+(?:exam|paper|test)\b/i
@@ -129,12 +132,18 @@ export function parseContentProcessIntent(
 ): ContentProcessPlan | null {
   const input = text.trim()
   if (!input) return null
+  if (FORMAT_ONLY_RE.test(input)) return null
   const isRemove =
     REMOVE_RE.test(input) ||
     (REMOVE_EN_RE.test(input) && /\b(?:answers?|solutions?|explanations?)\b/i.test(input))
   const isFill =
     FILL_RE.test(input) || (FILL_EN_RE.test(input) && /\b(?:answers?|blanks?)\b/i.test(input))
-  const isExtract = EXTRACT_RE.test(input) || (EXTRACT_EN_RE.test(input) && /\banswers?\b/i.test(input))
+  const whole = WHOLE_RE.test(input) || WHOLE_EN_RE.test(input)
+  const examContext = whole || context.hasSelection || EXAM_RE.test(input)
+  const isExtract =
+    EXTRACT_RE.test(input) ||
+    (EXTRACT_QUESTION_RE.test(input) && examContext) ||
+    (EXTRACT_EN_RE.test(input) && /\banswers?\b/i.test(input))
   const action: ContentProcessAction | null = isRemove
     ? 'remove-answers'
     : isFill
@@ -143,7 +152,6 @@ export function parseContentProcessIntent(
         ? 'extract-answers'
         : null
   if (!action) return null
-  const whole = WHOLE_RE.test(input) || WHOLE_EN_RE.test(input)
   const scope: ContentProcessScopeKind | null = whole
     ? 'document'
     : context.hasSelection

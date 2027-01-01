@@ -171,3 +171,115 @@ test('Docs content processing calls one minimal fill request with no chat histor
     await closeAndSaveVideo(launched, 'docs-content-fill')
   }
 })
+
+test('Docs content processing extracts answers into a panel without changing the document', async () => {
+  test.setTimeout(120_000)
+  const { launched, editor } = await launchForContent()
+  try {
+    await launched.app.evaluate(({ ipcMain }) => {
+      const g = globalThis as unknown as { __contentAiRequests: unknown[] }
+      g.__contentAiRequests = []
+      ipcMain.removeHandler('ai:stream')
+      ipcMain.handle('ai:stream', (event, request: { requestId: string }) => {
+        g.__contentAiRequests.push(request)
+        const send = (chunk: Record<string, unknown>) => {
+          if (!event.sender.isDestroyed()) {
+            event.sender.send('ai:stream-chunk', { requestId: request.requestId, ...chunk })
+          }
+        }
+        setTimeout(() => {
+          send({ type: 'delta', text: '{"answers":[{"number":"1","answer":"Beijing","source":"existing"}],"warnings":[]}' })
+          send({ type: 'done' })
+        }, 20)
+      })
+    })
+    await setParagraphs(editor, ['1. 中国的首都是？ A. 上海 B. 北京', '答案：B'])
+    const before = await docText(editor)
+    const composer = editor.locator('.ai-input-box textarea')
+    await composer.fill('Extract answers from the whole document')
+    await composer.press('Enter')
+    const card = editor.locator('.ai-content-process')
+    await expect(card).toHaveAttribute('data-status', 'review', { timeout: 30_000 })
+    await expect(card).toContainText('Beijing')
+    await expect(card).toContainText('Extract answers')
+    const after = await docText(editor)
+    expect(after).toBe(before)
+    const requests = await launched.app.evaluate(() => {
+      const g = globalThis as unknown as {
+        __contentAiRequests: Array<{ system: string; messages: Array<{ text: string }>; tools: unknown[] }>
+      }
+      return g.__contentAiRequests
+    })
+    expect(requests).toHaveLength(1)
+    expect(requests[0]!.tools).toEqual([])
+    expect(requests[0]!.system).toContain('identify the answer')
+    expect(requests[0]!.messages).toHaveLength(1)
+    await expect(editor.locator('.ai-chat .ai-msg-user')).toHaveCount(0)
+    await card.locator('.ai-queue-discard').click()
+    await expect(card).toHaveCount(0)
+  } finally {
+    await closeAndSaveVideo(launched, 'docs-content-extract')
+  }
+})
+
+test('Docs content processing respects the selected range when removing answers', async () => {
+  test.setTimeout(120_000)
+  const { launched, editor } = await launchForContent()
+  try {
+    await launched.app.evaluate(({ ipcMain }) => {
+      const g = globalThis as unknown as { __contentAiRequests: unknown[] }
+      g.__contentAiRequests = []
+      ipcMain.removeHandler('ai:stream')
+      ipcMain.handle('ai:stream', (event, request: { requestId: string }) => {
+        g.__contentAiRequests.push(request)
+        const send = (chunk: Record<string, unknown>) => {
+          if (!event.sender.isDestroyed()) {
+            event.sender.send('ai:stream-chunk', { requestId: request.requestId, ...chunk })
+          }
+        }
+        setTimeout(() => {
+          send({ type: 'delta', text: '{}' })
+          send({ type: 'done' })
+        }, 20)
+      })
+    })
+    await setParagraphs(editor, ['1. 题目一', '答案：A', '2. 题目二', '答案：B'])
+    await editor.evaluate(() => {
+      const w = window as unknown as {
+        __aidocs?: {
+          editor?: {
+            state: { doc: { forEach: (fn: (node: { nodeSize: number }, offset: number, index: number) => void) => void } }
+            commands: { setTextSelection: (value: { from: number; to: number }) => void }
+          }
+        }
+      }
+      const ed = w.__aidocs?.editor
+      if (!ed) return
+      let from = 0
+      let to = 0
+      ed.state.doc.forEach((node, offset, index) => {
+        if (index === 0) from = offset + 1
+        if (index === 1) to = offset + node.nodeSize - 1
+      })
+      ed.commands.setTextSelection({ from, to })
+    })
+    const composer = editor.locator('.ai-input-box textarea')
+    await composer.fill('Remove answers from the selected content')
+    await composer.press('Enter')
+    const card = editor.locator('.ai-content-process')
+    await expect(card).toHaveAttribute('data-status', 'review')
+    await expect(card).toContainText('答案：A')
+    await expect(card).not.toContainText('答案：B')
+    const calls = await launched.app.evaluate(() => (globalThis as unknown as { __contentAiRequests: unknown[] }).__contentAiRequests.length)
+    expect(calls).toBe(0)
+    await card.locator('.ai-queue-send').click()
+    await expect(card).toHaveAttribute('data-status', 'applied')
+    const text = await docText(editor)
+    expect(text).not.toContain('答案：A')
+    expect(text).toContain('答案：B')
+    expect(text).toContain('1. 题目一')
+    expect(text).toContain('2. 题目二')
+  } finally {
+    await closeAndSaveVideo(launched, 'docs-content-selection')
+  }
+})
