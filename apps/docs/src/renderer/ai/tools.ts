@@ -22,6 +22,7 @@ import { t } from '../i18n/locale'
 import { MIND_MAP_LIMITS, MIND_MAP_TOOL, parseMindMapTree } from '@easyoffice/agent-core/mind-map'
 import { COMMANDS } from '../../shared/commands'
 import type { PrintJobRequest, PrintOutcome } from '../print-job'
+import { normalizePrintToolInput, type PrintContext } from '../print-intent'
 import { executeOps, opNames } from './ops'
 import { insertAttachmentText } from './attachment-insert'
 import { replaceAllInDoc, type ReplaceRequest } from './text-replace'
@@ -129,13 +130,18 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'print_document',
     description:
-      'Print the document without a dialog; reports what happened. pages "all" (default) or "1-3"; copies 1..99; duplex simplex|longEdge|shortEdge; printer name (omit = system default). If no printer is available the OS print dialog opens — say so; never claim it printed.',
+      'Print the document without a dialog; reports what happened. pages "all" (default), a numeric list/range ("1-3,5" / [2,4]) or a natural page phrase ("第一页", "第2、4页", "前3页", "最后2页", "当前页", "奇数页"); copies 1..99; duplex simplex|longEdge|shortEdge; collate defaults true; printer name (omit = system default). Use the user\'s page selection literally; never turn "第2、4页两张" into an invented page. If no printer is available the OS print dialog opens — say so; never claim it printed.',
     inputSchema: {
       type: 'object',
       properties: {
-        pages: { type: 'string', description: '"all" or a range like "1-3,5"' },
+        pages: {
+          type: 'string',
+          description:
+            '"all", a numeric list/range like "1-3,5" (or even "2,4"), or a natural page phrase like "第一页", "第2、4页", "前3页", "最后2页", "当前页"',
+        },
         copies: { type: 'integer' },
         duplex: { type: 'string', enum: ['simplex', 'longEdge', 'shortEdge'] },
+        collate: { type: 'boolean', description: 'collate copies (default true)' },
         printer: { type: 'string' },
         systemDialog: { type: 'boolean', description: 'hand over to the OS print dialog' },
       },
@@ -1911,6 +1917,7 @@ export function executeTool(
   runCommand?: (id: string, payload?: string) => void,
   printDocument?: (request: PrintJobRequest) => Promise<PrintOutcome>,
   getAttachments?: () => readonly AttachmentMeta[],
+  printContext?: PrintContext,
 ): ToolExecution | Promise<ToolExecution> {
   const scope = frozen && frozen.doc === editor.state.doc ? frozen.scope : null
   const staleSummary = staleSummaryOf(call)
@@ -1938,7 +1945,7 @@ export function executeTool(
   // insert_image maintains the baseline itself right at its synchronous write.
   if (call.name === 'print_document') {
     if (!printDocument) return fail('打印', '当前界面没有接上打印通道')
-    return runPrintTool(call.input ?? {}, printDocument)
+    return runPrintTool(call.input ?? {}, printDocument, printContext ?? {})
   }
   if (
     call.name === 'web_search' ||
@@ -2078,21 +2085,24 @@ async function writeDocument(
 async function runPrintTool(
   input: Record<string, unknown>,
   print: (request: PrintJobRequest) => Promise<PrintOutcome>,
+  context: PrintContext = {},
 ): Promise<ToolExecution> {
-  const outcome = await print({
-    pages: typeof input.pages === 'string' ? input.pages : 'all',
-    copies: Number(input.copies ?? 1),
-    duplex:
-      input.duplex === 'longEdge'
-        ? 'longEdge'
-        : input.duplex === 'shortEdge'
-          ? 'shortEdge'
-          : 'simplex',
-    printer: typeof input.printer === 'string' ? input.printer : undefined,
-    systemDialog: input.systemDialog === true,
-  })
+  const normalized = normalizePrintToolInput(input, context)
+  if (normalized.kind !== 'request') {
+    return fail('打印', normalized.kind === 'clarify' ? normalized.question : normalized.error)
+  }
+  let outcome: PrintOutcome
+  try {
+    outcome = await print(normalized.request)
+  } catch (err) {
+    return fail('打印', err instanceof Error ? err.message : String(err))
+  }
   if (outcome.status === 'printed') {
-    return { output: '已提交打印，任务已进入打印队列。', mutated: false, summary: '打印' }
+    return {
+      output: `已提交打印：${normalized.explanation}。`,
+      mutated: false,
+      summary: '打印',
+    }
   }
   if (outcome.status === 'cancelled') {
     return { output: '打印已取消（在系统对话框中取消）。', mutated: false, summary: '打印取消' }

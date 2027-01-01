@@ -61,6 +61,8 @@ import {
 import type { AiPageSetupAccess } from './page-setup'
 import type { AiNotesAccess } from './note-ops'
 import { createDocsSkill } from './docs-skill'
+import type { PrintContext } from '../print-intent'
+import type { PrintJobRequest, PrintOutcome } from '../print-job'
 import {
   createPromptState,
   resetPacks,
@@ -344,6 +346,10 @@ interface AiPanelProps {
   activeReviewIndex?: number
   onRevisionSelect?: (rev: RevisionRange) => void
   onRevisionRange?: (action: 'accept' | 'reject', rev: RevisionRange) => void
+  /** the same headless print pipeline the File menu/print dialog uses */
+  printDocument?: (request: PrintJobRequest) => Promise<PrintOutcome>
+  /** page count/current page for natural-language print ranges */
+  printContext?: () => PrintContext
 }
 
 const EMPTY_REVIEW: ReviewEntry[] = []
@@ -421,6 +427,8 @@ export function AiPanel({
   onTrackChangesToggle,
   revisionCount = 0,
   onRevisions,
+  printDocument,
+  printContext,
   reviewEntries = EMPTY_REVIEW,
   onOpenMacroEditor,
   activeReviewIndex = -1,
@@ -433,6 +441,10 @@ export function AiPanel({
   useEffect(() => {
     runCommandRef.current = onRunCommand
   }, [onRunCommand])
+  const printDocumentRef = useRef(printDocument)
+  printDocumentRef.current = printDocument
+  const printContextRef = useRef(printContext)
+  printContextRef.current = printContext
   // Panel chrome follows the UI language; message text follows its own content (dir=auto below)
   const isRtl = lang === 'ar' || lang === 'he'
   const [input, setInput] = useState('')
@@ -977,6 +989,13 @@ export function AiPanel({
       },
       editor: () => editorRef.current,
       extras: () => docExtrasRef.current,
+      print: (request) => {
+        const run = printDocumentRef.current
+        return run
+          ? run(request)
+          : Promise.resolve({ status: 'error', error: '当前界面没有接上打印通道' })
+      },
+      printContext: () => printContextRef.current?.() ?? {},
     })
   }
   /** whether this send is a plain text command eligible for the zero-LLM pre-route */
@@ -1028,8 +1047,8 @@ export function AiPanel({
         () => mediaAnalysisAvailable(settingsRef.current, gskLoggedInRef.current),
         // the ribbon's dispatcher, so run_command reaches every menu/ribbon action
         () => runCommandRef.current ?? undefined,
-        // the headless print job (not wired in the panel yet)
-        undefined,
+        // the headless print job, same pipeline as the File menu
+        () => printDocumentRef.current,
         // the attachment list the image tools index into (availableAttachments merges sent + live)
         availableAttachments,
         // the local decision line leaves with the decide tool when this run's
@@ -1038,6 +1057,7 @@ export function AiPanel({
           settingsRef.current.localLlm?.decision?.enabled === true &&
           !decisionUnavailableRef.current,
         promptStateRef.current,
+        () => printContextRef.current?.() ?? {},
       ),
       createFilesSkill(availableAttachments),
       createSkillsSkill(),

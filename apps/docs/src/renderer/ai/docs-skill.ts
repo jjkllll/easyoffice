@@ -31,6 +31,7 @@ import {
 import { planDocsContext } from './context-plan'
 import type { AiDocWriter } from './doc-writer'
 import type { PrintJobRequest, PrintOutcome } from '../print-job'
+import type { PrintContext } from '../print-intent'
 import type { AiPageSetupAccess } from './page-setup'
 import {
   AGENT_TOOLS,
@@ -84,6 +85,8 @@ export function createDocsSkill(
   decisionEnabled?: () => boolean,
   /** per-panel prompt routing state; omitted callers/tests use the shared default */
   promptState?: PromptState,
+  /** page count/current page for natural-language print ranges */
+  getPrintContext?: () => PrintContext,
 ): AgentSkill {
   const prompt = promptState ?? DEFAULT_PROMPT_STATE
   // Selection frozen per run: tools act on the range the prompt described,
@@ -301,6 +304,7 @@ export function createDocsSkill(
         getRunCommand?.(),
         getPrint?.(),
         getAttachments,
+        getPrintContext?.(),
       )
       const observeContextNeed = <T extends { output: string; isError?: boolean; mutated?: boolean }>(execution: T): T => {
         if (execution.mutated && !execution.isError) runMutated = true

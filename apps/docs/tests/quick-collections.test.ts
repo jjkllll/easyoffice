@@ -284,4 +284,25 @@ describe('Docs collection quick commands', () => {
     expect(result?.execution.handled).toBeFalsy()
     expect(result?.execution.output).toContain('没有修改任何内容')
   })
+
+  it('executes natural-language print quickly with pages and copies', async () => {
+    const editor = createEditor()
+    let printed: unknown
+    const tool = createDecideSkill({
+      ...deps(editor),
+      print: async (request) => {
+        printed = request
+        return { status: 'printed' as const }
+      },
+      printContext: () => ({ pageCount: 4, currentPage: 1 }),
+    })
+    const result = await tool.executeQuickAsync('打印2，4页两张')
+    expect(result?.execution.handled).toBe(true)
+    expect(result?.execution.silent).toBe(false)
+    expect(result?.execution.output).toContain('已提交打印')
+    expect(printed).toMatchObject({ pages: [2, 4], copies: 2, duplex: 'simplex' })
+    const first = await tool.executeQuickAsync('把第一页打印')
+    expect(first?.execution.handled).toBe(true)
+    expect(printed).toMatchObject({ pages: [1], copies: 1 })
+  })
 })

@@ -84,7 +84,7 @@ describe('print_document', () => {
       print,
     )
     expect(print).toHaveBeenCalledWith(
-      expect.objectContaining({ copies: 2, duplex: 'longEdge', pages: '1-2' }),
+      expect.objectContaining({ copies: 2, duplex: 'longEdge', pages: [1, 2] }),
     )
     expect(result.output).toContain('已提交打印')
   })
@@ -110,6 +110,33 @@ describe('print_document', () => {
     )
     expect(result.output).toContain('没有可用的打印机')
     expect(result.isError).toBeFalsy()
+  })
+
+  it('normalizes natural-language print pages before calling the host', async () => {
+    const editor = createEditor(['text'])
+    const print = vi.fn(async () => ({ status: 'printed' as const }))
+    const result = await executeTool(
+      editor,
+      { id: 'p3', name: 'print_document', input: { pages: '第2、4页两张' } },
+      NUM_IDS,
+      undefined,
+      undefined,
+      null,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      print,
+      undefined,
+      { pageCount: 5, currentPage: 1 },
+    )
+    expect(print).toHaveBeenCalledWith(
+      expect.objectContaining({ pages: [2, 4], copies: 2, duplex: 'simplex' }),
+    )
+    expect(result.output).toContain('第2、4页')
   })
 })
 

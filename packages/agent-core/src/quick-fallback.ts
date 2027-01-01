@@ -28,6 +28,10 @@ export interface QuickRouteCandidate {
 
 /** Tool shape accepted by the shared editor pre-route orchestration. */
 export type QuickIntentTool = DecisionSkillTool & {
+  /** async deterministic commands with external effects (e.g. printing) */
+  executeQuickAsync?: (
+    intent: string,
+  ) => Promise<{ execution: DecisionSkillExecution } | null> | { execution: DecisionSkillExecution } | null
   executeQuickIntent?: (
     intent: string,
     beforeExecute?: () => void,
@@ -444,6 +448,15 @@ export async function preRouteEditorTurn(
   if (!tool) return { result: null, decisionUnavailable: false }
   const shadow = input.shadow === true
   if (input.quickAllowed && !shadow && tool.executeQuickIntent) {
+    if (tool.executeQuickAsync) {
+      const asyncQuick = await tool.executeQuickAsync(input.intent)
+      if (asyncQuick?.execution.handled) {
+        return {
+          result: preRouteResultFrom(asyncQuick.execution),
+          decisionUnavailable: false,
+        }
+      }
+    }
     let snapshotBefore: unknown
     const quick = await tool.executeQuickIntent(input.intent, () => {
       snapshotBefore = input.captureSnapshot?.()

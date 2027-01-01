@@ -12551,6 +12551,11 @@ export function App() {
                 if (!isProtected && !trackChangesForced) handleRevision(action, 'all')
               }}
               reviewEntries={allReviewEntries}
+              printDocument={printDocument}
+              printContext={() => ({
+                pageCount: pageInfo.total,
+                currentPage: pageInfo.current,
+              })}
               activeReviewIndex={activeAllReviewIndex}
               onRevisionSelect={showRevision}
               onRevisionRange={(action, rev) => {

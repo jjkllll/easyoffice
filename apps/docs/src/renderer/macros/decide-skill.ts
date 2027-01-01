@@ -12,6 +12,8 @@ import {
 } from './skill-params'
 import { matchDocsQuickCommands, type QuickDocsCommand } from './quick-command'
 import type { AiDocExtras } from '../ai/tools'
+import { parsePrintIntent, type PrintContext } from '../print-intent'
+import type { PrintJobRequest, PrintOutcome } from '../print-job'
 
 /**
  * The `decide` tool: present only while the local decision model is enabled.
@@ -48,6 +50,10 @@ export interface DecideDeps {
   routeTimeoutMs?: number
   editor(): Editor
   extras?: () => AiDocExtras | undefined
+  /** headless print host (same pipeline as the print dialog) */
+  print?: (request: PrintJobRequest) => Promise<PrintOutcome>
+  /** page count/current page for natural-language print ranges */
+  printContext?: () => PrintContext
 }
 
 export interface DecideExecution {
@@ -65,6 +71,10 @@ export interface DecideExecution {
 /** Match + execution for a zero-model Docs quick command. */
 export interface QuickIntentResult {
   command: QuickDocsCommand
+  execution: DecideExecution
+}
+
+export interface QuickAsyncIntentResult {
   execution: DecideExecution
 }
 
@@ -414,6 +424,7 @@ export function createDecideSkill(deps: DecideDeps): {
   inputSchema: Record<string, unknown>
   executeTool: (call: AgentToolCall) => Promise<DecideExecution & { summary: string }>
   executeIntent: (intent: string, routed?: DecideRouteResult) => Promise<DecideExecution>
+  executeQuickAsync: (intent: string) => Promise<QuickAsyncIntentResult | null>
   executeQuickIntent: (intent: string, beforeExecute?: () => void) => QuickIntentResult | null
 } {
   return {
@@ -427,6 +438,84 @@ export function createDecideSkill(deps: DecideDeps): {
         intent: { type: 'string', description: '用户的原始要求，逐字照抄，不要改写' },
       },
       required: ['intent'],
+    },
+    executeQuickAsync: async (intent) => {
+      if (!deps.print) return null
+      const parsed = parsePrintIntent(intent.trim(), deps.printContext?.() ?? {})
+      if (!parsed) return null
+      if (parsed.kind === 'clarify') {
+        return {
+          execution: {
+            output: parsed.question,
+            summary: '打印需要确认',
+            handled: true,
+            silent: false,
+          },
+        }
+      }
+      if (parsed.kind === 'error') {
+        return {
+          execution: {
+            output: parsed.error,
+            summary: '打印',
+            isError: true,
+            handled: true,
+            silent: false,
+          },
+        }
+      }
+      try {
+        const outcome = await deps.print(parsed.request)
+        if (outcome.status === 'printed') {
+          return {
+            execution: {
+              output: `已提交打印：${parsed.explanation}。`,
+              summary: '打印',
+              handled: true,
+              silent: false,
+            },
+          }
+        }
+        if (outcome.status === 'cancelled') {
+          return {
+            execution: {
+              output: '打印已取消（在系统对话框中取消）。',
+              summary: '打印取消',
+              handled: true,
+              silent: false,
+            },
+          }
+        }
+        if (outcome.status === 'no-printer') {
+          return {
+            execution: {
+              output: '没有可用的打印机：已打开打印对话框，请选择打印机、导出 PDF 或取消。',
+              summary: '无打印机，已打开对话框',
+              handled: true,
+              silent: false,
+            },
+          }
+        }
+        return {
+          execution: {
+            output: `打印失败：${outcome.error}`,
+            summary: '打印',
+            isError: true,
+            handled: true,
+            silent: false,
+          },
+        }
+      } catch (err) {
+        return {
+          execution: {
+            output: `打印失败：${err instanceof Error ? err.message : String(err)}`,
+            summary: '打印',
+            isError: true,
+            handled: true,
+            silent: false,
+          },
+        }
+      }
     },
     executeQuickIntent: (intent, beforeExecute) => {
       const text = intent.trim()
