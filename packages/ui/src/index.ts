@@ -1,6 +1,8 @@
 export { shortFileError } from './file-error'
 export { FileTabMenu, fileTabLabel, type FileMenuItem } from './file-tab-menu'
 export { AiPanelSideButton } from './AiPanelSideButton'
+export { AiMemoryControls, type AiMemoryControlsProps } from './AiMemoryControls'
+export { useAiMemory, type UseAiMemoryOptions } from './use-ai-memory'
 export { AiComposer } from './AiComposer'
 export type { AiComposerVoice } from './AiComposer'
 export { AI_VOICE_LABELS, type AiVoiceLabels } from './strings-ai-voice'

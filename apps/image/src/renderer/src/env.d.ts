@@ -74,6 +74,7 @@ declare global {
       pathForFile: (file: File) => string
       onOpenPath: (listener: (path: string) => void) => () => void
       getAiSettings: () => Promise<unknown>
+      kbEmbedMemory?: (texts: string[], kind: 'query' | 'doc') => Promise<number[][] | null>
       setAiSettings: (settings: unknown) => Promise<void>
       onAiSettingsChanged: (handler: () => void) => () => void
       openAiModelSettings: () => Promise<void>

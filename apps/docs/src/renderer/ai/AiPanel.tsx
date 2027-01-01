@@ -12,6 +12,7 @@ import {
   addTokenUsage,
   type AiTokenUsageView,
   useChatRunQueue,
+  AiMemoryControls,
 } from '@easyoffice/ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { aiRevisionAuthor } from './revision-author'
@@ -72,6 +73,7 @@ import {
   type PromptState,
 } from './prompt-packs'
 import {
+  clearStoredTaskMemory,
   clearStoredTaskState,
   readStoredTaskState,
   rebindTaskMemory,
@@ -79,7 +81,12 @@ import {
   rememberTaskState,
   shouldRecallTaskMemory,
 } from './task-memory'
-import { formatRequestMetrics, rebindRequestMetrics, recordRequestMetrics } from './request-metrics'
+import {
+  clearStoredRequestMetrics,
+  formatRequestMetrics,
+  rebindRequestMetrics,
+  recordRequestMetrics,
+} from './request-metrics'
 import '@easyoffice/ui/macro-bar.css'
 import { candidateSkills, isLocalEndpointFailure } from '@easyoffice/local-models'
 import { MacroBar } from '../macros/MacroBar'
@@ -156,6 +163,7 @@ import sendStop from '../assets/send-stop.png'
 import { IconNewChat, IconSidebarCollapse } from '../components/icons'
 
 const jsonByDoc = new WeakMap<object, RedactableNode>()
+const SEMANTIC_MEMORY_KEY = 'easyoffice.docs.semanticMemory'
 
 interface ContentTaskState {
   id: number
@@ -779,6 +787,15 @@ export function AiPanel({
   /** tokens billed across the panel's session (the composer chip) */
   const [sessionUsage, setSessionUsage] = useState<AiTokenUsageView | undefined>(undefined)
   const [lastRequestMetrics, setLastRequestMetrics] = useState<AgentRequestMetrics | null>(null)
+  const [semanticMemory, setSemanticMemory] = useState(() => {
+    try {
+      return window.localStorage.getItem(SEMANTIC_MEMORY_KEY) !== 'off'
+    } catch {
+      return true
+    }
+  })
+  const semanticMemoryRef = useRef(semanticMemory)
+  semanticMemoryRef.current = semanticMemory
   const filePathRef = useRef(filePath)
   filePathRef.current = filePath
   /** stable local scope before the first save; records move to the real path afterwards */
@@ -1164,6 +1181,7 @@ export function AiPanel({
             taskMemoryScope(),
             instruction,
             async (texts, kind) => {
+              if (!semanticMemoryRef.current) return []
               const embed = window.desktop?.kbEmbedMemory
               if (typeof embed !== 'function') return []
               const vectors = await embed([...texts], kind)
@@ -1702,6 +1720,31 @@ export function AiPanel({
     startContentTask(task.action, task.scopeKind, task.options)
   }
 
+  const toggleSemanticMemory = (): void => {
+    setSemanticMemory((previous) => {
+      const next = !previous
+      try {
+        window.localStorage.setItem(SEMANTIC_MEMORY_KEY, next ? 'on' : 'off')
+      } catch {
+        // preference is best-effort
+      }
+      return next
+    })
+  }
+
+  const clearTaskMemory = (): void => {
+    const scope = taskMemoryScope()
+    loopRef.current?.restoreTaskState(null)
+    setLastRequestMetrics(null)
+    try {
+      clearStoredTaskState(window.localStorage, scope)
+      clearStoredTaskMemory(window.localStorage, scope)
+      clearStoredRequestMetrics(window.localStorage, scope)
+    } catch {
+      // local task records are best-effort
+    }
+  }
+
 
   const runWith = (
     instruction: string,
@@ -2130,6 +2173,12 @@ export function AiPanel({
           {t('aiPanelTitle')}
         </span>
         <div className="ai-panel-header-actions">
+          <AiMemoryControls
+            lang={lang}
+            semanticMemory={semanticMemory}
+            onToggleSemanticMemory={toggleSemanticMemory}
+            onClearMemory={clearTaskMemory}
+          />
           <AiPanelSideButton
             lang={lang}
             onMove={(side) => window.desktop.setAiPanelPrefs({ side })}

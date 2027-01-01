@@ -1338,6 +1338,8 @@ export interface PdfApi {
    *  clicks produce no DOM event here) — dismiss open popovers */
   onChromePressed(handler: () => void): () => void
   getAiSettings(): Promise<AiSettings>
+  /** optional task-memory semantic embedding (null when no embedding model is ready) */
+  kbEmbedMemory?(texts: string[], kind: 'query' | 'doc'): Promise<number[][] | null>
   /** one recorded take through the configured engine (composer microphone) */
   voiceTranscribe(audio: VoiceTranscribeAudio): Promise<VoiceTranscribeResult>
   voiceStreamStart(settings?: AiSettings): Promise<VoiceStreamStartResult>

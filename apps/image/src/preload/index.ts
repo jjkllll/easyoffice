@@ -211,6 +211,8 @@ contextBridge.exposeInMainWorld('imageApi', {
   skillText: (name: string): Promise<string> => ipcRenderer.invoke('ai:skill-text', name),
   gskStatus: (): Promise<{ loggedIn?: boolean } | null> => ipcRenderer.invoke('ai:gsk-status'),
   getAiPanelPrefs: (): Promise<unknown> => ipcRenderer.invoke('app:get-ai-panel-prefs'),
+  kbEmbedMemory: (texts: string[], kind: 'query' | 'doc') =>
+    ipcRenderer.invoke('kb:embed-memory', { texts, kind }),
   setAiPanelPrefs: (patch: Record<string, unknown>): Promise<unknown> =>
     ipcRenderer.invoke('app:set-ai-panel-prefs', patch),
   onAiPanelPrefsChanged: (handler: (prefs: unknown) => void) => {

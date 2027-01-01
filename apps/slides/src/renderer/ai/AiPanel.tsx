@@ -1,6 +1,7 @@
 import {
   aiPanelWidthAtPointer,
   AiPanelSideButton,
+  AiMemoryControls,
   AiModelPicker,
   type AiModelPickerBridge,
   AiSkillChips,
@@ -16,6 +17,7 @@ import {
   preRouteQuickAllowed,
   withAttachedSkills,
   withDecideTool,
+  formatRequestMetrics,
   IPC_STREAM_SILENCE_TIMEOUT_MS,
   type AgentImage,
   type AgentToolCall,
@@ -112,6 +114,7 @@ import {
   AiUsageChip,
   Markdown,
   addTokenUsage,
+  useAiMemory,
   useAiPanelPrefs,
   useChatRunQueue,
   type AiScopeQuoteData,
@@ -469,6 +472,8 @@ export function AiPanel({
   const chatOpenRef = useRef(open)
   /** Current chat's projectId/chatId, set after resolve succeeds */
   const chatRefIds = useRef<{ projectId: string; chatId: string } | null>(null)
+  const memoryFallbackRef = useRef<string | null>(null)
+  if (!memoryFallbackRef.current) memoryFallbackRef.current = `unsaved-${Date.now()}`
 
   // The loop instance survives across renders; closures read refs for the latest state
   const slidesRef = useRef(slides)
@@ -796,6 +801,17 @@ export function AiPanel({
   }
 
   const loopRef = useRef<AgentLoop | null>(null)
+  const memory = useAiMemory({
+    appKey: 'slides',
+    scope: () => currentFilePath ?? memoryFallbackRef.current,
+    embed: () => {
+      const embed = window.slidesApi?.kbEmbedMemory
+      if (typeof embed !== 'function') return null
+      return async (texts, kind) => (await embed([...texts], kind)) ?? []
+    },
+    resetLoopState: () => loopRef.current?.restoreTaskState(null),
+    latestTaskState: () => loopRef.current?.currentTaskState ?? null,
+  })
   if (!loopRef.current) {
     // Send one LLM request, aggregating streaming deltas into complete text. Shared by in-tool per-page/planning.
     // - On timeout/user stop (signal abort) call aiStreamCancel to cancel the main-process stream, leaving no orphan requests.
@@ -1454,6 +1470,10 @@ export function AiPanel({
           settingsRef.current?.localLlm?.decision?.enabled === true &&
           !decisionUnavailableRef.current,
       ),
+      taskStateContext: true,
+      includeTaskState: (instruction, state) =>
+        state.status === 'partial' || memory.shouldRecallTaskMemory(instruction),
+      recallContext: memory.recallContext,
       preRoute: async (instruction, signal, captureSnapshot) => {
         decisionUnavailableRef.current = false
         // Both gates are cleared right after loop.run returns; snapshot them
@@ -1483,6 +1503,8 @@ export function AiPanel({
         return outcome.result
       },
       events: {
+        onTaskState: (state) => memory.onTaskState(state),
+        onRequestMetrics: (metrics) => memory.onRequestMetrics(metrics),
         onText: (text) => {
           streamedTextRef.current = text
           patchLastAssistant({ text })
@@ -2396,6 +2418,12 @@ export function AiPanel({
           {t('aiPanelTitle')}
         </span>
         <div className="ai-panel-header-actions">
+          <AiMemoryControls
+            lang={lang}
+            semanticMemory={memory.semanticMemory}
+            onToggleSemanticMemory={memory.toggleSemanticMemory}
+            onClearMemory={memory.clearMemory}
+          />
           <AiPanelSideButton
             lang={lang}
             onMove={(side) => window.slidesApi.setAiPanelPrefs({ side })}
@@ -2774,7 +2802,15 @@ export function AiPanel({
             />
             <div className="ai-input-footer">
               <AiModelPicker bridge={MODEL_BRIDGE} lang={lang} />
-              {sessionUsage && <AiUsageChip usage={sessionUsage} session lang={lang} />}
+              <span
+                title={
+                  memory.lastRequestMetrics
+                    ? formatRequestMetrics(memory.lastRequestMetrics)
+                    : undefined
+                }
+              >
+                {sessionUsage && <AiUsageChip usage={sessionUsage} session lang={lang} />}
+              </span>
               <AiSkillsMenu
                 lang={lang}
                 listSkills={listSkillsForMenu}

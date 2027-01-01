@@ -68,6 +68,16 @@ export function clearStoredTaskState(storage: TaskStateStorage, filePath?: strin
   }
 }
 
+/** Explicit privacy action: removes the latest task state and stored task receipts for this scope. */
+export function clearStoredTaskMemory(storage: TaskStateStorage, filePath?: string | null): void {
+  try {
+    storage.removeItem(storageKey(DOCS_TASK_STATE_KEY_PREFIX, filePath))
+    storage.removeItem(storageKey(DOCS_TASK_MEMORY_KEY_PREFIX, filePath))
+  } catch {
+    // ignore
+  }
+}
+
 /**
  * Move an unsaved document's local task records when its first save yields a
  * real file path. Newer latest-state wins; task-memory receipts are merged so

@@ -1,6 +1,7 @@
 import {
   aiPanelWidthAtPointer,
   AiPanelSideButton,
+  AiMemoryControls,
   AiModelPicker,
   type AiModelPickerBridge,
 } from '@easyoffice/ui'
@@ -20,6 +21,7 @@ import {
   withAttachedSkills,
   withDecideTool,
   resetDecisionRouteState,
+  formatRequestMetrics,
 } from '@easyoffice/agent-core'
 import { candidateSkills } from '@easyoffice/local-models'
 import { imageGenerationAvailable, type AiSettings } from '@easyoffice/ai-provider/browser'
@@ -34,6 +36,7 @@ import {
   AiTypingIndicator,
   AiUsageChip,
   addTokenUsage,
+  useAiMemory,
   useChatRunQueue,
   useVoiceSettings,
   type AiScopeQuoteData,
@@ -158,6 +161,8 @@ export function AiPanel({
 
   // ── Chat-history persistence (r142): same shared store Docs/Sheets use ──
   const chatIdsRef = useRef<{ projectId: string; chatId: string } | null>(null)
+  const memoryFallbackRef = useRef<string | null>(null)
+  if (!memoryFallbackRef.current) memoryFallbackRef.current = `unsaved-${Date.now()}`
   /** current turn's streamed text; completed turns collect into runTextsRef */
   const segTextRef = useRef('')
   /** whole-run accumulation: one stored assistant message per run (consecutive
@@ -422,6 +427,17 @@ export function AiPanel({
       },
     })
   }
+  const memory = useAiMemory({
+    appKey: 'pdf',
+    scope: () => filePath || memoryFallbackRef.current,
+    embed: () => {
+      const embed = window.pdfApi?.kbEmbedMemory
+      if (typeof embed !== 'function') return null
+      return async (texts, kind) => (await embed([...texts], kind)) ?? []
+    },
+    resetLoopState: () => loopRef.current?.restoreTaskState(null),
+    latestTaskState: () => loopRef.current?.currentTaskState ?? null,
+  })
   if (!loopRef.current) {
     const deps: PdfAiDeps = {
       doc: () => apiRef.current.doc(),
@@ -506,6 +522,10 @@ export function AiPanel({
     loopRef.current = new AgentLoop({
       transport,
       skill: loopSkill,
+      taskStateContext: true,
+      includeTaskState: (instruction, state) =>
+        state.status === 'partial' || memory.shouldRecallTaskMemory(instruction),
+      recallContext: memory.recallContext,
       preRoute: async (instruction, signal, captureSnapshot) => {
         decisionUnavailableRef.current = false
         const decision = settingsRef.current?.localLlm?.decision
@@ -529,6 +549,8 @@ export function AiPanel({
       },
       systemSuffix: () => aiLangDirective(langRef.current),
       events: {
+        onTaskState: (state) => memory.onTaskState(state),
+        onRequestMetrics: (metrics) => memory.onRequestMetrics(metrics),
         onText: (text) => {
           setPhase('replying')
           segTextRef.current = text
@@ -616,6 +638,8 @@ export function AiPanel({
         },
       },
     })
+    const stored = memory.readStoredTaskState()
+    if (stored) loopRef.current.restoreTaskState(stored)
   }
 
   useEffect(() => {
@@ -868,6 +892,12 @@ export function AiPanel({
           EasyOffice
         </span>
         <div className="ai-panel-header-actions">
+          <AiMemoryControls
+            lang={lang}
+            semanticMemory={memory.semanticMemory}
+            onToggleSemanticMemory={memory.toggleSemanticMemory}
+            onClearMemory={memory.clearMemory}
+          />
           <AiPanelSideButton
             lang={lang}
             onMove={(side) => window.pdfApi.setAiPanelPrefs({ side })}
@@ -1125,7 +1155,15 @@ export function AiPanel({
           footerStart={
             <>
               <AiModelPicker bridge={MODEL_BRIDGE} lang={lang} />
-              {sessionUsage && <AiUsageChip usage={sessionUsage} session lang={lang} />}
+              <span
+                title={
+                  memory.lastRequestMetrics
+                    ? formatRequestMetrics(memory.lastRequestMetrics)
+                    : undefined
+                }
+              >
+                {sessionUsage && <AiUsageChip usage={sessionUsage} session lang={lang} />}
+              </span>
               <AiSkillsMenu
                 lang={lang}
                 listSkills={listSkillsForMenu}

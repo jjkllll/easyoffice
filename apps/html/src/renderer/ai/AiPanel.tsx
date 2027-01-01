@@ -1,6 +1,7 @@
 import {
   aiPanelWidthAtPointer,
   AiPanelSideButton,
+  AiMemoryControls,
   AiModelPicker,
   type AiModelPickerBridge,
   AiSkillChips,
@@ -24,6 +25,7 @@ import {
   withAttachedSkills,
   withDecideTool,
   resetDecisionRouteState,
+  formatRequestMetrics,
 } from '@easyoffice/agent-core'
 import type { AgentImage } from '@easyoffice/agent-core'
 import type { AiSettings } from '@easyoffice/ai-provider'
@@ -42,6 +44,7 @@ import {
   addTokenUsage,
   createFileNav,
   Markdown,
+  useAiMemory,
   useChatRunQueue,
   useVoiceSettings,
   type AiScopeQuoteData,
@@ -591,6 +594,8 @@ export function AiPanel({
   /** tokens billed across the panel's session (the composer chip) */
   const [sessionUsage, setSessionUsage] = useState<AiTokenUsageView | undefined>(undefined)
   const chatIdsRef = useRef<{ projectId: string; chatId: string } | null>(null)
+  const memoryFallbackRef = useRef<string | null>(null)
+  if (!memoryFallbackRef.current) memoryFallbackRef.current = `unsaved-${Date.now()}`
   /** messages sent before resolveChat returned, flushed once the chat id is known */
   const pendingPersistRef = useRef<
     Array<{
@@ -772,6 +777,17 @@ export function AiPanel({
       deps: depsRef.current,
     })
   }
+  const memory = useAiMemory({
+    appKey: 'html',
+    scope: () => filePathRef.current ?? memoryFallbackRef.current,
+    embed: () => {
+      const embed = window.htmlApi?.kbEmbedMemory
+      if (typeof embed !== 'function') return null
+      return async (texts, kind) => (await embed([...texts], kind)) ?? []
+    },
+    resetLoopState: () => loopRef.current?.restoreTaskState(null),
+    latestTaskState: () => loopRef.current?.currentTaskState ?? null,
+  })
   if (!loopRef.current) {
     const htmlSkill = createDocumentSkill(
       {
@@ -823,6 +839,10 @@ export function AiPanel({
           settingsRef.current?.localLlm?.decision?.enabled === true &&
           !decisionUnavailableRef.current,
       ),
+      taskStateContext: true,
+      includeTaskState: (instruction, state) =>
+        state.status === 'partial' || memory.shouldRecallTaskMemory(instruction),
+      recallContext: memory.recallContext,
       captureSnapshot: () => depsRef.current.getSnapshot(),
       preRoute: async (instruction, signal, captureSnapshot) => {
         decisionUnavailableRef.current = false
@@ -846,6 +866,8 @@ export function AiPanel({
       },
       systemSuffix: () => aiLangDirective(langRef.current),
       events: {
+        onTaskState: (state) => memory.onTaskState(state),
+        onRequestMetrics: (metrics) => memory.onRequestMetrics(metrics),
         onText: (text) => patchLast({ text }),
         onToolStart: (call) => {
           // Live "running" chip: replaced in place by onToolExecuted
@@ -1359,6 +1381,12 @@ export function AiPanel({
           EasyOffice
         </span>
         <div className="ai-panel-header-actions">
+          <AiMemoryControls
+            lang={lang}
+            semanticMemory={memory.semanticMemory}
+            onToggleSemanticMemory={memory.toggleSemanticMemory}
+            onClearMemory={memory.clearMemory}
+          />
           <AiPanelSideButton
             lang={lang}
             onMove={(side) => window.htmlApi.setAiPanelPrefs({ side })}
@@ -1824,7 +1852,15 @@ export function AiPanel({
           footerStart={
             <>
               <AiModelPicker bridge={MODEL_BRIDGE} lang={lang} />
-              {sessionUsage && <AiUsageChip usage={sessionUsage} session lang={lang} />}
+              <span
+                title={
+                  memory.lastRequestMetrics
+                    ? formatRequestMetrics(memory.lastRequestMetrics)
+                    : undefined
+                }
+              >
+                {sessionUsage && <AiUsageChip usage={sessionUsage} session lang={lang} />}
+              </span>
               <AiSkillsMenu
                 lang={lang}
                 listSkills={listSkillsForMenu}

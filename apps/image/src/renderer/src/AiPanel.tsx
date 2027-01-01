@@ -6,6 +6,7 @@ import {
   AI_QUEUE_LABELS,
   AI_VOICE_LABELS,
   AiComposer,
+  AiMemoryControls,
   AiModelPicker,
   AiPanelSideButton,
   AiQueueStrip,
@@ -19,6 +20,7 @@ import {
   loadAiPanelWidth,
   Markdown,
   saveAiPanelWidth,
+  useAiMemory,
   useChatRunQueue,
   useVoiceSettings,
   type AiModelPickerBridge,
@@ -40,6 +42,7 @@ import {
   resetDecisionRouteState,
   withAttachedSkills,
   withDecideTool,
+  formatRequestMetrics,
 } from '@easyoffice/agent-core'
 import { candidateSkills } from '@easyoffice/local-models'
 import type { AiSettings } from '@easyoffice/ai-provider'
@@ -178,6 +181,8 @@ export function ImageAiPanel({
   const runToolsRef = useRef<ToolActivity[]>([])
   const runUsageRef = useRef<AiTokenUsageView | undefined>(undefined)
   const chatIdsRef = useRef<{ projectId: string; chatId: string } | null>(null)
+  const memoryFallbackRef = useRef<string | null>(null)
+  if (!memoryFallbackRef.current) memoryFallbackRef.current = `unsaved-${Date.now()}`
 
   const chatStore = () => window.projectApi
 
@@ -321,6 +326,17 @@ export function ImageAiPanel({
       host: hostRef.current,
     })
   }
+  const memory = useAiMemory({
+    appKey: 'image',
+    scope: () => filePath || memoryFallbackRef.current,
+    embed: () => {
+      const embed = window.imageApi?.kbEmbedMemory
+      if (typeof embed !== 'function') return null
+      return async (texts, kind) => (await embed([...texts], kind)) ?? []
+    },
+    resetLoopState: () => loopRef.current?.restoreTaskState(null),
+    latestTaskState: () => loopRef.current?.currentTaskState ?? null,
+  })
   if (!loopRef.current) {
     const imageSkill = createImageSkill({
       describeDocument: () => hostRef.current.describeDocument(),
@@ -368,6 +384,10 @@ export function ImageAiPanel({
     loopRef.current = new AgentLoop({
       transport,
       skill: loopSkill,
+      taskStateContext: true,
+      includeTaskState: (instruction, state) =>
+        state.status === 'partial' || memory.shouldRecallTaskMemory(instruction),
+      recallContext: memory.recallContext,
       preRoute: async (instruction, signal, captureSnapshot) => {
         decisionUnavailableRef.current = false
         const decision = settingsRef.current?.localLlm?.decision
@@ -390,6 +410,8 @@ export function ImageAiPanel({
         return outcome.result
       },
       events: {
+        onTaskState: (state) => memory.onTaskState(state),
+        onRequestMetrics: (metrics) => memory.onRequestMetrics(metrics),
         onText: (text) => {
           segTextRef.current = text
           patchLast({ text })
@@ -678,6 +700,12 @@ export function ImageAiPanel({
           EasyOffice
         </span>
         <div className="ai-panel-header-actions">
+          <AiMemoryControls
+            lang={LANG}
+            semanticMemory={memory.semanticMemory}
+            onToggleSemanticMemory={memory.toggleSemanticMemory}
+            onClearMemory={memory.clearMemory}
+          />
           <AiPanelSideButton
             lang={LANG}
             onMove={async (side) =>
@@ -935,7 +963,15 @@ export function ImageAiPanel({
                 </button>
               )}
               <AiModelPicker bridge={MODEL_BRIDGE} lang={LANG} />
-              {sessionUsage && <AiUsageChip usage={sessionUsage} session lang={LANG} />}
+              <span
+                title={
+                  memory.lastRequestMetrics
+                    ? formatRequestMetrics(memory.lastRequestMetrics)
+                    : undefined
+                }
+              >
+                {sessionUsage && <AiUsageChip usage={sessionUsage} session lang={LANG} />}
+              </span>
               <AiSkillsMenu
                 lang={LANG}
                 listSkills={listSkillsForMenu}

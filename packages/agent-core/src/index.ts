@@ -96,6 +96,10 @@ export type {
 } from './loop'
 export { createIpcTransport, IPC_STREAM_SILENCE_TIMEOUT_MS } from './electron-transport'
 export { escapePromptText } from './prompt-framing'
+export { createTaskMemory } from './task-memory'
+export type { TaskEmbeddingFn, TaskStateStorage } from './task-memory'
+export { createRequestMetrics, formatRequestMetrics } from './request-metrics'
+export type { RequestMetricsStorage, StoredRequestMetrics } from './request-metrics'
 export { streamText } from './stream-text'
 export type { StreamTextOptions, StreamTextOutcome } from './stream-text'
 export {

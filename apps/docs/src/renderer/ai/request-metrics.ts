@@ -71,6 +71,14 @@ export function rebindRequestMetrics(
   }
 }
 
+export function clearStoredRequestMetrics(storage: RequestMetricsStorage, filePath?: string | null): void {
+  try {
+    storage.removeItem?.(storageKey(filePath))
+  } catch {
+    // metrics are diagnostic only
+  }
+}
+
 export function formatRequestMetrics(metrics: AgentRequestMetrics): string {
   return (
     '≈' + metrics.requestTokensEstimate + ' tokens: system ' + metrics.systemTokens +

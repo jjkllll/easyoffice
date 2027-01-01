@@ -108,6 +108,8 @@ const api: HtmlApi = {
     return () => ipcRenderer.removeListener('app:chrome-pressed', listener)
   },
   getAiSettings: () => ipcRenderer.invoke(AI_CHANNELS.getSettings),
+  kbEmbedMemory: (texts: string[], kind: 'query' | 'doc') =>
+    ipcRenderer.invoke('kb:embed-memory', { texts, kind }),
   voiceTranscribe: (audio) => ipcRenderer.invoke(AI_CHANNELS.voiceTranscribe, audio),
   voiceStreamStart: (settings) => ipcRenderer.invoke(AI_CHANNELS.voiceStreamStart, settings),
   voiceStreamPush: (sessionId, pcm, sampleRate) =>

@@ -2360,6 +2360,8 @@ export interface SlidesApi {
   onAutoSaveDefaultChanged: (handler: (value: AutoSaveDefault) => void) => () => void
   /** AI panel text size + chat-input spellcheck (Settings → General in the shell) */
   getAiPanelPrefs: () => Promise<AiPanelPrefs>
+  /** optional task-memory semantic embedding (null when no embedding model is ready) */
+  kbEmbedMemory?(texts: string[], kind: 'query' | 'doc'): Promise<number[][] | null>
   setAiPanelPrefs(patch: Partial<AiPanelPrefs>): Promise<AiPanelPrefs>
   onAiPanelPrefsChanged: (handler: (prefs: AiPanelPrefs) => void) => () => void
   /** press on the shell chrome (tab strip is a sibling WebContentsView whose
