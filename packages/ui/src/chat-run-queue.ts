@@ -36,6 +36,8 @@ export interface ChatRunQueue<M> {
   update: (id: string, text: string) => void
   /** move a queued message to another position; out-of-range targets clamp to the ends */
   move: (id: string, toIndex: number) => void
+  /** run this message next: move it to the head, open the gate, and start it when idle */
+  sendNow: (id: string) => void
   remove: (id: string) => void
   clear: () => void
   /** close or open the gate; opening it starts the next message straight away if idle */
@@ -150,6 +152,17 @@ export function useChatRunQueue<M>(args: {
       const next = queuedRef.current.slice()
       next.splice(to, 0, ...next.splice(from, 1))
       setAll(next)
+    },
+    sendNow: (id) => {
+      const from = queuedRef.current.findIndex((m) => m.id === id)
+      if (from < 0) return
+      const next = queuedRef.current.slice()
+      const [item] = next.splice(from, 1)
+      next.unshift(item!)
+      setAll(next)
+      pausedRef.current = false
+      setPausedState(false)
+      tryPump()
     },
     remove: (id) => {
       setAll(queuedRef.current.filter((m) => m.id !== id))

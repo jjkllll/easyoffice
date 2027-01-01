@@ -68,7 +68,7 @@ describe('AiComposer voice auto-start', () => {
     vi.restoreAllMocks()
   })
 
-  function renderComposer(overrides: Record<string, unknown> = {}) {
+  function renderComposer(overrides: Record<string, unknown> = {}, busy = false) {
     const stream = {
       start: vi.fn(async () => ({ ok: true as const, sessionId: 's1' })),
       push: vi.fn(async () => ({ ok: true as const, text: '', endpoint: null })),
@@ -88,7 +88,7 @@ describe('AiComposer voice auto-start', () => {
       root.render(
         createElement(AiComposer, {
           value: '',
-          busy: false,
+          busy,
           placeholder: '',
           hintIdle: '',
           hintBusy: '',
@@ -107,6 +107,23 @@ describe('AiComposer voice auto-start', () => {
       textarea: host.querySelector('textarea') as HTMLTextAreaElement,
       mic: host.querySelector('.ai-voice-btn') as HTMLButtonElement,
     }
+  }
+
+  async function speakEndpoint(
+    stream: {
+      push: ReturnType<typeof vi.fn>
+    },
+    endpoint: string,
+  ) {
+    stream.push.mockImplementation(async () => ({ ok: true as const, text: '', endpoint }))
+    await act(async () => {
+      lastProcessor?.onaudioprocess?.({
+        inputBuffer: { getChannelData: () => new Float32Array(4000) },
+      })
+      await tick()
+      await tick()
+      await tick()
+    })
   }
 
   it('does not auto-start again after the user stopped the microphone', async () => {
@@ -308,5 +325,126 @@ describe('AiComposer voice auto-start', () => {
     })
     expect(voice.onText).not.toHaveBeenCalled()
     expect(stream.stop).toHaveBeenCalledWith('s1')
+  })
+
+  it('types into the composer when its caret is active, auto-sending only while idle', async () => {
+    const sendAfterText = vi.fn()
+    const { voice, stream, textarea, mic } = renderComposer({ autoStart: false, sendAfterText })
+    await act(async () => {
+      textarea.focus()
+      await tick()
+    })
+    await act(async () => {
+      // a real click moves DOM focus to the microphone button; the caret stays the textarea
+      mic.focus()
+      mic.click()
+      await tick()
+      await tick()
+      await tick()
+    })
+    await speakEndpoint(stream, 'hello')
+    expect(voice.onText).toHaveBeenCalledWith('hello')
+    expect(sendAfterText).toHaveBeenCalledWith('hello')
+  })
+
+  it('leaves speech in the composer draft instead of auto-sending while a run is busy', async () => {
+    const sendAfterText = vi.fn()
+    const { voice, stream, textarea, mic } = renderComposer(
+      { autoStart: false, sendAfterText },
+      true,
+    )
+    await act(async () => {
+      textarea.focus()
+      await tick()
+    })
+    await act(async () => {
+      mic.focus()
+      mic.click()
+      await tick()
+      await tick()
+      await tick()
+    })
+    await speakEndpoint(stream, 'queued by hand')
+    expect(voice.onText).toHaveBeenCalledWith('queued by hand')
+    expect(sendAfterText).not.toHaveBeenCalled()
+  })
+
+  it('inserts at the document caret even when the microphone button took DOM focus', async () => {
+    const doc = document.createElement('div')
+    doc.tabIndex = 0
+    document.body.append(doc)
+    const onDocumentText = vi.fn(() => true)
+    const onCommand = vi.fn()
+    const { voice, stream, mic } = renderComposer({
+      autoStart: false,
+      onDocumentText,
+      onCommand,
+    })
+    try {
+      await act(async () => {
+        doc.focus()
+        await tick()
+      })
+      await act(async () => {
+        mic.focus()
+        mic.click()
+        await tick()
+        await tick()
+        await tick()
+      })
+      await speakEndpoint(stream, 'into the document')
+      expect(onDocumentText).toHaveBeenCalledWith('into the document', doc)
+      expect(voice.onText).not.toHaveBeenCalled()
+      expect(onCommand).not.toHaveBeenCalled()
+    } finally {
+      doc.remove()
+    }
+  })
+
+  it('turns speech into a command when no caret or composer focus was confirmed', async () => {
+    const onDocumentText = vi.fn(() => true)
+    const onCommand = vi.fn()
+    const { voice, stream, mic } = renderComposer({
+      autoStart: false,
+      onDocumentText,
+      onCommand,
+    })
+    await act(async () => {
+      mic.click()
+      await tick()
+      await tick()
+      await tick()
+    })
+    await speakEndpoint(stream, 'make the title bigger')
+    expect(onCommand).toHaveBeenCalledWith('make the title bigger')
+    expect(onDocumentText).not.toHaveBeenCalled()
+    expect(voice.onText).not.toHaveBeenCalled()
+  })
+
+  it('falls back to a command when the remembered caret is not an editable document', async () => {
+    const plain = document.createElement('div')
+    plain.tabIndex = 0
+    document.body.append(plain)
+    const onDocumentText = vi.fn(() => false)
+    const onCommand = vi.fn()
+    const { stream, mic } = renderComposer({ autoStart: false, onDocumentText, onCommand })
+    try {
+      await act(async () => {
+        plain.focus()
+        await tick()
+      })
+      await act(async () => {
+        mic.focus()
+        mic.click()
+        await tick()
+        await tick()
+        await tick()
+      })
+      await speakEndpoint(stream, 'insert a table')
+      expect(onDocumentText).toHaveBeenCalledWith('insert a table', plain)
+      expect(onCommand).toHaveBeenCalledWith('insert a table')
+    } finally {
+      plain.remove()
+    }
   })
 })

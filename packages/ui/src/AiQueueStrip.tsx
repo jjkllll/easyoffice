@@ -36,6 +36,7 @@ export function AiQueueStrip({
   onTogglePause,
   onUpdate,
   onMove,
+  onSendNow,
   onRemove,
   onClear,
 }: {
@@ -47,6 +48,8 @@ export function AiQueueStrip({
   readonly onUpdate: (id: string, text: string) => void
   /** put a queued message at another position in the queue */
   readonly onMove?: (id: string, toIndex: number) => void
+  /** stop whatever is running and execute this message next (or start it when idle) */
+  readonly onSendNow?: (id: string) => void
   readonly onRemove: (id: string) => void
   readonly onClear: () => void
 }): React.JSX.Element | null {
@@ -212,6 +215,17 @@ export function AiQueueStrip({
                 )}
                 {editingId === item.id ? null : (
                   <>
+                    {onSendNow && (
+                      <button
+                        type="button"
+                        className="ai-queue-action"
+                        onClick={() => onSendNow(item.id)}
+                        data-tip={labels.sendNowTitle}
+                        aria-label={labels.sendNowTitle}
+                      >
+                        <IconPlay size={13} />
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="ai-queue-action"

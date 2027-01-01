@@ -145,12 +145,12 @@ export function ImageAiPanel({
   const runStartingRef = useRef(0)
   /** Incremented by Stop / a newer send; stale pre-run sends must not start or clear a newer lock. */
   const sendSeqRef = useRef(0)
-  const msgQueue = useChatRunQueue<void>({
+  const msgQueue = useChatRunQueue<{ keepDraft?: boolean }>({
     busy,
-    submit: (text) => {
+    submit: (text, meta) => {
       const loop = loopRef.current
       if (!loop || loop.busy || runStartingRef.current) return false
-      send(text)
+      send(text, false, meta.keepDraft === true)
       return true
     },
   })
@@ -470,7 +470,7 @@ export function ImageAiPanel({
     stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
   }
 
-  const send = (text: string, attachSkills = false): void => {
+  const send = (text: string, attachSkills = false, keepDraft = false): void => {
     const instruction = text.trim()
     const loop = loopRef.current
     if (!instruction || !loop || loop.busy || runStartingRef.current) return
@@ -493,7 +493,7 @@ export function ImageAiPanel({
       },
       { role: 'assistant', text: '', streaming: true },
     ])
-    setPrompt('')
+    if (!keepDraft) setPrompt('')
     setBusy(true)
     void (async () => {
       try {
@@ -554,10 +554,16 @@ export function ImageAiPanel({
     }
   }
 
+  /** stop the run in flight (if any) and start the chosen queued message next */
+  const sendQueuedNow = (id: string): void => {
+    stop()
+    msgQueue.sendNow(id)
+  }
+
   const enqueueDraft = (): void => {
     const text = prompt.trim()
     if (!text) return
-    msgQueue.enqueue(text, undefined)
+    msgQueue.enqueue(text, {})
     setPrompt('')
   }
 
@@ -857,6 +863,7 @@ export function ImageAiPanel({
               paused={msgQueue.paused}
               onTogglePause={msgQueue.togglePaused}
               onMove={msgQueue.move}
+              onSendNow={sendQueuedNow}
             />
           }
           onQueue={enqueueDraft}
@@ -872,6 +879,9 @@ export function ImageAiPanel({
                   transcribe: async (take) =>
                     (await window.imageApi?.voiceTranscribe?.(take)) as VoiceTranscribeResult,
                   onText: (text) => setPrompt((prev) => (prev ? `${prev} ${text}` : text)),
+                  onCommand: (text) => {
+                    msgQueue.enqueue(text, { keepDraft: true })
+                  },
                   ...(voiceSettings.engine === 'local' && voiceSettings.mode === 'streaming'
                     ? {
                         stream: {

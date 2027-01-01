@@ -269,6 +269,8 @@ export interface HtmlAiDeps {
   /** fired when a run with at least one mutation finishes (auto-save hook) */
   onRunDone(mutated: boolean): void
   clearHighlights(): void
+  /** insert dictated text at the source caret when the target is inside the source editor */
+  insertTextAt(target: Element, text: string): boolean
   /** [label](htmlnav://sid/N) citation clicked */
   navigateTo(sid: number): void
   /** the user confirmed a brief on the card; the app pins it into the next generated document */
@@ -327,12 +329,12 @@ export function AiPanel({
   const [prompt, setPrompt] = useState('')
   const [busy, setBusy] = useState(false)
   /** messages queued while a reply runs; the pump re-runs them through send on settle */
-  const msgQueue = useChatRunQueue<AttachmentMeta[]>({
+  const msgQueue = useChatRunQueue<{ attachments: AttachmentMeta[]; keepDraft?: boolean }>({
     busy,
-    submit: (text, atts) => {
+    submit: (text, meta) => {
       const loop = loopRef.current
       if (!loop || loop.busy || runStartingRef.current) return false
-      send(text, text, false, atts, undefined)
+      send(text, text, false, meta.attachments, undefined, false, meta.keepDraft === true)
       return true
     },
   })
@@ -1051,6 +1053,8 @@ export function AiPanel({
     scope?: AiScopeQuoteData,
     /** only the composer's own send takes the attached skills along */
     attachSkills = false,
+    /** a queued voice command must not wipe a draft the user is still editing */
+    keepDraft = false,
   ): boolean => {
     const instruction = text.trim()
     const loop = loopRef.current
@@ -1093,7 +1097,7 @@ export function AiPanel({
       },
       { role: 'assistant', text: '', streaming: true },
     ])
-    setPrompt('')
+    if (!keepDraft) setPrompt('')
     setBusy(true)
     // persist what the user saw — a restored transcript must not surface the
     // internal batch protocol text behind a queue submission
@@ -1205,7 +1209,7 @@ export function AiPanel({
     // the queued message owns the composer attachments; pump time passes them as an override
     const atts = attachmentsRef.current
     if (atts.length > 0) setAttachments([])
-    msgQueue.enqueue(text, atts)
+    msgQueue.enqueue(text, { attachments: atts })
     setPrompt('')
   }
 
@@ -1215,6 +1219,12 @@ export function AiPanel({
     const loop = loopRef.current
     if (loop?.busy) loop.cancel()
     else cancelPendingSend()
+  }
+
+  /** stop the run in flight (if any) and start the chosen queued message next */
+  const sendQueuedNow = (id: string): void => {
+    stop()
+    msgQueue.sendNow(id)
   }
 
   const retry = (): void => {
@@ -1751,6 +1761,7 @@ export function AiPanel({
               paused={msgQueue.paused}
               onTogglePause={msgQueue.togglePaused}
               onMove={msgQueue.move}
+              onSendNow={sendQueuedNow}
             />
           }
           onQueue={enqueueDraft}
@@ -1765,6 +1776,13 @@ export function AiPanel({
                   loopbackSuppression: voiceSettings.loopbackSuppression,
                   transcribe: (take) => window.htmlApi.voiceTranscribe(take),
                   onText: (text) => setPrompt((prev) => (prev ? `${prev} ${text}` : text)),
+                  onDocumentText: (text, target) => {
+                    if (!target) return false
+                    return depsRef.current.insertTextAt(target, text)
+                  },
+                  onCommand: (text) => {
+                    msgQueue.enqueue(text, { attachments: [], keepDraft: true })
+                  },
                   ...(voiceSettings.engine === 'local' && voiceSettings.mode === 'streaming'
                     ? {
                         stream: {

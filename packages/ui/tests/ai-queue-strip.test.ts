@@ -274,6 +274,33 @@ it('localizes the strip labels', () => {
   )
 })
 
+it('offers a run-now action per queued row only when the panel wires it', () => {
+  const onSendNow = vi.fn()
+  const items = [
+    { id: 'q1', text: 'first' },
+    { id: 'q2', text: 'second' },
+  ]
+  act(() =>
+    root.render(
+      createElement(AiQueueStrip, {
+        items,
+        labels,
+        onUpdate: () => {},
+        onRemove: () => {},
+        onClear: () => {},
+        onSendNow,
+      }),
+    ),
+  )
+  act(() => host.querySelector<HTMLButtonElement>('.ai-queue-toggle')!.click())
+  const rows = host.querySelectorAll<HTMLLIElement>('.ai-queue-item')
+  const runNow = rows[1]!.querySelector<HTMLButtonElement>('button')!
+  expect(runNow.getAttribute('aria-label')).toBe(labels.sendNowTitle)
+  expect(runNow.getAttribute('data-tip')).toBe(labels.sendNowTitle)
+  act(() => runNow.click())
+  expect(onSendNow).toHaveBeenCalledWith('q2')
+})
+
 /**
  * A cascade guard, asserted on the text because jsdom cannot see it: this
  * stylesheet used to write `.ai-queue-head`, `.ai-queue-hint` and

@@ -36,6 +36,10 @@ export interface AiComposerVoice {
   ) => Promise<{ ok: true; text: string } | { ok: false; code: string; error: string }>
   /** called with the recognised text once the engine answers */
   readonly onText: (text: string) => void
+  /** insert dictated text at the focused document/content caret; true when consumed */
+  readonly onDocumentText?: (text: string, focusTarget: Element | null) => boolean
+  /** submit/queue dictated text as a conversation command when no editor/composer caret is focused */
+  readonly onCommand?: (text: string) => void
   /**
    * Settings › "send each sentence automatically": present only while that
    * switch is on. Without it the transcript waits in the composer for Enter.
@@ -131,6 +135,7 @@ export function AiComposer({
   const ime = useImeEnterGuard()
   const { spellcheck } = useAiPanelPrefs()
   const recorder = useVoiceRecorder()
+  const boxRef = useRef<HTMLDivElement | null>(null)
   const [voiceBusy, setVoiceBusy] = useState(false)
   const [voiceError, setVoiceError] = useState<string | null>(null)
   /** live partial text while a streaming take is in flight */
@@ -160,6 +165,46 @@ export function AiComposer({
   const autoStartSuppressedRef = useRef(false)
   const voiceRef = useRef(voice)
   voiceRef.current = voice
+  const busyRef = useRef(busy)
+  busyRef.current = busy
+  /** last real caret target; clicks on microphone/action buttons do not steal it */
+  const lastCaretRef = useRef<Element | null>(null)
+
+  useEffect(() => {
+    const remember = (event: FocusEvent) => {
+      const target = event.target
+      if (!(target instanceof Element)) return
+      if (boxRef.current?.contains(target) && target.closest('button')) return
+      lastCaretRef.current = target
+    }
+    document.addEventListener('focusin', remember, true)
+    return () => document.removeEventListener('focusin', remember, true)
+  }, [])
+
+  /**
+   * Voice text follows the user's real focus:
+   *  - composer / its microphone controls -> composer draft (auto-send only while idle)
+   *  - document/content caret -> insert there (never turn dictation into a command)
+   *  - no confirmed caret -> conversation command, queued when another run is busy
+   */
+  const deliverVoiceText = (text: string): void => {
+    const current = voiceRef.current
+    if (!current || !text.trim()) return
+    const caret = lastCaretRef.current
+    const inComposer = !!caret && !!boxRef.current && boxRef.current.contains(caret)
+    if (inComposer) {
+      current.onText(text)
+      if (!busyRef.current) current.sendAfterText?.(text)
+      return
+    }
+    if (caret && current.onDocumentText?.(text, caret)) return
+    if (current.onCommand) {
+      current.onCommand(text)
+      return
+    }
+    current.onText(text)
+    if (!busyRef.current) current.sendAfterText?.(text)
+  }
 
   useEffect(() => {
     // turning the "start on focus" setting off clears an earlier explicit stop,
@@ -280,8 +325,7 @@ export function AiComposer({
         if (!update.endpoint) return
         setPartial('')
         committedRef.current = true
-        voiceRef.current?.onText(update.endpoint)
-        voiceRef.current?.sendAfterText?.(update.endpoint)
+        deliverVoiceText(update.endpoint)
         if (!voiceRef.current?.continuous) {
           // one sentence per activation unless continuous listening is on
           autoStartSuppressedRef.current = true
@@ -351,8 +395,7 @@ export function AiComposer({
             if (result.ok) {
               if (result.text) {
                 committedRef.current = true
-                voice.onText(result.text)
-                voice.sendAfterText?.(result.text)
+                deliverVoiceText(result.text)
               } else if (!spokeRef.current || !committedRef.current) {
                 // nothing usable came back: never leave the user guessing
                 setVoiceError(voice.labels.noSpeech)
@@ -405,9 +448,7 @@ export function AiComposer({
         if (result.ok) {
           const text = result.text.trim()
           if (text) {
-            voice.onText(text)
-            // only when the user turned sentence auto-send on
-            voice.sendAfterText?.(text)
+            deliverVoiceText(text)
           } else setVoiceError(voice.labels.failed)
         } else {
           // unconfigured gets the actionable hint; a broken runtime or a vendor
@@ -458,7 +499,7 @@ export function AiComposer({
   }, [value, ref])
 
   return (
-    <div className="ai-input-box">
+    <div className="ai-input-box" ref={boxRef}>
       {queueStrip}
       {header}
       <textarea

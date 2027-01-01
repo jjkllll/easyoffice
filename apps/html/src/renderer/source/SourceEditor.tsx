@@ -35,6 +35,8 @@ export interface SourceEditorHandle {
   revealRange(from: number, to: number, focus?: boolean): void
   /** the main selection in source offsets; null until the editor is mounted */
   getSelection(): (SourceRange & { empty: boolean }) | null
+  /** insert dictated text at the source caret when the remembered target is inside this editor */
+  insertTextAt(target: Element, text: string): boolean
   undo(): boolean
   redo(): boolean
   canUndo(): boolean
@@ -245,6 +247,18 @@ export const SourceEditor = forwardRef<SourceEditorHandle, Props>(function Sourc
         empty: sel.empty,
         text: view.state.sliceDoc(sel.from, sel.to),
       }
+    },
+    insertTextAt(target, text) {
+      const view = viewRef.current
+      if (!view || !text || !view.dom.contains(target)) return false
+      const sel = view.state.selection.main
+      view.dispatch({
+        changes: { from: sel.from, to: sel.to, insert: text },
+        selection: { anchor: sel.from + text.length },
+        userEvent: 'input.type',
+      })
+      view.focus()
+      return true
     },
     undo: () => (viewRef.current ? undo(viewRef.current) : false),
     redo: () => (viewRef.current ? redo(viewRef.current) : false),

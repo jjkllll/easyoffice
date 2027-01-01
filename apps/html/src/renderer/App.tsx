@@ -1645,6 +1645,7 @@ export default function App() {
       if (name) void doSave('save', name)
     },
     clearHighlights: () => editorRef.current?.clearHighlights(),
+    insertTextAt: (target, text) => editorRef.current?.insertTextAt(target, text) ?? false,
     onBriefConfirmed: (brief) => {
       briefRef.current = brief
     },

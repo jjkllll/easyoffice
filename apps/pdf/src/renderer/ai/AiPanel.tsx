@@ -141,12 +141,12 @@ export function AiPanel({
   attachedSkillsRef.current = attachedSkills
   const [busy, setBusy] = useState(false)
   /** messages queued while a reply runs; the pump re-runs them through send on settle */
-  const msgQueue = useChatRunQueue<void>({
+  const msgQueue = useChatRunQueue<{ keepDraft?: boolean }>({
     busy,
-    submit: (text) => {
+    submit: (text, meta) => {
       const loop = loopRef.current
       if (!loop || loop.busy) return false
-      send(text, null)
+      send(text, null, false, meta.keepDraft === true)
       return true
     },
   })
@@ -636,6 +636,8 @@ export function AiPanel({
     retryScope?: AiScopeQuoteData | null,
     /** only the composer's own send takes the attached skills along */
     attachSkills = false,
+    /** a queued voice command must not wipe a draft the user is still editing */
+    keepDraft = false,
   ): void => {
     const instruction = text.trim()
     const loop = loopRef.current
@@ -662,7 +664,7 @@ export function AiPanel({
       },
       { role: 'assistant', text: '', streaming: true },
     ])
-    setPrompt('')
+    if (!keepDraft) setPrompt('')
     setBusy(true)
     setPhase('thinking')
     runMutatedRef.current = false
@@ -714,6 +716,12 @@ export function AiPanel({
     }
   }
 
+  /** stop the run in flight (if any) and start the chosen queued message next */
+  const sendQueuedNow = (id: string): void => {
+    stop()
+    msgQueue.sendNow(id)
+  }
+
   /** the attached skills' full text in front of the request; a skill that vanished is skipped */
   const withSkillBodies = async (instruction: string, names: readonly string[]) => {
     if (names.length === 0) return instruction
@@ -743,7 +751,7 @@ export function AiPanel({
   const enqueueDraft = () => {
     const text = prompt.trim()
     if (!text) return
-    msgQueue.enqueue(text, undefined)
+    msgQueue.enqueue(text, {})
     setPrompt('')
   }
 
@@ -1017,6 +1025,7 @@ export function AiPanel({
               paused={msgQueue.paused}
               onTogglePause={msgQueue.togglePaused}
               onMove={msgQueue.move}
+              onSendNow={sendQueuedNow}
             />
           }
           onQueue={enqueueDraft}
@@ -1031,6 +1040,9 @@ export function AiPanel({
                   loopbackSuppression: voiceSettings.loopbackSuppression,
                   transcribe: (take) => window.pdfApi.voiceTranscribe(take),
                   onText: (text) => setPrompt((prev) => (prev ? `${prev} ${text}` : text)),
+                  onCommand: (text) => {
+                    msgQueue.enqueue(text, { keepDraft: true })
+                  },
                   ...(voiceSettings.engine === 'local' && voiceSettings.mode === 'streaming'
                     ? {
                         stream: {

@@ -2188,6 +2188,12 @@ export function AiPanel({
     }
   }
 
+  /** stop the run in flight (if any) and start the chosen queued message next */
+  const sendQueuedNow = (id: string): void => {
+    cancel()
+    msgQueue.sendNow(id)
+  }
+
   // Abort a QC pass still running when the panel unmounts (new file / panel remount by key)
   useEffect(() => () => qcAbortRef.current?.abort(), [])
 
@@ -2634,6 +2640,7 @@ export function AiPanel({
               paused={msgQueue.paused}
               onTogglePause={msgQueue.togglePaused}
               onMove={msgQueue.move}
+              onSendNow={sendQueuedNow}
             />
             <AiSkillChips lang={lang} names={attachedSkills} onRemove={toggleSkill} />
             {attachments.length > 0 && (

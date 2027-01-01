@@ -310,3 +310,50 @@ it('a Stop with nothing queued does not close the gate, and an emptied queue reo
   act(() => latest.clear())
   expect(latest.paused).toBe(false)
 })
+
+it('sendNow moves a queued message to the head and runs it first when the panel settles', () => {
+  const submitted: string[] = []
+  let busy = true
+  const submit = (text: string) => {
+    submitted.push(text)
+    return true
+  }
+  render({ busy, submit })
+  act(() => {
+    latest.enqueue('a', undefined)
+    latest.enqueue('b', undefined)
+    latest.enqueue('c', undefined)
+  })
+  act(() => latest.sendNow('q2'))
+  // still busy: the promoted message waits at the head without losing the others
+  expect(latest.queued.map((m) => m.text)).toEqual(['b', 'a', 'c'])
+  expect(submitted).toEqual([])
+  busy = false
+  render({ busy, submit })
+  expect(submitted).toEqual(['b'])
+  expect(latest.queued.map((m) => m.text)).toEqual(['a', 'c'])
+})
+
+it('sendNow on an idle paused queue reopens the gate and starts that message immediately', () => {
+  const submitted: string[] = []
+  render({
+    busy: false,
+    submit: (text) => {
+      submitted.push(text)
+      return true
+    },
+  })
+  act(() => latest.setPaused(true))
+  act(() => {
+    latest.enqueue('a', undefined)
+    latest.enqueue('b', undefined)
+  })
+  expect(latest.paused).toBe(true)
+  act(() => latest.sendNow('q2'))
+  expect(latest.paused).toBe(false)
+  expect(submitted).toEqual(['b'])
+  expect(latest.queued.map((m) => m.text)).toEqual(['a'])
+  // an unknown id is a no-op
+  act(() => latest.sendNow('nope'))
+  expect(submitted).toEqual(['b'])
+})

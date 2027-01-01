@@ -62,6 +62,7 @@ function deps() {
     onPrompt: () => {},
     onRunDone: () => {},
     clearHighlights: () => {},
+    insertTextAt: () => false,
     navigateTo: () => {},
     onBriefConfirmed: () => {},
     previewDraft: () => {},

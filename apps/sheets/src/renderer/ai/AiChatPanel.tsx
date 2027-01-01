@@ -430,6 +430,13 @@ export function AiChatPanel({
     onPromptChange('')
   }
 
+  /** stop the run in flight (if any) and start the chosen queued message next */
+  const sendQueuedNow = (id: string): void => {
+    msgQueue.hold()
+    onStop()
+    msgQueue.sendNow(id)
+  }
+
   const onDrop = (e: React.DragEvent): void => {
     e.preventDefault()
     e.stopPropagation()
@@ -732,6 +739,7 @@ export function AiChatPanel({
               paused={msgQueue.paused}
               onTogglePause={msgQueue.togglePaused}
               onMove={msgQueue.move}
+              onSendNow={sendQueuedNow}
             />
           }
           onQueue={enqueueDraft}
@@ -851,6 +859,9 @@ export function AiChatPanel({
                   loopbackSuppression: voiceSettings.loopbackSuppression,
                   transcribe: (take) => window.desktopApi.voiceTranscribe(take),
                   onText: (text) => onPromptChange(prompt ? `${prompt} ${text}` : text),
+                  onCommand: (text) => {
+                    msgQueue.enqueue(text, [])
+                  },
                   ...(voiceSettings.autoCommit
                     ? {
                         sendAfterText: (text: string) => {

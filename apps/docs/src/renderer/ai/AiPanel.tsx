@@ -455,12 +455,14 @@ export function AiPanel({
   const msgQueue = useChatRunQueue<{
     attachments: AttachmentMeta[]
     scope: AiScopeQuoteData | null
+    /** voice commands queue without consuming the composer draft the user is editing */
+    keepDraft?: boolean
   }>({
     busy,
     submit: (text, meta) => {
       const loop = loopRef.current
       if (!loop || loop.busy || pendingSendRef.current) return false
-      runWith(text, text, meta.attachments, meta.scope)
+      runWith(text, text, meta.attachments, meta.scope, false, meta.keepDraft === true)
       return true
     },
   })
@@ -1436,10 +1438,12 @@ export function AiPanel({
     retryScope?: AiScopeQuoteData | null,
     /** only the composer's own send takes the attached skills along */
     attachSkills = false,
+    /** a queued voice command must not wipe a draft the user is still editing */
+    keepDraft = false,
   ) => {
     const loop = loopRef.current
     if (!instruction || !loop || loop.busy || pendingSendRef.current) return
-    setInput('')
+    if (!keepDraft) setInput('')
     // The message consumes the composer attachments: they ride along (echoed on the
     // bubble, images multimodal, files via the files skill) and the composer clears.
     const sentAtts = attachmentsOverride ?? attachmentsRef.current
@@ -1569,6 +1573,12 @@ export function AiPanel({
     msgQueue.hold()
     if (pendingSendRef.current) pendingSendRef.current.aborted = true
     loopRef.current?.cancel()
+  }
+
+  /** stop the run in flight (if any) and start the chosen queued message next */
+  const sendQueuedNow = (id: string) => {
+    cancel()
+    msgQueue.sendNow(id)
   }
 
   /** submit every still-anchored queued edit as one batch run */
@@ -2194,6 +2204,7 @@ export function AiPanel({
               paused={msgQueue.paused}
               onTogglePause={msgQueue.togglePaused}
               onMove={msgQueue.move}
+              onSendNow={sendQueuedNow}
             />
           }
           onQueue={enqueueDraft}
@@ -2329,6 +2340,22 @@ export function AiPanel({
                   loopbackSuppression: voiceSettings.loopbackSuppression,
                   transcribe: (take) => window.desktop.voiceTranscribe(take),
                   onText: (text) => setInput((prev) => (prev ? `${prev} ${text}` : text)),
+                  onDocumentText: (text, target) => {
+                    const editor = editorRef.current
+                    if (!editor || editor.isDestroyed || !editor.isEditable) return false
+                    if (!editor.isFocused && !(target && editor.view.dom.contains(target))) {
+                      return false
+                    }
+                    editor.chain().focus().insertContent(text).run()
+                    return true
+                  },
+                  onCommand: (text) => {
+                    msgQueue.enqueue(text, {
+                      attachments: [],
+                      scope: null,
+                      keepDraft: true,
+                    })
+                  },
                   ...(voiceSettings.autoCommit
                     ? { sendAfterText: (text: string) => void runWith(text) }
                     : {}),
