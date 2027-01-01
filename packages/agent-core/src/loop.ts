@@ -1078,14 +1078,18 @@ export class AgentLoop<TSnapshot = unknown> {
     let fresh = ''
     if (pre || !plan || plan.includeContext) {
       fresh = this.options.skill.buildContext?.() ?? ''
-      if (!pre && this.options.recallContext) {
-        try {
-          const recalled = await this.options.recallContext(instruction)
-          if (generation !== this.generation) return
-          if (recalled) fresh = fresh ? `${fresh}\n\n${recalled}` : recalled
-        } catch {
-          // memory recall is optional; never fail the model run because of it
-        }
+    }
+    // Task-memory recall is deliberately independent of the lightweight prompt
+    // plan: `chat`/`ask` plans omit app context, but an explicit historical
+    // reference still needs the stored task receipts. It runs only for a normal
+    // conversation turn (never for an already-handled pre-route execution).
+    if (!pre && this.options.recallContext) {
+      try {
+        const recalled = await this.options.recallContext(instruction)
+        if (generation !== this.generation) return
+        if (recalled) fresh = fresh ? `${fresh}\n\n${recalled}` : recalled
+      } catch {
+        // memory recall is optional; never fail the model run because of it
       }
     }
     let context = ''

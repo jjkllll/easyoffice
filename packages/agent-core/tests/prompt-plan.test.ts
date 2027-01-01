@@ -119,6 +119,30 @@ describe('AgentLoop prompt plan', () => {
     }
   })
 
+  it('keeps task-memory recall for a lightweight chat plan without app context', async () => {
+    const { transport, requests } = captureTransport()
+    let contextCalls = 0
+    const loop = new AgentLoop({
+      transport,
+      skill: makeSkill(() => {
+        contextCalls++
+        return 'DOC CONTEXT'
+      }),
+      preRoute: () => ({
+        plan: { mode: 'chat', includeAppPrompt: false, includeContext: false, confidence: 0.9 },
+        execution: null,
+      }),
+      recallContext: () => '<task-memory>RECALLED</task-memory>',
+    })
+    loop.run('上次那个结果是什么')
+    await flush()
+    const last = requests[0]!.messages.at(-1)
+    const text = last?.role === 'user' ? last.text : ''
+    expect(text).toContain('<task-memory>RECALLED</task-memory>')
+    expect(text).not.toContain('DOC CONTEXT')
+    expect(contextCalls).toBe(0)
+  })
+
   it('uses planPrompt when no preRoute is wired (home assistant path)', async () => {
     const { transport, requests } = captureTransport()
     let calls = 0
