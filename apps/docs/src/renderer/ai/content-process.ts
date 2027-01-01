@@ -176,21 +176,6 @@ export function parseContentProcessIntent(
   }
 }
 
-/** Explicit action button/plan: selection when present, otherwise the whole document. */
-export function planForContentAction(
-  action: ContentProcessAction,
-  context: { hasSelection: boolean },
-): ContentProcessPlan {
-  return {
-    action,
-    scope: context.hasSelection ? 'selection' : 'document',
-    options: {
-      removeAnswers: action === 'remove-answers',
-      removeAnalysis: action === 'remove-answers',
-    },
-  }
-}
-
 function appendPositioned(
   text: string[],
   positions: Array<ContentPositionMap | null>,

@@ -10,7 +10,6 @@ import {
   deterministicRemoveEdits,
   parseContentModelResponse,
   parseContentProcessIntent,
-  planForContentAction,
   resolveRemoveOps,
   streamContentPrompt,
 } from '../src/renderer/ai/content-process'
@@ -82,11 +81,6 @@ describe('content process intent routing', () => {
     expect(parseContentProcessIntent('填写答案', { hasSelection: false })).toEqual({
       action: 'fill-answers',
       scope: null,
-      options: { removeAnswers: false, removeAnalysis: false },
-    })
-    expect(planForContentAction('extract-answers', { hasSelection: true })).toEqual({
-      action: 'extract-answers',
-      scope: 'selection',
       options: { removeAnswers: false, removeAnalysis: false },
     })
   })

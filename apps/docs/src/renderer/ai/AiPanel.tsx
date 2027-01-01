@@ -101,7 +101,6 @@ import {
 import { EditQueueCard } from './EditQueueCard'
 import {
   ContentProcessCard,
-  contentActionLabel,
   contentProcessLabels,
 } from './ContentProcessCard'
 import {
@@ -112,7 +111,6 @@ import {
   deterministicRemoveEdits,
   parseContentModelResponse,
   parseContentProcessIntent,
-  planForContentAction,
   streamContentPrompt,
   type ContentProcessAction,
   type ContentProcessOptions,
@@ -682,6 +680,8 @@ export function AiPanel({
   const inputRef = useRef<HTMLTextAreaElement>(null)
   /** false once the user scrolls up to read; re-arms near the bottom */
   const stickToBottomRef = useRef(true)
+  /** whether the panel was open on the previous render, so re-entry lands on the newest message */
+  const chatOpenRef = useRef(open)
   /** projectId/chatId of the current chat */
   const chatRefIds = useRef<{ projectId: string; chatId: string } | null>(null)
 
@@ -1433,13 +1433,45 @@ export function AiPanel({
     void window.desktop.openSourcePath(path)
   })
 
-  // follow the stream, but stop yanking once the user scrolls up to read;
-  // `open` dep: re-expanding lands on messages streamed while collapsed
+  // Follow the stream, but stop yanking once the user scrolls up to read.
+  // History loads asynchronously into historicChat and previews arrive later,
+  // so all of them are dependencies here; otherwise the panel entered at the
+  // oldest message and stayed there. Re-expanding always starts at the newest.
   useEffect(() => {
-    if (stickToBottomRef.current) {
-      logRef.current?.scrollTo({ top: logRef.current.scrollHeight })
+    const wasOpen = chatOpenRef.current
+    chatOpenRef.current = open
+    if (open && !wasOpen) stickToBottomRef.current = true
+    const log = logRef.current
+    if (!log || !stickToBottomRef.current) return
+    const toBottom = () => {
+      const el = logRef.current
+      if (!el || !stickToBottomRef.current) return
+      el.scrollTop = el.scrollHeight
     }
-  }, [chat, open])
+    toBottom()
+    const frame = window.requestAnimationFrame(toBottom)
+    return () => window.cancelAnimationFrame(frame)
+  }, [chat, historicChat, open, attachmentPreviews])
+
+  // Layout can change after the initial scroll (expanding panel width, preview image loading):
+  // keep a following chat pinned to the newest message without overriding a user scroll-up.
+  useEffect(() => {
+    if (!open) return
+    const log = logRef.current
+    if (!log) return
+    const keepBottom = () => {
+      if (stickToBottomRef.current) log.scrollTop = log.scrollHeight
+    }
+    const resizeObserver =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(keepBottom)
+    resizeObserver?.observe(log)
+    const mutations = new MutationObserver(keepBottom)
+    mutations.observe(log, { childList: true, subtree: true, characterData: true })
+    return () => {
+      resizeObserver?.disconnect()
+      mutations.disconnect()
+    }
+  }, [open])
 
   const onLogScroll = () => {
     const el = logRef.current
@@ -2360,31 +2392,6 @@ export function AiPanel({
           onOpenEditor={() => onOpenMacroEditor?.()}
         />
         {attachNotice && <div className="ai-attach-notice">{attachNotice}</div>}
-        {!docEmpty && editor.isEditable && (
-          <div
-            className="ai-content-actions"
-            role="group"
-            aria-label={contentProcessLabels(lang).title}
-          >
-            {(['extract-answers', 'fill-answers', 'remove-answers'] as const).map((action) => (
-              <button
-                key={action}
-                type="button"
-                className="ai-content-action"
-                disabled={busy}
-                onClick={() =>
-                  startContentTask(
-                    action,
-                    hasScopeSelection ? 'selection' : 'document',
-                    planForContentAction(action, { hasSelection: hasScopeSelection }).options,
-                  )
-                }
-              >
-                {contentActionLabel(action, lang)}
-              </button>
-            ))}
-          </div>
-        )}
         <ContentProcessCard
           task={contentTask}
           lang={lang}

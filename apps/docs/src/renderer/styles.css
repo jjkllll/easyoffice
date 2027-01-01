@@ -11880,33 +11880,6 @@ body.docs-crop-active
   cursor: default;
 }
 
-/* content-processing branch: scoped actions above the composer, not chat turns */
-.ai-content-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 8px;
-}
-
-.ai-content-action {
-  padding: 3px 9px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--color-bg-subtle);
-  color: var(--color-text-secondary);
-  font-size: 11.5px;
-  cursor: pointer;
-}
-
-.ai-content-action:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.ai-content-action:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
 
 .ai-content-answer-list {
   margin: 0;

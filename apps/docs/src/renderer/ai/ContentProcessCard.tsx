@@ -114,10 +114,6 @@ export function contentProcessLabels(lang: string): typeof ZH {
   return EN
 }
 
-export function contentActionLabel(action: ContentProcessAction, lang: string): string {
-  return contentProcessLabels(lang).actions[action]
-}
-
 function scopeLabel(task: ContentTaskView, labels: typeof ZH): string {
   if (task.scopeKind === 'selection') return labels.scopeSelection
   if (task.scopeKind === 'document') return labels.scopeDocument

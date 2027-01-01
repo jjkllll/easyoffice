@@ -465,6 +465,8 @@ export function AiPanel({
   const ime = useImeEnterGuard()
   /** Stop following once the user scrolls up; re-attach when near the bottom */
   const stickToBottomRef = useRef(true)
+  /** whether the panel was open on the previous render, so re-entry lands on the newest message */
+  const chatOpenRef = useRef(open)
   /** Current chat's projectId/chatId, set after resolve succeeds */
   const chatRefIds = useRef<{ projectId: string; chatId: string } | null>(null)
 
@@ -1650,12 +1652,43 @@ export function AiPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preset?.nonce])
 
-  // `open` dep: re-expanding lands on messages streamed while collapsed
+  // Follow the stream, but stop yanking once the user scrolls up to read.
+  // Restored history and attachment previews arrive asynchronously; re-entry
+  // always starts at the newest message.
   useEffect(() => {
-    if (stickToBottomRef.current) {
-      logRef.current?.scrollTo({ top: logRef.current.scrollHeight })
+    const wasOpen = chatOpenRef.current
+    chatOpenRef.current = open
+    if (open && !wasOpen) stickToBottomRef.current = true
+    const log = logRef.current
+    if (!log || !stickToBottomRef.current) return
+    const toBottom = () => {
+      const el = logRef.current
+      if (!el || !stickToBottomRef.current) return
+      el.scrollTop = el.scrollHeight
     }
-  }, [chat, open])
+    toBottom()
+    const frame = window.requestAnimationFrame(toBottom)
+    return () => window.cancelAnimationFrame(frame)
+  }, [chat, historicChat, open, attachmentPreviews])
+
+  // Keep following the bottom when the panel expand transition or preview images reflow the chat.
+  useEffect(() => {
+    if (!open) return
+    const log = logRef.current
+    if (!log) return
+    const keepBottom = () => {
+      if (stickToBottomRef.current) log.scrollTop = log.scrollHeight
+    }
+    const resizeObserver =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(keepBottom)
+    resizeObserver?.observe(log)
+    const mutations = new MutationObserver(keepBottom)
+    mutations.observe(log, { childList: true, subtree: true, characterData: true })
+    return () => {
+      resizeObserver?.disconnect()
+      mutations.disconnect()
+    }
+  }, [open])
 
   const onLogScroll = () => {
     const el = logRef.current

@@ -220,6 +220,8 @@ export function AiChatPanel({
   const chatRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   const stickToBottomRef = useRef(true)
+  /** whether the panel was open on the previous render, so re-entry lands on the newest message */
+  const chatOpenRef = useRef(isOpen)
   const [dragOver, setDragOver] = useState(false)
   /** Settings › Voice input: microphone on/off and sentence auto-send */
   const voiceSettings = useVoiceSettings(window.desktopApi)
@@ -328,12 +330,43 @@ export function AiChatPanel({
     return () => window.removeEventListener('resize', onResize)
   }, [isOpen])
 
-  // follow the stream, but stop yanking once the user scrolls up to read
+  // Follow the stream, but stop yanking once the user scrolls up to read.
+  // Restored history and attachment previews arrive asynchronously, so they
+  // also trigger the bottom alignment when the user was following the chat.
   useEffect(() => {
-    if (stickToBottomRef.current) {
-      chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight })
+    const wasOpen = chatOpenRef.current
+    chatOpenRef.current = isOpen
+    if (isOpen && !wasOpen) stickToBottomRef.current = true
+    const container = chatRef.current
+    if (!container || !stickToBottomRef.current) return
+    const toBottom = () => {
+      const el = chatRef.current
+      if (!el || !stickToBottomRef.current) return
+      el.scrollTop = el.scrollHeight
     }
-  }, [chat, preview])
+    toBottom()
+    const frame = window.requestAnimationFrame(toBottom)
+    return () => window.cancelAnimationFrame(frame)
+  }, [chat, preview, historicChat, isOpen, attachmentPreviews])
+
+  // Keep following the bottom when the panel expand transition or preview images reflow the chat.
+  useEffect(() => {
+    if (!isOpen) return
+    const container = chatRef.current
+    if (!container) return
+    const keepBottom = () => {
+      if (stickToBottomRef.current) container.scrollTop = container.scrollHeight
+    }
+    const resizeObserver =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(keepBottom)
+    resizeObserver?.observe(container)
+    const mutations = new MutationObserver(keepBottom)
+    mutations.observe(container, { childList: true, subtree: true, characterData: true })
+    return () => {
+      resizeObserver?.disconnect()
+      mutations.disconnect()
+    }
+  }, [isOpen])
 
   const resizeCleanupRef = useRef<(() => void) | null>(null)
   useEffect(() => () => resizeCleanupRef.current?.(), [])

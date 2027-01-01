@@ -86,9 +86,9 @@ test('Docs content processing previews, applies and undoes the deterministic rem
       '答案：B',
       '解析：北京是中国的首都。',
     ])
-    const actions = editor.locator('.ai-content-actions .ai-content-action')
-    await expect(actions).toHaveCount(3)
     const composer = editor.locator('.ai-input-box textarea')
+    await expect(editor.locator('.ai-content-actions')).toHaveCount(0)
+    await expect(editor.locator('.ai-content-action')).toHaveCount(0)
     await composer.fill('Remove answers from the whole document')
     await composer.press('Enter')
     const card = editor.locator('.ai-content-process')
@@ -143,7 +143,9 @@ test('Docs content processing calls one minimal fill request with no chat histor
       })
     })
     await setParagraphs(editor, ['1. （ ）是中国的首都。', '2. ____ 是中国的经济中心。'])
-    await editor.locator('.ai-content-actions .ai-content-action').filter({ hasText: 'Fill answers' }).click()
+    const composer = editor.locator('.ai-input-box textarea')
+    await composer.fill('Fill answers for the whole document')
+    await composer.press('Enter')
     const card = editor.locator('.ai-content-process')
     await expect(card).toHaveAttribute('data-status', 'review', { timeout: 30_000 })
     await expect(card).toContainText('Beijing')
