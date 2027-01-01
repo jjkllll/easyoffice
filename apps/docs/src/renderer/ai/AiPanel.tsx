@@ -100,6 +100,28 @@ import {
 } from './doc-writer'
 import { EditQueueCard } from './EditQueueCard'
 import {
+  ContentProcessCard,
+  contentActionLabel,
+  contentProcessLabels,
+} from './ContentProcessCard'
+import {
+  applyContentEdits,
+  buildContentPrompt,
+  buildContentScope,
+  CONTENT_MAX_CHARS,
+  deterministicRemoveEdits,
+  parseContentModelResponse,
+  parseContentProcessIntent,
+  planForContentAction,
+  streamContentPrompt,
+  type ContentProcessAction,
+  type ContentProcessOptions,
+  type ContentProcessOutcome,
+  type ContentProcessScopeKind,
+  type ContentScopeSnapshot,
+  type ContentTaskStatus,
+} from './content-process'
+import {
   buildQueueInstruction,
   buildQueueSummary,
   liveItems,
@@ -136,6 +158,19 @@ import sendStop from '../assets/send-stop.png'
 import { IconNewChat, IconSidebarCollapse } from '../components/icons'
 
 const jsonByDoc = new WeakMap<object, RedactableNode>()
+
+interface ContentTaskState {
+  id: number
+  action: ContentProcessAction
+  options: ContentProcessOptions
+  scopeKind: ContentProcessScopeKind | null
+  status: ContentTaskStatus
+  scope?: ContentScopeSnapshot
+  result?: ContentProcessOutcome
+  error?: string
+  snapshot?: PmNode
+  appliedCount?: number
+}
 
 /** The document as JSON, once per document: the scope chip asks on every
  *  selection change, and serialising a long document each time made a drag
@@ -466,6 +501,14 @@ export function AiPanel({
       return true
     },
   })
+  /** content-processing branch state: separate from chat, prompts and history */
+  const [contentTask, setContentTask] = useState<ContentTaskState | null>(null)
+  const contentTaskRef = useRef<ContentTaskState | null>(null)
+  contentTaskRef.current = contentTask
+  const contentSeqRef = useRef(0)
+  const contentEpochRef = useRef(0)
+  const contentStreamRef = useRef<{ cancel: () => void } | null>(null)
+  const contentRunningRef = useRef(false)
   /** Wall-clock start of the current run, drives the elapsed badge */
   const runStartedAtRef = useRef(0)
   /** a send waiting on a phased open's tail; Stop / New chat abort it before it runs */
@@ -1430,6 +1473,195 @@ export function AiPanel({
     return images
   }
 
+  const executeContentTask = async (
+    id: number,
+    action: ContentProcessAction,
+    options: ContentProcessOptions,
+    scope: ContentScopeSnapshot,
+  ): Promise<void> => {
+    const labels = contentProcessLabels(lang)
+    try {
+      let outcome: ContentProcessOutcome | null = null
+      if (action === 'remove-answers') {
+        const local = deterministicRemoveEdits(scope, options)
+        if (local.length > 0) outcome = { edits: local, warnings: [] }
+      }
+      if (!outcome) {
+        if (scope.text.length > CONTENT_MAX_CHARS) throw new Error(labels.tooLong)
+        const transport = transportRef.current
+        if (!transport) throw new Error(labels.failed)
+        const prompt = buildContentPrompt(action, scope, options)
+        const streamed = streamContentPrompt(transport, prompt, {
+          onUsage: (usage) => setSessionUsage((prev) => addTokenUsage(prev, usage)),
+        })
+        contentStreamRef.current = { cancel: streamed.cancel }
+        const model = await streamed.result
+        if (contentEpochRef.current !== id) return
+        if (!model.ok) {
+          if (model.cancelled) {
+            setContentTask((prev) =>
+              prev && prev.id === id ? { ...prev, status: 'cancelled' } : prev,
+            )
+            return
+          }
+          throw new Error(model.error)
+        }
+        outcome = parseContentModelResponse(action, model.text, scope, options)
+      }
+      if (contentEpochRef.current !== id) return
+      setContentTask((prev) =>
+        prev && prev.id === id
+          ? { ...prev, status: 'review', result: outcome ?? undefined, error: undefined }
+          : prev,
+      )
+    } catch (error) {
+      if (contentEpochRef.current !== id) return
+      setContentTask((prev) =>
+        prev && prev.id === id
+          ? {
+              ...prev,
+              status: 'error',
+              error: error instanceof Error ? error.message : String(error),
+            }
+          : prev,
+      )
+    } finally {
+      if (contentEpochRef.current === id) {
+        contentRunningRef.current = false
+        contentStreamRef.current = null
+        setBusy(false)
+      }
+    }
+  }
+
+  /** Route a content task to the dedicated executor; never enters AgentLoop. */
+  const startContentTask = (
+    action: ContentProcessAction,
+    scopeKind: ContentProcessScopeKind,
+    options: ContentProcessOptions,
+  ): void => {
+    const editorNow = editorRef.current
+    if (!editorNow || editorNow.isDestroyed || !editorNow.isEditable || contentRunningRef.current) {
+      return
+    }
+    const labels = contentProcessLabels(lang)
+    if (scopeKind === 'selection' && editorNow.state.selection.empty) {
+      const id = ++contentSeqRef.current
+      setContentTask({ id, action, options, scopeKind: null, status: 'needs-scope' })
+      return
+    }
+    let scope: ContentScopeSnapshot
+    try {
+      scope = buildContentScope(editorNow, scopeKind, action)
+    } catch (error) {
+      const id = ++contentSeqRef.current
+      setContentTask({
+        id,
+        action,
+        options,
+        scopeKind,
+        status: 'error',
+        error: error instanceof Error ? error.message : String(error),
+      })
+      return
+    }
+    if (scope.blocks.length === 0 || !scope.text.trim()) {
+      const id = ++contentSeqRef.current
+      setContentTask({
+        id,
+        action,
+        options,
+        scopeKind,
+        status: 'error',
+        error: labels.emptyScope,
+      })
+      return
+    }
+    const id = ++contentSeqRef.current
+    contentEpochRef.current = id
+    setContentTask({ id, action, options, scopeKind, status: 'processing', scope })
+    contentRunningRef.current = true
+    setBusy(true)
+    void executeContentTask(id, action, options, scope)
+  }
+
+  const cancelContentProcessing = (): void => {
+    if (!contentRunningRef.current) return
+    contentEpochRef.current += 1
+    contentStreamRef.current?.cancel()
+    contentStreamRef.current = null
+    contentRunningRef.current = false
+    setContentTask((prev) =>
+      prev && prev.status === 'processing' ? { ...prev, status: 'cancelled' } : prev,
+    )
+    setBusy(false)
+  }
+
+  const applyContentTask = (): void => {
+    const task = contentTaskRef.current
+    const editorNow = editorRef.current
+    if (
+      !task ||
+      task.status !== 'review' ||
+      !editorNow ||
+      !task.scope ||
+      !task.result ||
+      !editorNow.isEditable
+    ) {
+      return
+    }
+    if (task.scope.doc !== editorNow.state.doc) {
+      setContentTask({
+        ...task,
+        status: 'error',
+        error: contentProcessLabels(lang).stale,
+      })
+      return
+    }
+    const edits =
+      task.action === 'fill-answers'
+        ? (task.result.fills ?? []).map((fill) => fill.edit)
+        : (task.result.edits ?? [])
+    if (edits.length === 0) return
+    const snapshot = editorNow.getJSON() as PmNode
+    const applied = applyContentEdits(editorNow, edits)
+    if (!applied.ok) {
+      setContentTask({ ...task, status: 'error', error: applied.error })
+      return
+    }
+    setContentTask({
+      ...task,
+      status: 'applied',
+      snapshot,
+      appliedCount: applied.applied,
+    })
+  }
+
+  const undoContentTask = (): void => {
+    const task = contentTaskRef.current
+    const editorNow = editorRef.current
+    if (!task?.snapshot || !editorNow) return
+    editorNow
+      .chain()
+      .setMeta(TABLE_TRAILING_SKIP, true)
+      .setMeta(PERM_REGIONS_LOAD, true)
+      .setMeta(SECTION_GUARD_PASS, true)
+      .setContent(task.snapshot as never)
+      .run()
+    setContentTask({ ...task, status: 'undone', snapshot: undefined })
+  }
+
+  const retryContentTask = (): void => {
+    const task = contentTaskRef.current
+    if (!task) return
+    if (!task.scopeKind) {
+      setContentTask({ ...task, status: 'needs-scope' })
+      return
+    }
+    startContentTask(task.action, task.scopeKind, task.options)
+  }
+
+
   const runWith = (
     instruction: string,
     displayInstruction = instruction,
@@ -1442,7 +1674,35 @@ export function AiPanel({
     keepDraft = false,
   ) => {
     const loop = loopRef.current
-    if (!instruction || !loop || loop.busy || pendingSendRef.current) return
+    if (!instruction || !loop || loop.busy || pendingSendRef.current || contentRunningRef.current) {
+      return
+    }
+    if (
+      (attachmentsOverride ?? attachmentsRef.current).length === 0 &&
+      (attachSkills ? attachedSkillsRef.current.length : 0) === 0 &&
+      displayInstruction === instruction
+    ) {
+      const editorNow = editorRef.current
+      const plan = parseContentProcessIntent(instruction, {
+        hasSelection: !!editorNow && !editorNow.state.selection.empty,
+      })
+      if (plan) {
+        if (!keepDraft) setInput('')
+        if (!plan.scope) {
+          const id = ++contentSeqRef.current
+          setContentTask({
+            id,
+            action: plan.action,
+            options: plan.options,
+            scopeKind: null,
+            status: 'needs-scope',
+          })
+        } else {
+          startContentTask(plan.action, plan.scope, plan.options)
+        }
+        return
+      }
+    }
     if (!keepDraft) setInput('')
     // The message consumes the composer attachments: they ride along (echoed on the
     // bubble, images multimodal, files via the files skill) and the composer clears.
@@ -1571,6 +1831,10 @@ export function AiPanel({
 
   const cancel = () => {
     msgQueue.hold()
+    if (contentRunningRef.current) {
+      cancelContentProcessing()
+      return
+    }
     if (pendingSendRef.current) pendingSendRef.current.aborted = true
     loopRef.current?.cancel()
   }
@@ -1630,6 +1894,8 @@ export function AiPanel({
   const newChat = () => {
     resetPacks(promptStateRef.current!)
     msgQueue.clear()
+    if (contentRunningRef.current) cancelContentProcessing()
+    setContentTask(null)
     if (pendingSendRef.current) {
       pendingSendRef.current.aborted = true
       pendingSendRef.current = null
@@ -1730,6 +1996,15 @@ export function AiPanel({
 
   const resizeCleanupRef = useRef<(() => void) | null>(null)
   useEffect(() => () => resizeCleanupRef.current?.(), [])
+  useEffect(
+    () => () => {
+      contentEpochRef.current += 1
+      contentStreamRef.current?.cancel()
+      contentStreamRef.current = null
+      contentRunningRef.current = false
+    },
+    [],
+  )
 
   /** Drag the inner panel edge to resize from the selected window side. */
   const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -2076,6 +2351,54 @@ export function AiPanel({
           onOpenEditor={() => onOpenMacroEditor?.()}
         />
         {attachNotice && <div className="ai-attach-notice">{attachNotice}</div>}
+        {!docEmpty && editor.isEditable && (
+          <div
+            className="ai-content-actions"
+            role="group"
+            aria-label={contentProcessLabels(lang).title}
+          >
+            {(['extract-answers', 'fill-answers', 'remove-answers'] as const).map((action) => (
+              <button
+                key={action}
+                type="button"
+                className="ai-content-action"
+                disabled={busy}
+                onClick={() =>
+                  startContentTask(
+                    action,
+                    hasScopeSelection ? 'selection' : 'document',
+                    planForContentAction(action, { hasSelection: hasScopeSelection }).options,
+                  )
+                }
+              >
+                {contentActionLabel(action, lang)}
+              </button>
+            ))}
+          </div>
+        )}
+        <ContentProcessCard
+          task={contentTask}
+          lang={lang}
+          hasSelection={hasScopeSelection}
+          stale={
+            !!contentTask &&
+            contentTask.status === 'review' &&
+            !!contentTask.scope &&
+            contentTask.scope.doc !== editor.state.doc
+          }
+          busy={busy}
+          onProcessWhole={() => {
+            if (contentTask) startContentTask(contentTask.action, 'document', contentTask.options)
+          }}
+          onProcessSelection={() => {
+            if (contentTask) startContentTask(contentTask.action, 'selection', contentTask.options)
+          }}
+          onApply={applyContentTask}
+          onUndo={undoContentTask}
+          onRetry={retryContentTask}
+          onCancel={cancelContentProcessing}
+          onDismiss={() => setContentTask(null)}
+        />
         {activePartial && (
           <div className="ai-queue ai-partial-card" role="group" aria-label={t('aiPartialTitle')}>
             <div className="ai-queue-head">
