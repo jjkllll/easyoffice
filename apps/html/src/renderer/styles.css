@@ -884,6 +884,10 @@ html.easyoffice-popover-open .ribbon-tabs {
   color: var(--color-text-primary);
 }
 
+.ai-header-btn[aria-pressed='true'] {
+  color: var(--accent);
+}
+
 .ai-chat {
   display: flex;
   flex: 1;

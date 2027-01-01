@@ -4372,6 +4372,10 @@ button {
   color: var(--text);
 }
 
+.ai-header-btn[aria-pressed='true'] {
+  color: var(--accent);
+}
+
 .ai-chat {
   display: flex;
   flex: 1;

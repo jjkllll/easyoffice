@@ -10462,6 +10462,10 @@ body.docs-crop-active
   color: var(--color-text-primary);
 }
 
+.ai-header-btn[aria-pressed='true'] {
+  color: var(--accent);
+}
+
 /* collapsed AI sidebar: thin rail on the left edge */
 .ai-rail {
   display: flex;

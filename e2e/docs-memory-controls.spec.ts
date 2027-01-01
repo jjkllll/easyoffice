@@ -31,11 +31,12 @@ test('Docs AI panel has semantic-memory and clear-memory controls that persist/c
     await expect(onBtn).toBeVisible()
     await expect(onBtn).toHaveAttribute('aria-pressed', 'true')
     await expect(clearBtn).toBeVisible()
+    const onColor = await onBtn.evaluate((el) => getComputedStyle(el).color)
     await onBtn.click()
-    await expect(actions.getByRole('button', { name: 'Semantic memory: off' })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    )
+    const offButton = actions.getByRole('button', { name: 'Semantic memory: off' })
+    await expect(offButton).toHaveAttribute('aria-pressed', 'false')
+    const offColor = await offButton.evaluate((el) => getComputedStyle(el).color)
+    expect(onColor).not.toBe(offColor)
     expect(await editor.evaluate(() => localStorage.getItem('easyoffice.docs.semanticMemory'))).toBe('off')
     await actions.getByRole('button', { name: 'Semantic memory: off' }).click()
     expect(await editor.evaluate(() => localStorage.getItem('easyoffice.docs.semanticMemory'))).toBe('on')
