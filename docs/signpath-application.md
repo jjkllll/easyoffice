@@ -1,4 +1,4 @@
-﻿# SignPath Foundation application notes
+# SignPath Foundation application notes
 
 Copy-paste answers for the application at https://signpath.org/apply. Keep this file in sync with the repository before submitting.
 
@@ -9,16 +9,16 @@ Copy-paste answers for the application at https://signpath.org/apply. Keep this 
 - **License:** Apache License 2.0 (OSI-approved), with upstream copyright Copyright 2026 Mainfunc, Inc. and modification copyright Copyright 2026 jjkllll; see LICENSE and NOTICE.
 - **Maintainer / GitHub account:** jjkllll (https://github.com/jjkllll)
 - **Project type:** Open-source desktop office suite for Windows, macOS and Linux (Docs, Sheets, Slides, PDF, Markdown, HTML, Image) with a bring-your-own-key AI assistant and local GGUF model support.
-- **Relationship to upstream:** EasyOffice is a fork of GenOffice (https://github.com/genspark-ai/genoffice, Apache-2.0). The upstream LICENSE, NOTICE and copyright statements are preserved; EasyOffice adds branding, BYOK AI, local model management, a decision-routing layer and an Image editor. See README.md for the full list.
+- **Relationship to upstream:** EasyOffice is a fork of GenOffice (https://github.com/genspark-ai/genoffice, Apache-2.0). The GitHub repository is an official GitHub fork of genspark-ai/genoffice. The upstream LICENSE, NOTICE and copyright statements are preserved; EasyOffice adds branding, BYOK AI, local model management, a decision-routing layer and an Image editor. See README.md for the full list.
 
 ## Artifact to sign
 
 - **Platform:** Windows
-- **Artifact:** NSIS installer `EasyOffice.Setup.0.3.10.exe` (release asset name; built by electron-builder from `apps/shell`, productName `EasyOffice`, version 0.3.10).
+- **Artifact:** NSIS installer `EasyOffice.Setup.0.3.23.exe` (release asset name; built by electron-builder from `apps/shell`, productName `EasyOffice`, version 0.3.23).
 - **Artifact configuration slug (to create in SignPath):** `windows-nsis`
 - **Signing policy slug (recommended):** `release-signing`
 - **Build workflow:** `.github/workflows/release.yml` on tag push `v*`; builds from the tagged commit, computes SHA256SUMS, attests build provenance, submits the unsigned installer to SignPath and publishes the signed installer to the GitHub Release after approval.
-- **Release used for onboarding:** https://github.com/jjkllll/easyoffice/releases/tag/v0.3.10
+- **Release used for onboarding:** https://github.com/jjkllll/easyoffice/releases/tag/v0.3.23
 
 ## Policy links
 
