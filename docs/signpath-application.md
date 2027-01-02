@@ -37,7 +37,7 @@ All team members use multi-factor authentication on GitHub and SignPath.
 
 ## Suggested short description for the application form
 
-EasyOffice is an Apache-2.0 open-source, AI-native desktop office suite (a fork of GenOffice) that opens and edits real .docx/.xlsx/.pptx files, PDFs, Markdown, HTML and images locally. We request a free SignPath Foundation certificate to sign our Windows NSIS installer so users no longer see unknown-publisher warnings. The installer is built reproducibly in public GitHub Actions from tagged commits, and every signing request is manually approved by the maintainer.
+EasyOffice is an Apache-2.0 open-source, AI-native desktop office suite and an official GitHub fork of GenOffice (genspark-ai/genoffice). It opens and edits real .docx/.xlsx/.pptx files, PDFs, Markdown, HTML and images locally. We request a free SignPath Foundation certificate to sign our Windows NSIS installer so users no longer see unknown-publisher warnings. The installer is built in public GitHub Actions from tagged commits, and every signing request is manually approved by the maintainer.
 
 ## After approval: GitHub repository settings
 
