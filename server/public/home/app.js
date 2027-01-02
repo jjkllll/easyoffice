@@ -40,8 +40,7 @@ function githubDownloads(version) {
   const base = `${GITHUB_REPO_URL}/releases/download/${encodeURIComponent(`v${raw}`)}`
   return [
     { name: 'Windows 安装包（GitHub）', url: `${base}/${encodeURIComponent(`EasyOffice.Setup.${raw}.exe`)}` },
-    { name: 'Ubuntu AppImage（GitHub）', url: `${base}/${encodeURIComponent(`EasyOffice-${raw}.AppImage`)}` },
-    { name: 'Ubuntu deb（GitHub）', url: `${base}/${encodeURIComponent(`easyoffice_${raw}_amd64.deb`)}` },
+    { name: `GitHub Release v${raw}（全部文件与校验和）`, url: `${GITHUB_REPO_URL}/releases/tag/${encodeURIComponent(`v${raw}`)}` },
   ]
 }
 
@@ -137,7 +136,32 @@ async function loadMeta() {
   if (meta.description) setText('#hero-desc', meta.description)
 
   const versionEl = $('#site-version')
-  if (versionEl) versionEl.textContent = meta.version ? `v${meta.version}` : '即将发布'
+  const versionLabelEl = $('#version-label')
+  const versionNumber = meta.version ? `v${meta.version}` : ''
+  const fillVersion = (template) => template.split('{version}').join(versionNumber)
+  const rawLabel =
+    typeof meta.versionLabel === 'string' && meta.versionLabel.trim()
+      ? meta.versionLabel.trim()
+      : '当前版本\nv{version}'
+  const labelLines = rawLabel
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+  if (versionLabelEl) versionLabelEl.textContent = fillVersion(labelLines[0] || '当前版本')
+  if (versionEl) {
+    const numberTemplate = labelLines.length > 1 ? labelLines[1] : 'v{version}'
+    const numberText = fillVersion(numberTemplate).trim()
+    versionEl.textContent = numberText || '即将发布'
+  }
+  const versionNoteEl = $('#version-note')
+  if (versionNoteEl) {
+    const note =
+      typeof meta.versionNote === 'string'
+        ? meta.versionNote
+        : '登录或注册账号后可在应用内使用云端服务；桌面端也可完全离线使用本地文件。'
+    versionNoteEl.textContent = note
+    versionNoteEl.classList.toggle('hidden', !note.trim())
+  }
 
   // Show the admin-configured netdisk links plus the GitHub Release clients;
   // the top buttons stay as in-page anchors to #version instead of linking to

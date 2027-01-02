@@ -205,10 +205,8 @@ A small model no longer carries ~8k characters of instructions on every turn; it
 
 - **Latest release:** [EasyOffice v0.3.23](https://github.com/jjkllll/easyoffice/releases/latest) — published 2027-01-02.
   - `EasyOffice.Setup.0.3.23.exe` — Windows installer
-  - `EasyOffice-0.3.23.AppImage` — Linux AppImage
-  - `easyoffice_0.3.23_amd64.deb` — Debian/Ubuntu package
   - `SHA256SUMS.txt` — checksums
-- macOS artifacts are not attached to this release yet; build from source below or use the release workflows in `.github/workflows/`.
+- Linux packages and macOS artifacts are not attached to this release yet; build from source below or use the release workflows in `.github/workflows/`.
 - Source repository: [github.com/jjkllll/easyoffice](https://github.com/jjkllll/easyoffice)
 
 ## Build from source
@@ -256,4 +254,4 @@ See [docs/build.md](docs/build.md) for platform notes and [CONTRIBUTING.md](CONT
 - **Contributions:** [CONTRIBUTING.md](CONTRIBUTING.md) explains the development setup, checks and conventions; [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) applies to all community spaces.
 - **Security:** report vulnerabilities privately through GitHub's private vulnerability reporting on this repository; see [SECURITY.md](SECURITY.md).
 - **Privacy:** EasyOffice keeps documents on your machine; see [PRIVACY.md](PRIVACY.md).
-- **Releases:** the latest prebuilt Windows installer and Linux packages are attached to the [GitHub release](https://github.com/jjkllll/easyoffice/releases/latest); macOS builds can be made from source or with the workflows in `.github/workflows/`.
+- **Releases:** the latest prebuilt Windows installer and checksums are attached to the [GitHub release](https://github.com/jjkllll/easyoffice/releases/latest); Linux and macOS builds can be made from source or with the workflows in `.github/workflows/`.

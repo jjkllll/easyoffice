@@ -1,7 +1,12 @@
 import { Hono } from 'hono'
 import type { AppConfig } from '../config.js'
 import type { Database } from '../db.js'
-import { getHomeContent, bilibiliVideoInfo } from '../services/home-content.js'
+import {
+  getHomeContent,
+  bilibiliVideoInfo,
+  DEFAULT_VERSION_LABEL,
+  DEFAULT_VERSION_NOTE,
+} from '../services/home-content.js'
 import { getUpdatePolicy, summarizePolicyForSite } from '../services/update-policy.js'
 
 export function siteRoutes(deps: { config: AppConfig; db: Database }) {
@@ -23,10 +28,14 @@ export function siteRoutes(deps: { config: AppConfig; db: Database }) {
       console.error('[site/meta] 读取更新策略失败', err)
     }
     const version = latestVersion ?? (config.siteVersion || null)
+    let versionLabel = DEFAULT_VERSION_LABEL
+    let versionNote = DEFAULT_VERSION_NOTE
     let downloads: { id: string; name: string; url: string }[] = []
     let videos: { id: string; name: string; url: string; embedUrl: string }[] = []
     try {
       const home = await getHomeContent(db)
+      versionLabel = home.versionLabel
+      versionNote = home.versionNote
       downloads = home.downloads
       videos = home.videos.flatMap((video) => {
         const info = bilibiliVideoInfo(video.url)
@@ -43,6 +52,8 @@ export function siteRoutes(deps: { config: AppConfig; db: Database }) {
       siteUrl: config.publicSiteUrl,
       apiUrl: config.publicApiUrl,
       version,
+      versionLabel,
+      versionNote,
       latestVersion,
       minVersion,
       releaseNotes,

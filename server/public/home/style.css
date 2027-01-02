@@ -383,6 +383,10 @@ code {
   color: var(--muted);
 }
 
+#version-note {
+  white-space: pre-wrap;
+}
+
 .version-number {
   font-size: 34px;
   font-weight: 800;

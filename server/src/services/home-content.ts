@@ -8,11 +8,21 @@ const CACHE_TTL_MS = 30_000
 const MAX_ITEMS = 30
 const MAX_NAME_LENGTH = 80
 const MAX_URL_LENGTH = 2048
+const MAX_VERSION_LABEL_LENGTH = 200
+const MAX_VERSION_NOTE_LENGTH = 500
+export const DEFAULT_VERSION_LABEL = '当前版本\nv{version}'
+export const DEFAULT_VERSION_NOTE =
+  '登录或注册账号后可在应用内使用云端服务；桌面端也可完全离线使用本地文件。'
 const BV_RE = /^BV[0-9A-Za-z]{10}$/
 const BV_IN_PATH_RE = /\/(?:video|bangumi\/play)\/(BV[0-9A-Za-z]{10})/
 
 export type HomeLink = { id: string; name: string; url: string }
-export type HomeContent = { downloads: HomeLink[]; videos: HomeLink[] }
+export type HomeContent = {
+  versionLabel: string
+  versionNote: string
+  downloads: HomeLink[]
+  videos: HomeLink[]
+}
 
 const linkSchema = z.object({
   id: z
@@ -33,6 +43,16 @@ const linkSchema = z.object({
 })
 
 export const homeContentInputSchema = z.object({
+  versionLabel: z
+    .string()
+    .trim()
+    .max(MAX_VERSION_LABEL_LENGTH, `版本显示文案不能超过 ${MAX_VERSION_LABEL_LENGTH} 个字符`)
+    .optional(),
+  versionNote: z
+    .string()
+    .trim()
+    .max(MAX_VERSION_NOTE_LENGTH, `版本说明不能超过 ${MAX_VERSION_NOTE_LENGTH} 个字符`)
+    .optional(),
   downloads: z.array(linkSchema).max(MAX_ITEMS, `版本与下载最多 ${MAX_ITEMS} 项`),
   videos: z.array(linkSchema).max(MAX_ITEMS, `视频最多 ${MAX_ITEMS} 项`),
 })
@@ -92,6 +112,16 @@ function validDownloadUrl(raw: string): string | null {
   }
 }
 
+function normalizeVersionLabel(raw: string): string {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .filter(Boolean)
+    .slice(0, 2)
+  const value = lines.join('\n').slice(0, MAX_VERSION_LABEL_LENGTH).trim()
+  return value || DEFAULT_VERSION_LABEL
+}
+
 function makeItems(raw: HomeContentInput['downloads'], kind: 'downloads' | 'videos'): HomeLink[] {
   const prefix = kind === 'downloads' ? 'dl' : 'vd'
   const usedIds = new Set<string>()
@@ -125,7 +155,14 @@ function makeItems(raw: HomeContentInput['downloads'], kind: 'downloads' | 'vide
 }
 
 function normalizeStored(raw: unknown): HomeContent {
-  if (!raw || typeof raw !== 'object') return { downloads: [], videos: [] }
+  if (!raw || typeof raw !== 'object') {
+    return {
+      versionLabel: DEFAULT_VERSION_LABEL,
+      versionNote: DEFAULT_VERSION_NOTE,
+      downloads: [],
+      videos: [],
+    }
+  }
   const root = raw as Record<string, unknown>
   const clean = (value: unknown, kind: 'downloads' | 'videos'): HomeLink[] => {
     if (!Array.isArray(value)) return []
@@ -153,7 +190,13 @@ function normalizeStored(raw: unknown): HomeContent {
     }
     return items.slice(0, MAX_ITEMS)
   }
+  const rawLabel = typeof root.versionLabel === 'string' ? root.versionLabel : ''
+  const label = rawLabel ? normalizeVersionLabel(rawLabel) : DEFAULT_VERSION_LABEL
+  const rawNote = typeof root.versionNote === 'string' ? root.versionNote : null
+  const note = rawNote === null ? DEFAULT_VERSION_NOTE : rawNote.trim().slice(0, MAX_VERSION_NOTE_LENGTH)
   return {
+    versionLabel: label || DEFAULT_VERSION_LABEL,
+    versionNote: note,
     downloads: clean(root.downloads, 'downloads'),
     videos: clean(root.videos, 'videos'),
   }
@@ -177,7 +220,18 @@ export async function saveHomeContent(
   input: HomeContentInput,
   updatedBy: string,
 ): Promise<HomeContent> {
+  const current = await getHomeContent(db)
+  const versionLabel =
+    input.versionLabel === undefined
+      ? current.versionLabel
+      : normalizeVersionLabel(input.versionLabel)
+  const versionNote =
+    input.versionNote === undefined
+      ? current.versionNote
+      : input.versionNote.trim().slice(0, MAX_VERSION_NOTE_LENGTH)
   const content: HomeContent = {
+    versionLabel,
+    versionNote,
     downloads: makeItems(input.downloads, 'downloads'),
     videos: makeItems(input.videos, 'videos'),
   }

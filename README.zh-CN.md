@@ -205,10 +205,8 @@ EasyOffice 把本地推理作为一等 AI 后端集成，而不是要求用户�
 
 - **最新 Release：** [EasyOffice v0.3.23](https://github.com/jjkllll/easyoffice/releases/latest) —— 2027-01-02 发布。
   - `EasyOffice.Setup.0.3.23.exe`：Windows 安装包
-  - `EasyOffice-0.3.23.AppImage`：Linux AppImage
-  - `easyoffice_0.3.23_amd64.deb`：Debian/Ubuntu 安装包
   - `SHA256SUMS.txt`：校验和
-- 当前 Release 尚未附带 macOS 安装包；可从下方源码构建，或使用 `.github/workflows/` 中的发布工作流生成。
+- 当前 Release 尚未附带 Linux 安装包与 macOS 安装包；可从下方源码构建，或使用 `.github/workflows/` 中的发布工作流生成。
 - 源码仓库：[github.com/jjkllll/easyoffice](https://github.com/jjkllll/easyoffice)
 
 ## 从源码构建
@@ -256,4 +254,4 @@ npm run dist:linux     # Linux AppImage、deb、rpm
 - **贡献：** [CONTRIBUTING.md](CONTRIBUTING.md) 说明开发环境、检查项和约定；[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) 适用于所有社区空间。
 - **安全：** 请通过本仓库 GitHub 的私密漏洞报告渠道提交漏洞；见 [SECURITY.md](SECURITY.md)。
 - **隐私：** 文档默认保留在本机；见 [PRIVACY.md](PRIVACY.md)。
-- **发布：** 最新预编译 Windows 安装包与 Linux 安装包见 [GitHub Release](https://github.com/jjkllll/easyoffice/releases/latest)；macOS 可从源码构建，或使用 `.github/workflows/` 中的发布工作流生成。
+- **发布：** 最新预编译 Windows 安装包与校验和见 [GitHub Release](https://github.com/jjkllll/easyoffice/releases/latest)；Linux 与 macOS 可从源码构建，或使用 `.github/workflows/` 中的发布工作流生成。

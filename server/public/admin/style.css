@@ -887,6 +887,22 @@ td.empty {
   gap: 8px;
   align-items: end;
 }
+.hm-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 14px 0 6px;
+}
+.hm-copy .hm-field input,
+.hm-copy .hm-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+}
+.hm-copy .hm-field textarea {
+  min-height: 64px;
+  resize: vertical;
+}
 .hm-field {
   display: flex;
   flex-direction: column;

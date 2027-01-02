@@ -11,7 +11,7 @@ const state = {
   freeTokens: { item: null, loading: false },
   features: { item: null, cosConfigured: false },
   localModels: { item: null },
-  home: { downloads: [], videos: [] },
+  home: { versionLabel: '', versionNote: '', downloads: [], videos: [] },
   automation: { llm: null, jobs: [], runs: [] },
   apiModels: { item: null },
   fileBed: { item: null, uploading: false },
@@ -1833,6 +1833,13 @@ function setHomeMeta(item) {
   $('#home-meta').textContent = item && item.updatedAt ? `更新于 ${item.updatedAt}` : ''
 }
 
+function syncHomeCopyInputs() {
+  const label = $('#home-version-label')
+  const note = $('#home-version-note')
+  if (label) label.value = state.home.versionLabel ?? ''
+  if (note) note.value = state.home.versionNote ?? ''
+}
+
 function addHomeItem(kind) {
   state.home[kind].push({ id: '', name: '', url: '' })
   renderHomeEditor(kind)
@@ -1842,9 +1849,14 @@ async function loadHomeContent() {
   try {
     const data = await api('/api/admin/home-content')
     state.home = {
+      versionLabel: data.item.versionLabel ?? '当前版本\nv{version}',
+      versionNote:
+        data.item.versionNote ??
+        '登录或注册账号后可在应用内使用云端服务；桌面端也可完全离线使用本地文件。',
       downloads: data.item.downloads ?? [],
       videos: data.item.videos ?? [],
     }
+    syncHomeCopyInputs()
     renderHomeEditors()
     setHomeMeta(data.item)
   } catch (err) {
@@ -1870,14 +1882,19 @@ async function saveHomeContent() {
     const data = await api('/api/admin/home-content', {
       method: 'PUT',
       body: {
+        versionLabel: state.home.versionLabel.trim(),
+        versionNote: state.home.versionNote.trim(),
         downloads: state.home.downloads.map(({ name, url }) => ({ name, url })),
         videos: state.home.videos.map(({ name, url }) => ({ name, url })),
       },
     })
     state.home = {
+      versionLabel: data.item.versionLabel ?? '',
+      versionNote: data.item.versionNote ?? '',
       downloads: data.item.downloads ?? [],
       videos: data.item.videos ?? [],
     }
+    syncHomeCopyInputs()
     renderHomeEditors()
     setHomeMeta(data.item)
     toast('主页内容已保存')
@@ -3008,6 +3025,12 @@ function bindEvents() {
   $('#home-save-btn').addEventListener('click', saveHomeContent)
   $('#home-add-download-btn').addEventListener('click', () => addHomeItem('downloads'))
   $('#home-add-video-btn').addEventListener('click', () => addHomeItem('videos'))
+  $('#home-version-label').addEventListener('input', (event) => {
+    state.home.versionLabel = event.target.value
+  })
+  $('#home-version-note').addEventListener('input', (event) => {
+    state.home.versionNote = event.target.value
+  })
   $('#auto-refresh-btn').addEventListener('click', loadAutomation)
   $('#auto-llm-save-btn').addEventListener('click', saveAutomationLlm)
   $('#auto-llm-test-btn').addEventListener('click', testAutomationLlm)

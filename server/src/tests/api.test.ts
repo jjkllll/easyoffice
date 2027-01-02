@@ -138,8 +138,7 @@ describe('基础接口与后台管理页', () => {
     expect(homeJsText).toContain('/releases/download/')
     expect(homeJsText).toContain('githubDownloads(meta.version)')
     expect(homeJsText).toContain('EasyOffice.Setup.')
-    expect(homeJsText).toContain('.AppImage')
-    expect(homeJsText).toContain('_amd64.deb')
+    expect(homeJsText).toContain('/releases/tag/')
 
     const homeRedirect = await app.request('/home')
     expect(homeRedirect.status).toBe(302)
@@ -2121,13 +2120,25 @@ describe('主页管理：版本与下载 / B 站视频', () => {
     const initial = await app.request('/api/admin/home-content', { headers: auth(token) })
     expect(initial.status).toBe(200)
     expect(
-      (await initial.json()) as { item: { downloads: unknown[]; videos: unknown[] } },
-    ).toMatchObject({ item: { downloads: [], videos: [] } })
+      (await initial.json()) as {
+        item: { versionLabel: string; versionNote: string; downloads: unknown[]; videos: unknown[] }
+      },
+    ).toMatchObject({
+      item: {
+        versionLabel: '当前版本\nv{version}',
+        versionNote:
+          '登录或注册账号后可在应用内使用云端服务；桌面端也可完全离线使用本地文件。',
+        downloads: [],
+        videos: [],
+      },
+    })
 
     const put = await putJson(
       app,
       '/api/admin/home-content',
       {
+        versionLabel: '最新版本\nv{version} 正式版',
+        versionNote: '第一行说明\n第二行说明',
         downloads: [
           {
             name: 'Windows 版',
@@ -2164,11 +2175,15 @@ describe('主页管理：版本与下载 / B 站视频', () => {
       { name: '使用简介', url: 'https://www.bilibili.com/video/BV1GJ411x7h7' },
       { name: '功能演示', url: 'https://www.bilibili.com/video/BV1xx411c7mD?p=2' },
     ])
+    expect(saved.item.versionLabel).toBe('最新版本\nv{version} 正式版')
+    expect(saved.item.versionNote).toBe('第一行说明\n第二行说明')
     for (const entry of [...saved.item.downloads, ...saved.item.videos]) {
       expect(entry.id).toBeTruthy()
     }
 
     const meta = (await (await app.request('/api/site/meta')).json()) as {
+      versionLabel: string
+      versionNote: string
       downloads: { name: string; url: string }[]
       videos: { name: string; url: string; embedUrl: string }[]
     }
@@ -2184,6 +2199,8 @@ describe('主页管理：版本与下载 / B 站视频', () => {
     expect(meta.videos[1]?.embedUrl).toBe(
       'https://player.bilibili.com/player.html?bvid=BV1xx411c7mD&page=2',
     )
+    expect(meta.versionLabel).toBe('最新版本\nv{version} 正式版')
+    expect(meta.versionNote).toBe('第一行说明\n第二行说明')
 
     // 删除后重新保存：列表被替换
     const removed = await putJson(
@@ -2196,11 +2213,59 @@ describe('主页管理：版本与下载 / B 站视频', () => {
     // 清掉进程内缓存，确认替换结果确实写入数据库
     invalidateHomeContentCache(db)
     const metaAfter = (await (await app.request('/api/site/meta')).json()) as {
+      versionLabel: string
+      versionNote: string
       downloads: { name: string }[]
       videos: unknown[]
     }
     expect(metaAfter.downloads.map((d) => d.name)).toEqual(['仅保留'])
     expect(metaAfter.videos).toEqual([])
+    // 旧请求未带版本文案字段时保留已保存的文案
+    expect(metaAfter.versionLabel).toBe('最新版本\nv{version} 正式版')
+    expect(metaAfter.versionNote).toBe('第一行说明\n第二行说明')
+  })
+
+  it('版本说明留空时主页不显示，版本标题留空时回落默认', async () => {
+    const { app, db } = setup()
+    const token = await adminToken(app)
+    const cleared = await putJson(
+      app,
+      '/api/admin/home-content',
+      { versionLabel: '  ', versionNote: '  ', downloads: [], videos: [] },
+      auth(token),
+    )
+    expect(cleared.status).toBe(200)
+    const saved = (await cleared.json()) as {
+      item: { versionLabel: string; versionNote: string }
+    }
+    expect(saved.item.versionLabel).toBe('当前版本\nv{version}')
+    expect(saved.item.versionNote).toBe('')
+    invalidateHomeContentCache(db)
+    const meta = (await (await app.request('/api/site/meta')).json()) as {
+      versionLabel: string
+      versionNote: string
+    }
+    expect(meta.versionLabel).toBe('当前版本\nv{version}')
+    expect(meta.versionNote).toBe('')
+  })
+
+  it('拒绝超长的版本文案字段', async () => {
+    const { app } = setup()
+    const token = await adminToken(app)
+    const longLabel = await putJson(
+      app,
+      '/api/admin/home-content',
+      { versionLabel: 'x'.repeat(201), downloads: [], videos: [] },
+      auth(token),
+    )
+    expect(longLabel.status).toBe(400)
+    const longNote = await putJson(
+      app,
+      '/api/admin/home-content',
+      { versionNote: 'x'.repeat(501), downloads: [], videos: [] },
+      auth(token),
+    )
+    expect(longNote.status).toBe(400)
   })
 
   it('拒绝非法下载地址和非 Bilibili 视频地址', async () => {
