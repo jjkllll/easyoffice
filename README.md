@@ -203,10 +203,10 @@ A small model no longer carries ~8k characters of instructions on every turn; it
 
 ## Releases
 
-- **Latest release:** [EasyOffice v0.3.22](https://github.com/jjkllll/easyoffice/releases/latest) — published 2026-12-30.
-  - `EasyOffice.Setup.0.3.22.exe` — Windows installer
-  - `EasyOffice-0.3.22.AppImage` — Linux AppImage
-  - `easyoffice_0.3.22_amd64.deb` — Debian/Ubuntu package
+- **Latest release:** [EasyOffice v0.3.23](https://github.com/jjkllll/easyoffice/releases/latest) — published 2027-01-02.
+  - `EasyOffice.Setup.0.3.23.exe` — Windows installer
+  - `EasyOffice-0.3.23.AppImage` — Linux AppImage
+  - `easyoffice_0.3.23_amd64.deb` — Debian/Ubuntu package
   - `SHA256SUMS.txt` — checksums
 - macOS artifacts are not attached to this release yet; build from source below or use the release workflows in `.github/workflows/`.
 - Source repository: [github.com/jjkllll/easyoffice](https://github.com/jjkllll/easyoffice)

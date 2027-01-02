@@ -203,10 +203,10 @@ EasyOffice 把本地推理作为一等 AI 后端集成，而不是要求用户�
 
 ## 发布与下载
 
-- **最新 Release：** [EasyOffice v0.3.22](https://github.com/jjkllll/easyoffice/releases/latest) —— 2026-12-30 发布。
-  - `EasyOffice.Setup.0.3.22.exe`：Windows 安装包
-  - `EasyOffice-0.3.22.AppImage`：Linux AppImage
-  - `easyoffice_0.3.22_amd64.deb`：Debian/Ubuntu 安装包
+- **最新 Release：** [EasyOffice v0.3.23](https://github.com/jjkllll/easyoffice/releases/latest) —— 2027-01-02 发布。
+  - `EasyOffice.Setup.0.3.23.exe`：Windows 安装包
+  - `EasyOffice-0.3.23.AppImage`：Linux AppImage
+  - `easyoffice_0.3.23_amd64.deb`：Debian/Ubuntu 安装包
   - `SHA256SUMS.txt`：校验和
 - 当前 Release 尚未附带 macOS 安装包；可从下方源码构建，或使用 `.github/workflows/` 中的发布工作流生成。
 - 源码仓库：[github.com/jjkllll/easyoffice](https://github.com/jjkllll/easyoffice)
