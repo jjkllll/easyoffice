@@ -27,6 +27,9 @@ const ALLOWED = new Set([
   'Python-2.0',
   'Unicode-3.0',
   'OFL-1.1',
+  // Weak file-level copyleft runtime used by the Sheets Python workspace (`pyodide`).
+  // MPL-2.0 is OSI-approved; the license text is kept in THIRD-PARTY-NOTICES.
+  'MPL-2.0',
 ])
 
 /** Packages whose published package.json lacks a license field; license
@@ -35,6 +38,8 @@ const EXCEPTIONS = {
   '@univerjs/telemetry': 'Apache-2.0',
   // mermaid dependency; ships an MIT `license` file but no package.json field
   khroma: 'MIT',
+  // pyodide dependency; ships a LICENSE file and legacy `licenses` field but no `license` field
+  'json-bignum': 'MIT',
 }
 
 /** Minimal SPDX expression check: OR passes if any branch is allowed,

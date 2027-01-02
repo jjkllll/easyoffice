@@ -127,6 +127,11 @@ jobs:
           } else {
             gh release create $tag $files --title "EasyOffice $tag" --generate-notes
           }
+          $body = (gh release view $tag --json body -q .body | Out-String).Trim()
+          if ($body -notmatch 'Code signing policy') {
+            $policy = "`n`n---`n`n**Code signing policy:** Free code signing provided by SignPath.io, certificate by SignPath Foundation. See [CODE_SIGNING.md](https://github.com/jjkllll/easyoffice/blob/main/CODE_SIGNING.md).`n`n**Privacy policy:** [PRIVACY.md](https://github.com/jjkllll/easyoffice/blob/main/PRIVACY.md)"
+            gh release edit $tag --notes ($body + $policy)
+          }
 
       # ---- update feed (served at https://easyoffice.top/easyoffice/) ----
       # Optional until the download host and secrets are configured: without
@@ -139,6 +144,7 @@ jobs:
           DL_SSH_USER: ${{ secrets.DL_SSH_USER }}
           DL_SSH_KEY: ${{ secrets.DL_SSH_KEY }}
           DL_PATH: ${{ vars.DL_PATH || '/var/www/easyoffice-dl/easyoffice' }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
         run: |
           if (-not $env:DL_SSH_HOST -or -not $env:DL_SSH_USER -or -not $env:DL_SSH_KEY) {
             Write-Host 'DL_SSH_* secrets are not configured; skipping update feed upload.'
@@ -159,7 +165,32 @@ jobs:
           & ssh @sshArgs $target "mkdir -p '$env:DL_PATH'"
           if ($LASTEXITCODE -ne 0) { throw 'ssh mkdir failed' }
           # binaries first, manifest last: a client must never see a yml whose files are missing
-          $binaries = Get-ChildItem 'apps/shell/release' -File | Where-Object { $_.Extension -in '.exe', '.blockmap' }
+          $binaries = @(Get-ChildItem 'apps/shell/release' -File | Where-Object { $_.Extension -in '.exe', '.blockmap' })
+          $signedExe = $null
+          if ($env:SIGNPATH_PROJECT_SLUG) {
+            $signedExe = Get-ChildItem 'signed' -Filter *.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+          if ($signedExe) {
+            # The signed installer has a different hash; never publish the unsigned manifest or blockmap.
+            $binaries = @($signedExe)
+            $hash = [System.Security.Cryptography.SHA512]::Create()
+            $stream = [System.IO.File]::OpenRead($signedExe.FullName)
+            try { $b64 = [Convert]::ToBase64String($hash.ComputeHash($stream)) } finally { $stream.Dispose(); $hash.Dispose() }
+            $releaseDate = if ($ymlText -match '(?m)^releaseDate:\s*(.+)$') { $Matches[1].Trim() } else { "'" + (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ') + "'" }
+            $yml = Join-Path $env:RUNNER_TEMP 'latest.yml'
+            $ymlContent = @(
+              "version: $version",
+              'files:',
+              "  - url: $($signedExe.Name)",
+              "    sha512: $b64",
+              "    size: $($signedExe.Length)",
+              "path: $($signedExe.Name)",
+              "sha512: $b64",
+              "releaseDate: $releaseDate"
+            ) -join "`n"
+            Set-Content -Path $yml -Value ($ymlContent + "`n") -Encoding utf8
+            Write-Host "Using signed installer $($signedExe.Name) for update feed"
+          }
           if ($binaries.Count -eq 0) { throw 'No installer found in apps/shell/release' }
           foreach ($file in $binaries) {
             & scp @sshArgs $file.FullName "${target}:$env:DL_PATH/"
